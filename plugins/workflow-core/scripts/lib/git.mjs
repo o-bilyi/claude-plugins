@@ -35,6 +35,12 @@ export function gitPath(repo, name) {
 	return out ? resolve(repo, out) : null;
 }
 
+// A path in the git dir that all worktrees of the repo share.
+export function commonGitPath(repo, name) {
+	const out = git(repo, ['rev-parse', '--git-common-dir'])?.trim();
+	return out ? resolve(repo, out, name) : null;
+}
+
 export function refExists(repo, ref) {
 	return Boolean(git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])?.trim());
 }

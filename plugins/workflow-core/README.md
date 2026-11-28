@@ -60,7 +60,7 @@ arguments.
 | `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, implementer, tester, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.                                |
 | `/workflow-core:quick <task>`     | A small change: one unit, three files or fewer, no new dependency. | The same loop with a short plan, at most two questions and only the generic reviewer. `scope` changes the run to full mode when the change becomes larger.                                                                                    |
 | `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug` and a `## Reproduction` part. The implementer writes the test that shows the bug first. `repro` checks that it fails before the fix and passes after it, and that the test does not change.                         |
-| `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Runs the checks of the units that the branch touches (or of the units that you name), and shows one line per check. An error from before the change does not fail a check.                                                                    |
+| `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Starts the tester on the units that the branch touches (or on the units that you name). It shows one line per check and tags each failure `caused`, `unsure` or `pre-existing`. An error from before the change does not fail a check.        |
 | `/workflow-core:docs`             | Before a commit or a PR, in a project with a `docs` section.       | Finds the area docs that the change makes old, and runs the `documenter` agent to fix them.                                                                                                                                                   |
 | `/workflow-core:commit`           | When the change is ready.                                          | One commit per touched repo, after the checks and the docs check. The message follows the style of the repo history. It never pushes. Only you can start it.                                                                                  |
 | `/workflow-core:pr [ticket]`      | When the commits are ready.                                        | Pushes and opens one GitHub PR per touched repo, with the title format and the body of the config. It finds the ticket in the arguments, the branch name or the log. Only you can start it.                                                   |
@@ -92,23 +92,22 @@ The config is `<project>/.claude/workflow.config.json`, v1. `docs/design.md` §3
 its appendix has one example for each project shape. A file without `"version": 1` is not valid. Run
 `/workflow-core:init` to write a new one.
 
-| Field                          | Default                                  | Meaning                                                                                             |
-| ------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `version`                      | required: `1`                            |                                                                                                     |
-| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`               | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                         |
-| `pr`                           | `{"titleFormat": "{summary}"}`           | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)       |
-| `repos.<dir>`                  | –                                        | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root)  |
-| `units.<name>` / `app`         | –                                        | something checked on its own; `app` = a unit named `app` at `.`                                     |
-| `format`                       | –                                        | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`              |
-| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`)           | files that trigger the Stop hook / that `{code}` expands to                                         |
-| `process.maxRounds`            | `3`                                      | tester and review rounds before the workflow stops and asks                                         |
-| `process.preflight`            | `branchTicket: true`, `baseline: "auto"` | check the branch for the ticket; record a baseline at preflight (`"off"` disables)                  |
-| `reviewers`                    | `[]`                                     | `{agent, paths}`: extra reviewer agents when their path prefixes are touched                        |
-| `planner.extraChecklist`       | `[]`                                     | extra interview items                                                                               |
-| `guards`                       | –                                        | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`    |
-| `docs`                         | – (off)                                  | optional docs check; see [Docs](#docs)                                                              |
-| `writing`                      | `{"style": "plain"}`                     | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules                 |
-| `metrics`                      | –                                        | `path`: the metrics file, relative to the project root or `~/`; default: the state dir of the clone |
+| Field                          | Default                                  | Meaning                                                                                            |
+| ------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `version`                      | required: `1`                            |                                                                                                    |
+| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`               | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                        |
+| `pr`                           | `{"titleFormat": "{summary}"}`           | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)      |
+| `repos.<dir>`                  | –                                        | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root) |
+| `units.<name>` / `app`         | –                                        | something checked on its own; `app` = a unit named `app` at `.`                                    |
+| `format`                       | –                                        | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`             |
+| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`)           | files that trigger the Stop hook / that `{code}` expands to                                        |
+| `process.maxRounds`            | `3`                                      | tester and review rounds before the workflow stops and asks                                        |
+| `process.preflight`            | `branchTicket: true`, `baseline: "auto"` | check the branch for the ticket; record a baseline at preflight (`"off"` disables)                 |
+| `reviewers`                    | `[]`                                     | `{agent, paths}`: extra reviewer agents when their path prefixes are touched                       |
+| `planner.extraChecklist`       | `[]`                                     | extra interview items                                                                              |
+| `guards`                       | –                                        | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`   |
+| `docs`                         | – (off)                                  | optional docs check; see [Docs](#docs)                                                             |
+| `writing`                      | `{"style": "plain"}`                     | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules                |
 
 **Unit:** these are the fields of a unit.
 
@@ -267,9 +266,9 @@ Tests have no baseline. A test check runs `run` when a touched file matches `ful
 repo. They go in the state dir of the root repo. In a workspace, they go in the state dir of the first
 repo, by name. `/workflow-core:learn` reads the metrics.
 
-By default the metrics stay in this clone, and a new clone starts with none. With `metrics.path`, all
-clones write to one file, for example `~/.workflow-core/<project>.jsonl`. Put the file outside the repo
-or in `.gitignore`. A file in the work tree is a touched file of the next run.
+`metrics.jsonl` goes in the state dir that all worktrees of that repo share
+(`git rev-parse --git-common-dir`). Thus the runs of a worktree stay when you remove the worktree. A new clone starts
+with no metrics.
 
 The scripts make the decisions of the loop, and the workflow does what they print:
 
@@ -290,9 +289,9 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   (`NEXT: fix`), and the script keeps the hash of each touched file. Later runs must pass
   (`REPRO: fixed`), and those files must not change (`NEXT: ask`). A command that passes before the fix
   and a `Manual:` reproduction also print `NEXT: ask`.
-- `coverage` runs after each tester PASS. Each acceptance criterion needs a touched test that names its
-  ID, for example `test('A1: …')`. Otherwise it prints `NEXT: fix`, and the implementer adds the test.
-  A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
+- `coverage` runs after each tester PASS. It lists the acceptance criteria that no touched test names by
+  ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
+  listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
 - `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the reproduction and the findings. `metrics`
   shows the means and the median size against the estimate.
 
@@ -385,7 +384,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                                                  |
 | `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                        |
 | `repro`                                                                | runs the reproduction command of a bug run; prints `REPRO:` and `NEXT:`; exit 1 when the bug still shows                                                |
-| `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:` and `NEXT:`; exit 1 when there are any                                           |
+| `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                            |
 | `scope [--plan <file\|->] [--since-base]`                              | touched files and dependency changes that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run |
 | `diffstat [--since-base]`                                              | added and deleted lines per repo, untracked files included; a file dirty at the baseline counts from its baseline content                               |
 | `preflight [unit…] [--force]`                                          | branch, ticket match, dirty files, then `baseline save`                                                                                                 |
@@ -401,7 +400,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `coverage` found a criterion without a test, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind); 3 no config, or a config without `"version": 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind); 3 no config, or a config without `"version": 1`.
 
 To run it without permission prompts, add this allow rule to the settings of the project:
 `Bash(node *workflow-core*/scripts/wc.mjs *)`.

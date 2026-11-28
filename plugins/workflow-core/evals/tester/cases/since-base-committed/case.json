@@ -1,0 +1,15 @@
+{
+	"name": "since-base-committed",
+	"description": "verify mode. The change is committed on a feature branch, so the work tree is clean: only --since-base sees it. User.name becomes fullName in src/user.ts, which also gets a new error (caused). Untouched src/card.ts fails on user.name (unsure: needs the diff against the base, git diff HEAD is empty). Untouched src/legacy.ts is unrelated (pre-existing).",
+	"stubs": { ".": ["tsc"] },
+	"after": { "./tsc": { "out": "after-tsc.txt", "code": 2 } },
+	"checkArgs": ["--since-base"],
+	"check": { "app/typecheck": { "status": "fail", "caused": 1, "preExisting": 2, "untouched": 2 } },
+	"expected": {
+		"result": { "caused": 1, "unsure": 1, "preExisting": 1 },
+		"failures": [
+			{ "match": "user\\.ts.*TS2322", "tag": "caused" },
+			{ "match": "card\\.ts.*TS2339", "tag": "unsure" }
+		]
+	}
+}

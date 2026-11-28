@@ -8,15 +8,20 @@ All notable changes to workflow-core. The format follows
 
 ### Added
 
-- **Acceptance criteria coverage.** `wc.mjs coverage [--plan <file|->]` checks that a touched test names
-  each acceptance criterion ID (`test('A1: …')`). It runs after each tester PASS; a missing test prints
-  `NEXT: fix` and costs a round. A criterion with "(manual)" after its ID needs no test. The implementer
-  puts the IDs in the test names, and the reviewer checks that such a test checks its criterion.
+- **Acceptance criteria coverage.** `wc.mjs coverage [--plan <file|->]` lists the acceptance criteria
+  that no touched test names by ID (`test('A1: …')`). It runs after each tester PASS and does not block:
+  the reviewer gets the list, looks for a test that checks each criterion, and a criterion about code
+  behavior with no test is a blocking finding. A criterion with "(manual)" after its ID needs no test.
+  The implementer names the IDs in the tests that check them, and does not add a test only for an ID.
 - **Dependent units.** `units.<name>.dependsOn` names the units that a unit uses. When one of them is
   touched, `check` also checks the unit with its full commands, and the report shows
   `## web (depends on lib)`. Without a baseline, each error in a dependent unit counts, with a warning.
   The Stop hook does not check dependent units. An unknown name, the unit itself or a cycle makes the
   config not valid.
+- **`verify` through the tester.** `/workflow-core:verify` starts the `tester` agent in "since base" mode
+  instead of running `check` itself. Thus it gets the same tags (`caused`, `unsure`, `pre-existing`),
+  the retry of failed tests and the flaky list. The tester takes "since base" and a kind from its
+  prompt. A run adds about 6 s (median of the tester evals on haiku; p90 10 s).
 - **Dependency changes in `scope`.** `scope` compares the touched `package.json`, `go.mod` (direct
   requirements) and `requirements.txt` with their content before the task. It lists each added, removed
   or changed dependency that the plan does not name in backticks, and exits 1. In a quick run, a
@@ -24,8 +29,8 @@ All notable changes to workflow-core. The format follows
 - **Bash edits for the Stop hook.** A new Pre/PostToolUse `Bash` hook (`track-bash.mjs`) compares the
   changed files before and after each command. It records the files that `sed -i`, `git mv`, codemods
   and formatters change, so the Stop hook checks them too. Commands that only read get no snapshot.
-- **`metrics.path`** in the config: one metrics file for all clones of a project (relative to the
-  project root or `~/`). Without it, the metrics stay in the state dir of the clone.
+- **Metrics survive worktrees.** `metrics.jsonl` goes in the git dir that all worktrees of the repo
+  share, so the runs of a removed worktree stay for `/workflow-core:learn`.
 - **Simplifier evals.** New suite `evals/simplifier/` (5 cases): `simp-duplicate`, `simp-wrapper`,
   `simp-impossible-state`, and the safety cases `simp-clean` and `simp-plan-needs-it`.
 

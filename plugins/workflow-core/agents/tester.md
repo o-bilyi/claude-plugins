@@ -19,6 +19,9 @@ node "<wc>" units --json
 ```
 
 - If the prompt names units, give them to `check`: `node "<wc>" check <unit> <unit> --retry --json`.
+- If the prompt says "since base", add `--since-base` to `check` and to `touched`. Then the touched files
+  are all the changes of the branch against its base, not only the changes of this task.
+- If the prompt names a kind (`typecheck`, `lint`, `test` or `other`), add `--kind <kind>` to `check`.
 - `--retry` runs a failed test check one more time. Its result is in `retry` (`pass` or `fail`). Do not
   run the check again yourself.
 - Exit 3 from `check` means that there is no workflow config. Do not run more commands. Write the
@@ -41,6 +44,7 @@ count), `untouched[]`, `raw` and `warning`. Use these rules in this order:
 
 a. Each line in `caused` → `caused`. One exception: a check of a unit with `dependentOf` and the "no
 baseline" warning. Tag each of its `caused` lines by rule c, and add each `pre-existing` one to `<p>`.
+Such a line is never `caused`: the unit has no touched files, so it is `unsure` or `pre-existing`.
 
 b. `preExisting` → add the number to `<p>`. Do not list these errors.
 
@@ -48,8 +52,9 @@ c. Each line in `untouched` (only when there is no baseline): find the symbol, i
 the error names.
 
 - If a touched file defines or changes it, the line is `unsure`. To find out, run
-  `git -C <repo> diff HEAD -- <touched file>` with the repo path from `units --json`. Read the file
-  when git does not track it.
+  `git -C <repo> diff HEAD -- <touched file>` with the repo path from `units --json`. In "since base"
+  mode, run `git -C <repo> diff <baseBranch>... -- <touched file>` and `git -C <repo> diff HEAD -- <touched file>`,
+  with `baseBranch` from `units --json`. Read the file when git does not track it.
 - If not, the line is `pre-existing`. `preExisting` already counts it, so do not list it or count it again.
 
 d. A failed check with `raw` output: tests, checks without a parser, or output that the parser cannot

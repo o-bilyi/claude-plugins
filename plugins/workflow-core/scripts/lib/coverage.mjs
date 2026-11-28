@@ -9,8 +9,9 @@ const TEST_FILE =
 
 export const isTestFile = path => TEST_FILE.test(path);
 
-// Each acceptance criterion of the plan must have a touched test that names its ID (`A1`), for
-// example in the test name. A criterion with "(manual)" in the plan needs no test.
+// Lists the acceptance criteria of the plan that no touched test names by ID (`A1`), for example in
+// the test name. A criterion with "(manual)" in the plan needs no test. It only informs: the reviewer
+// decides if a criterion without a named test is really without a test.
 export function coverage(model, planText) {
 	const list = criteria(planText);
 	const tests = touched(model)
@@ -30,10 +31,8 @@ export function coverage(model, planText) {
 		if (files.length) covered.push({ id, files });
 		else missing.push(id);
 	}
-	const ok = missing.length === 0;
 	return {
-		ok,
-		next: ok ? 'continue' : 'fix',
+		ok: missing.length === 0,
 		total: list.length,
 		covered,
 		missing,
@@ -48,12 +47,8 @@ export function renderCoverage(result) {
 	for (const c of result.covered) lines.push(`- ${c.id}: ${c.files.join(', ')}`);
 	for (const id of result.missing) lines.push(`- ${id}: no touched test names ${id}`);
 	if (result.manual.length) lines.push(`Manual (no test needed): ${result.manual.join(', ')}`);
-	if (result.ok) {
-		lines.push('NEXT: continue');
-	} else {
-		lines.push(
-			`NEXT: fix (add a test for each missing criterion, and put its ID in the test name: "${result.missing[0]}: …")`
-		);
+	if (!result.ok) {
+		lines.push('The reviewer checks if another test checks the criteria without a named test.');
 	}
 	return lines.join('\n');
 }

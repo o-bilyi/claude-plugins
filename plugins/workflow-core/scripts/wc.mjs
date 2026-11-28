@@ -58,7 +58,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   state start [quick|full] [--plan <file|->] | state round | state review -   (JSON on stdin)
   metrics | metrics record -   (JSON on stdin)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
-exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows; coverage: a criterion has no test; state round: no round left; prose --strict: writing issues), 2 invalid config or usage, 3 no config or unsupported config version`;
+exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows; state round: no round left; prose --strict: writing issues), 2 invalid config or usage, 3 no config or unsupported config version`;
 const FLAGS = new Set([
 	'--json',
 	'--since-base',
@@ -409,7 +409,7 @@ export async function main(rawArgv) {
 			}
 			const result = coverage(model, text);
 			print(result, json, () => renderCoverage(result));
-			return result.ok ? 0 : 1;
+			return 0;
 		},
 		state: model => {
 			const dir = projectState(model);

@@ -126,10 +126,10 @@ and the first review are free.
    - In a bug fix, on `RESULT: PASS`, run `node "<wc>" repro` before the scope check. `NEXT: continue`
      means that the bug is gone. On exit 1, run `state round`, and send its output to `implementer`.
      `NEXT: ask` means that the reproduction files changed after they failed: go to "Stop and ask".
-   - On `RESULT: PASS`, also run `node "<wc>" coverage` (in a bug fix, after `repro`). It checks that a
-     touched test names each acceptance criterion ID. On exit 1 (`NEXT: fix`), run `state round`, and
-     send its output to `implementer`. Then run the tester again.
-2. **Scope.** When the tester and `coverage` pass, run `node "<wc>" scope`. Give its report to the reviewers.
+   - On `RESULT: PASS`, also run `node "<wc>" coverage` (in a bug fix, after `repro`). It lists the
+     acceptance criteria that no touched test names by ID. It does not cost a round. Give its report to
+     the reviewers.
+2. **Scope.** When the tester passes, run `node "<wc>" scope`. Give its report to the reviewers.
    - It lists the touched files that the plan does not name, and the touched files that the plan puts
      out of scope. It also lists the dependency changes in `package.json`, `go.mod` and
      `requirements.txt` that the plan does not name.
@@ -139,7 +139,7 @@ and the first review are free.
    - `workflow-core:reviewer`;
    - in full mode, each agent that `node "<wc>" reviewers` prints.
 
-   Give each reviewer the plan text, the scope report and the `<wc>` path. Each reviewer gets its own
+   Give each reviewer the plan text, the scope report, the coverage report and the `<wc>` path. Each reviewer gets its own
    Agent call. When `workflow-core:simplifier` is in the list, tell `workflow-core:reviewer` that the
    simplifier runs.
 

@@ -174,7 +174,7 @@ lines say.
 
 0. **Start.** The skill runs `doctor` and `writing`. Then it reads the run state (section 7). If a run is
    open, the skill asks the user to continue it or to start again. It selects the mode (section 5.1).
-   It selects the kind: `bug` for a bug fix (section 5.3), else `feature`. These steps only read, so
+   It selects the kind: `bug` for a bug fix (section 5.4), else `feature`. These steps only read, so
    they are safe in plan mode. Each session does them, also the session that
    starts with "Implement the following plan:".
 1. **Plan.** The main session follows `agents/planner.md` (section 8). The `## Execution` section of the
@@ -241,7 +241,17 @@ criteria, the out-of-scope list and the `## Execution` section. It keeps preflig
 tester, the round limit and the review loop with only the generic reviewer. When the change becomes
 larger, `scope` changes the run to full mode. The skill tells the user and continues in full mode.
 
-### 5.2 Commit and learn
+### 5.2 Verify
+
+`/workflow-core:verify` does not run `check` itself. It starts the tester in "since base" mode, so the
+touched files are the whole branch against its base, and shows the tester's report. We used to have a
+lighter skill that ran `check --since-base` and printed its Markdown. It had no retry, no `unsure` tag
+and no tags for raw test failures, so it could hide a caused error in an untouched file and could fail on
+an old broken test. Keeping the tagging rules in one agent is worth the cost: the tester evals on haiku
+take 6.3 s at the median (p90 10 s, 4 turns, about $0.002 at API prices). The main session also gets a
+shorter text: the report (about 120 tokens at the median) instead of the check output.
+
+### 5.3 Commit and learn
 
 `/workflow-core:commit` commits the change in each touched repo. It runs the checks and the docs check
 on the staged files. It writes the message in the style of the repo log, and it waits for the
@@ -255,7 +265,7 @@ commit.
 Only the user can start `commit`, `pr` and `learn` (`disable-model-invocation`). These skills change git
 history or project rules, so the model must not start them by itself.
 
-### 5.3 Bug fix
+### 5.4 Bug fix
 
 A bug fix has `Kind: bug` in the `## Execution` section, in quick or full mode. The user starts it with
 `/workflow-core:bugfix`, or the skill selects it. The plan has a `## Reproduction` part: the unit, the
@@ -270,18 +280,22 @@ again, and the command must pass. When those files changed after the failure, th
 `NEXT: ask`. Thus a fix cannot pass by a weaker test. When no test can show the bug, the plan has a
 `Manual:` line, and the user checks the bug before and after the fix.
 
-### 5.4 Acceptance criteria coverage
+### 5.5 Acceptance criteria coverage
 
-After each tester PASS, `coverage` checks that every acceptance criterion of the plan has a test. It
-reads the touched test files (by path: a test dir, or a name such as `a.test.ts`, `a_test.go` or
+After each tester PASS, `coverage` lists the acceptance criteria of the plan that no touched test names.
+It reads the touched test files (by path: a test dir, or a name such as `a.test.ts`, `a_test.go` or
 `test_a.py`) and looks for the ID of each criterion, such as `A1`. The implementer puts the ID in the
-test name. A criterion without a test prints `NEXT: fix`, and that costs a round like a failing test.
+name of the test that checks the criterion. A criterion with "(manual)" after its ID needs no test, and
+the report lists it for the user.
 
-Before this, nothing checked that the tests match the plan: the reviewer read them, but a missing test
-for one criterion was easy to miss. The ID is a cheap link that a script can check. It does not prove
-that the test checks the criterion; the reviewer still checks that. A criterion that no automatic test
-can check has "(manual)" after its ID. The script skips it, and the report lists it for the user. Only
-touched tests count, so a criterion that an old test already covers needs its ID added to that test.
+The problem it solves: a tester PASS means that the checks are green, not that the new behavior has a
+test. A first version blocked: each criterion without a named test printed `NEXT: fix` and cost a round.
+That judged the name, not the test. A test that checks A2 under another name cost a round for a rename,
+and it pushed the implementer to write one test for each criterion when one test can check three. Both
+go against the rule to write only the code that the task needs. So now the script only informs, and the
+reviewer decides: it looks for a test that checks each listed criterion, and a criterion about code
+behavior with no test at all is a blocking finding. That costs a round only when a test is really
+missing.
 
 ## 6. Hooks
 
@@ -353,9 +367,11 @@ The plugin writes nothing to the work tree or to `.claude/`. The fingerprint is 
 touched entries under the triggers of the unit, the resolved config of the unit and the baseline.
 
 `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
-dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. They stay in
-this clone, unless `metrics.path` in the config names a metrics file outside the clone. Then every clone and
-machine that sees that file adds to it, and `learn` reads the runs of all of them.
+dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. The run state
+is per worktree, because each worktree has its own run. `metrics.jsonl` is in the git dir that all
+worktrees share (`--git-common-dir`). With Claude Code worktrees, a session works in a worktree that goes
+away after the task, and its metrics went away with it. An earlier `metrics.path` option gave one file
+for several clones, but nobody used more clones, so we removed it.
 
 - **Run state.** `state start` writes a new run. `preflight` moves it to `implement`, `state round`
   counts the rounds, and `state review` records the findings of each pass. `state set key=value…` sets

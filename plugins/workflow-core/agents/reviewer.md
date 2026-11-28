@@ -17,6 +17,8 @@ You review a change. You do not edit files. You do not run test suites or checks
 - The scope report, when the prompt includes it. It lists the touched files that the plan does not
   name, and the touched files that the plan puts out of scope. It also lists the dependency changes
   that the plan does not name. A dependency change without a reason in the plan is blocking.
+- The coverage report, when the prompt includes it. It lists the acceptance criteria that no touched
+  test names by ID.
 - The touched files: `node "<wc>" touched --json`. It gives project-relative `files`, and the files of
   each repo under `repos`. It includes new files that git does not track. It leaves out the files that
   were dirty before the task.
@@ -39,7 +41,9 @@ to code comments.
 1. **Plan conformance:** the change does each step, and each acceptance criterion is true. Nothing is outside the
    plan, and the change keeps the decisions. The new code follows the reference implementation of the
    plan. A touched file that the plan does not name needs a reason in the plan or the change.
-   A test that has a criterion ID in its name (`A1: …`) must check that criterion.
+   A test that has a criterion ID in its name (`A1: …`) must check that criterion. For each criterion
+   that the coverage report lists without a test, look for a test that checks it under another name.
+   If there is none, and the criterion is about the behavior of the code, the missing test is blocking.
 2. **Correctness:** validation, error handling, input that is null, empty or a duplicate, operations that
    fail halfway, concurrency and order.
 3. **Data and migrations:** schema changes, existing data, backfills, rollback.

@@ -7,6 +7,7 @@ import {
 	cleanup,
 	createProject,
 	createWorkspace,
+	git,
 	readLog,
 	runScript,
 	writeFile,
@@ -234,22 +235,17 @@ describe('wc.mjs metrics', () => {
 		assert.match(text, /mean time by phase:\n  preflight: /);
 	});
 
-	test('metrics.path puts the metrics in one file that several clones share', () => {
-		const one = createProject({ config: { ...APP, metrics: { path: '../metrics.jsonl' } } });
-		wc(one, ['metrics', 'record', '-'], '{"result":"PASS"}');
-		const file = join(one.sandbox, 'metrics.jsonl');
-		assert.ok(existsSync(file));
-		const two = createProject({ config: { ...APP, metrics: { path: file } } });
-		wc(two, ['metrics', 'record', '-'], '{"result":"FAIL"}');
+	test('the metrics of a worktree go to the git dir that all worktrees share', () => {
+		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		const tree = join(p.sandbox, 'tree');
+		git(p.root, ['worktree', 'add', '-q', '-b', 'side', tree]);
+		const inTree = { ...p, root: tree };
+		assert.equal(wc(inTree, ['metrics', 'record', '-'], '{"result":"PASS"}').status, 0);
+		wc(p, ['metrics', 'record', '-'], '{"result":"FAIL"}');
+		const file = join(p.realRoot, '.git/workflow-core/metrics.jsonl');
 		assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 2);
-		assert.equal(json(wc(one, ['metrics', '--json'])).entries.length, 2);
-	});
-
-	test('metrics.path must be a string', () => {
-		const p = createProject({ config: { ...APP, metrics: { path: 3 } }, files: { 'a.ts': '' } });
-		const r = wc(p, ['metrics']);
-		assert.equal(r.status, 2);
-		assert.match(r.stderr, /metrics\.path must be a non-empty string/);
+		git(p.root, ['worktree', 'remove', '--force', tree]);
+		assert.equal(json(wc(p, ['metrics', '--json'])).entries.length, 2);
 	});
 
 	test('record takes only the fields that the script does not know', () => {
@@ -369,7 +365,7 @@ describe('wc.mjs repro', () => {
 describe('wc.mjs coverage', () => {
 	const criteria = list => plan().replace('- A1 it works', list);
 
-	test('each criterion needs a touched test that names its ID', () => {
+	test('lists the criteria that no touched test names, and always exits 0', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		assert.equal(wc(p, ['coverage']).status, 2);
 		const text = criteria('- A1 adds\n- **A2** rounds\n- A3 (manual) looks right\n- A10 big');
@@ -377,17 +373,17 @@ describe('wc.mjs coverage', () => {
 		writeFile(p.root, 'a.ts', 'A2 in code is not a test\n');
 		writeFile(p.root, 'test/a.test.ts', "test('A1: adds', () => {});\n");
 		const r = wc(p, ['coverage']);
-		assert.equal(r.status, 1);
+		assert.equal(r.status, 0);
 		assert.match(r.stdout, /COVERAGE: 1\/3 acceptance criteria have a test/);
 		assert.match(r.stdout, /- A1: test\/a\.test\.ts/);
 		assert.match(r.stdout, /- A2: no touched test names A2/);
 		assert.match(r.stdout, /- A10: no touched test names A10/);
 		assert.match(r.stdout, /Manual \(no test needed\): A3/);
-		assert.match(r.stdout, /NEXT: fix/);
+		assert.match(r.stdout, /The reviewer checks/);
+		assert.doesNotMatch(r.stdout, /NEXT:/);
 		writeFile(p.root, 'a_test.go', '// A2 and A10\n');
 		const ok = json(wc(p, ['coverage', '--json']));
 		assert.equal(ok.ok, true);
-		assert.equal(ok.next, 'continue');
 		assert.deepEqual(ok.missing, []);
 		assert.deepEqual(ok.manual, ['A3']);
 	});
@@ -397,7 +393,7 @@ describe('wc.mjs coverage', () => {
 		writeFile(p.root, 'spec/a.spec.ts', "it('A1', () => {});\n");
 		const r = wc(p, ['coverage', '--plan', '-'], plan());
 		assert.equal(r.status, 0, r.stdout);
-		assert.match(r.stdout, /COVERAGE: 1\/1[\s\S]*NEXT: continue/);
+		assert.match(r.stdout, /COVERAGE: 1\/1/);
 	});
 });
 

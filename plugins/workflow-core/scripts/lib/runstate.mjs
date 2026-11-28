@@ -6,9 +6,8 @@ import {
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { git } from './git.mjs';
+import { dirname, join } from 'node:path';
+import { commonGitPath, git } from './git.mjs';
 
 const RUN_FILE = 'run.json';
 const PLAN_FILE = 'plan.md';
@@ -16,20 +15,23 @@ const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
 const REPEAT_PASSES = 3;
 
-// The metrics file: `metrics.path` from the config (relative to the project root, `~/` for the home
-// directory), else `metrics.jsonl` in the state directory of the project.
+// The metrics file: `metrics.jsonl` in the state directory that all worktrees of the project's repo
+// share, so the runs of a worktree stay when the worktree goes away.
 export function metricsFile(model) {
-	const path = model.config.metrics?.path;
-	if (path) return resolve(model.root, path.replace(/^~(?=\/|$)/, homedir()));
-	const dir = projectState(model);
+	const repo = projectRepo(model);
+	const dir = repo ? commonGitPath(repo.path, 'workflow-core') : null;
 	return dir ? join(dir, METRICS_FILE) : null;
 }
 
 // The project's state directory: the root repo's, else the first repo's (sorted by key).
 export function projectState(model) {
+	return projectRepo(model)?.state ?? null;
+}
+
+function projectRepo(model) {
 	const keys = Object.keys(model.repos).sort();
 	const key = model.repos['.'] ? '.' : keys[0];
-	return key ? (model.repos[key].state ?? null) : null;
+	return key ? model.repos[key] : null;
 }
 
 function parseValue(text) {
