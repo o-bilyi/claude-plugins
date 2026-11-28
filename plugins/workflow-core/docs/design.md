@@ -416,8 +416,9 @@ an instruction, 25 for a description) and the paragraph length (6 sentences). It
 passive voice and for words that have a simpler replacement. It does not have the STE dictionary. The
 check only warns, because a script cannot know the meaning of the text.
 
-The prompts and docs of the plugin itself follow the same rules. `tests/structure.test.mjs` runs the
-linter on them in strict mode.
+The prompts, the README and `docs/ste100.md` of the plugin itself follow the same rules.
+`tests/structure.test.mjs` runs the linter on them in strict mode. This design record is written in
+plain English and is not checked.
 
 ## 10. Evaluation
 
@@ -455,11 +456,14 @@ implementation, the no-code option and the standard-library answer. It must ask 
 code does not answer. Each plan must have acceptance criteria, an out-of-scope list and the exact
 `## Execution` section, and the planner must change no files.
 
-**Tester** (13 cases on the real `wc.mjs check`, with stubbed tsc and eslint and real `node --test`).
+**Tester** (15 cases on the real `wc.mjs check`, with stubbed tsc and eslint and real `node --test`).
 The suite measures false PASS (must be 0), tag accuracy (target 90% or more) and the exact `RESULT:`
 format (100%). In the first run, both models had 0 false PASS and 98% tag accuracy. Some replies had text
 after the `RESULT:` line, or a report in a code fence. Thus `agents/tester.md` got an explicit format
-rule. After that, haiku passed 65 of 65 runs on each metric, so the tester stays on haiku.
+rule. After that, haiku passed 65 of 65 runs on each metric, so the tester stays on haiku. 0.14.0 adds
+two cases for `check --retry`, where a test times out on the first run and passes on the second.
+`flaky-unsure` is a spec that imports the touched file: it goes under `## Flaky`, and the result is
+PASS. `flaky-caused` is a touched spec: it stays `caused`, with "passed on retry".
 
 ## Appendix: example configs
 

@@ -26,7 +26,8 @@ const skills = readdirSync(join(PLUGIN, 'skills')).map(d => `skills/${d}/SKILL.m
 const commands = readdirSync(join(PLUGIN, 'commands')).map(f => `commands/${f}`);
 const prompts = [...agents, ...skills, ...commands];
 const docs = [...prompts, 'README.md'];
-const steFiles = [...prompts, 'README.md', 'docs/design.md', 'docs/ste100.md'];
+// docs/design.md is the plugin's own design record: it is written in plain English, not checked.
+const steFiles = [...prompts, 'README.md', 'docs/ste100.md'];
 
 function wcSubcommands() {
 	const source = read('scripts/wc.mjs');

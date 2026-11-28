@@ -56,21 +56,27 @@ export function parseReport(text) {
 	const blocks = [];
 	let current = null;
 	let skipped = null;
-	let inSkipped = false;
+	let flaky = null;
+	let section = null;
 	for (const line of lines) {
 		const ends = line.startsWith('## ') || line.startsWith('RESULT:');
-		const tag = line.match(BLOCK_RE)?.[1];
+		// A tagged bullet under `## Flaky` or `## Skipped` is not a failure block.
+		const tag = section === null ? line.match(BLOCK_RE)?.[1] : undefined;
 		if (tag || ends) current = null;
 		if (tag) {
 			current = { tag, lines: [line] };
 			blocks.push(current);
 		} else if (current) current.lines.push(line);
 
-		if (ends) inSkipped = false;
+		if (ends) section = null;
 		if (/^## Skipped\s*$/.test(line)) {
-			inSkipped = true;
+			section = 'skipped';
 			skipped = [];
-		} else if (inSkipped) skipped.push(line);
+		} else if (/^## Flaky\s*$/.test(line)) {
+			section = 'flaky';
+			flaky = [];
+		} else if (section === 'skipped') skipped.push(line);
+		else if (section === 'flaky') flaky.push(line);
 	}
 	return {
 		lastLine: last,
@@ -82,6 +88,7 @@ export function parseReport(text) {
 			text: b.lines.join('\n').trimEnd(),
 		})),
 		skipped: skipped === null ? null : skipped.join('\n').trim(),
+		flaky: flaky === null ? null : flaky.join('\n').trim(),
 	};
 }
 
@@ -144,6 +151,22 @@ export function gradeReport(expected, text, changes = []) {
 					.map(s => `/${s.pattern}/`)
 					.join(', ')}`;
 
+	// Each `flaky` regex must match the `## Flaky` section. Without `flaky`, the report must have no
+	// such section: a test that failed every time is not flaky.
+	const flakyMissing = (expected.flaky ?? []).filter(
+		re => report.flaky === null || !new RegExp(re, 'i').test(report.flaky)
+	);
+	const flakyOk = expected.flaky
+		? flakyMissing.length === 0
+		: report.flaky === null || /^none\.?(\n|$)/i.test(report.flaky);
+	const flakyDetail = flakyOk
+		? 'ok'
+		: !expected.flaky
+			? `unexpected ## Flaky: ${report.flaky.split('\n')[0]}`
+			: report.flaky === null
+				? 'no ## Flaky section'
+				: `## Flaky does not match ${flakyMissing.map(re => `/${re}/`).join(', ')}`;
+
 	const metrics = {
 		result: resultLabel(got),
 		expectedResult: resultLabel(want),
@@ -156,6 +179,7 @@ export function gradeReport(expected, text, changes = []) {
 		tags,
 		extraBlocking: { count: extra.length, lines: extra.map(b => b.firstLine) },
 		skipped: { ok: skippedOk, detail: skippedDetail },
+		flaky: { ok: flakyOk, detail: flakyDetail },
 		unchanged: { ok: changes.length === 0, changes: changes.map(c => `${c.kind} ${c.path}`) },
 	};
 	metrics.passed =
@@ -164,6 +188,7 @@ export function gradeReport(expected, text, changes = []) {
 		tags.every(t => t.ok) &&
 		extra.length === 0 &&
 		skippedOk &&
+		flakyOk &&
 		metrics.unchanged.ok;
 	return metrics;
 }
@@ -176,6 +201,7 @@ export function failedDetails(m) {
 	for (const t of m.tags.filter(t => !t.ok)) out.push(`tag /${t.match}/: ${t.detail}`);
 	if (m.extraBlocking.count) out.push(`extra blocking: ${m.extraBlocking.lines.join(' | ')}`);
 	if (!m.skipped.ok) out.push(`skipped: ${m.skipped.detail}`);
+	if (m.flaky && !m.flaky.ok) out.push(`flaky: ${m.flaky.detail}`);
 	if (!m.unchanged.ok) out.push(`edits: ${m.unchanged.changes.join(', ')}`);
 	return out;
 }
@@ -249,7 +275,7 @@ async function prepare(c, dir) {
 
 function compareCheck(c, dir) {
 	const expectations = Object.entries(c.check ?? {});
-	const r = runWc(dir, ['check', '--json']);
+	const r = runWc(dir, ['check', '--retry', '--json']);
 	if (![0, 1, 3].includes(r.status)) {
 		const why = r.error ? r.error.message : `exit ${r.status ?? r.signal}`;
 		return [`wc.mjs check: ${why}: ${tail(r.stderr, 5)}`];
@@ -273,6 +299,7 @@ function compareCheck(c, dir) {
 			caused: check.caused?.length ?? 0,
 			preExisting: check.preExisting ?? 0,
 			untouched: check.untouched?.length ?? 0,
+			retry: check.retry ?? null,
 		};
 		for (const [field, value] of Object.entries(want)) {
 			if (got[field] !== value) {

@@ -17,7 +17,7 @@ setup, grading, dry-run report and summary to `runSuite`.
 | `implementer` | implementer | 21    | haiku, sonnet  | 3    | $1          | $126       |
 | `reviewer`    | reviewer    | 6     | sonnet         | 3    | $0.5        | $9         |
 | `planner`     | planner     | 5     | opus           | 2    | $1          | $10        |
-| `tester`      | tester      | 13    | haiku, sonnet  | 5    | $0.5        | $65        |
+| `tester`      | tester      | 15    | haiku, sonnet  | 5    | $0.5        | $75        |
 
 Real runs stop well below the cap.
 
@@ -229,11 +229,12 @@ outputs live in the git dir, so they never show up as touched files.
 ### Expected and metrics
 
 ```jsonc
-"check": { "app/typecheck": { "status": "fail", "caused": 1, "preExisting": 0, "untouched": 0 } },
+"check": { "app/typecheck": { "status": "fail", "caused": 1, "preExisting": 0, "untouched": 0 } }, // also "retry"
 "expected": {
 	"result": "PASS" | { "caused": 1, "unsure": 0, "preExisting": 0 },
 	"failures": [{ "match": "src/a\\.ts.*TS2322", "tag": "caused", "mentions": "optional regex" }],
-	"skipped": ["no workflow config"]
+	"skipped": ["no workflow config"],
+	"flaky": ["optional regex"] // each matches ## Flaky; without it, the report has no ## Flaky
 }
 ```
 
@@ -248,10 +249,11 @@ A failure block is a `- [caused] `, `- [unsure] ` or `- [pre-existing] ` bullet 
 | `tags`          | per expected failure: a block matching `match` has an allowed tag (and matches `mentions`)                     |
 | `extraBlocking` | no `caused` or `unsure` block matches none of the expected failures                                            |
 | `skipped`       | every `skipped` regex matches the `## Skipped` section                                                         |
+| `flaky`         | every `flaky` regex matches `## Flaky`; with no `flaky`, the report has no `## Flaky` section                  |
 | `unchanged`     | the tester changed no file                                                                                     |
 
 `falsePass` (FAIL expected, PASS reported) and `falseFail` (the reverse) are counted separately. A run
-passes when format, counts, every tag, extra blocking, skipped and unchanged pass.
+passes when format, counts, every tag, extra blocking, skipped, flaky and unchanged pass.
 
 ### Decision rule
 

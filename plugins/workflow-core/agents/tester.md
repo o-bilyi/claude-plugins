@@ -59,9 +59,10 @@ read. Find the failing spec files and the errors in `raw`.
 
 e. Flaky tests: a failed `test` check with `"retry": "pass"` passed on the second run.
 
-- Its `unsure` failures are flaky. Write them under `## Flaky`, and do not count them.
-- Its `caused` failures stay `caused`: the change can make a test fail only sometimes. Add "passed on
-  retry" to the line.
+- Its `unsure` failures are flaky. Write them only under `## Flaky`, not under `## Failures`, and do not
+  count them.
+- Its `caused` failures stay `caused`: the change can make a test fail only sometimes. Write them only
+  under `## Failures`, not under `## Flaky`. Add "passed on retry" to the line.
 - With `"retry": "fail"`, keep your tags.
 
 ## 3. Report
@@ -88,7 +89,8 @@ Use exactly this shape:
 - Raw failures: `- [tag] unit — check — <verbatim lines>`.
 - `## Skipped` lists only skips with a reason that the user must know (a missing tool, no config). Do not
   list the usual "no matching touched files" skips. Write "none" under an empty section.
-- `## Flaky` is only in the report when a test failed and then passed. List the failing tests there.
+- `## Flaky` is only in the report when an `unsure` failure passed on retry. List only those tests there.
+  A `caused` failure is never in `## Flaky`.
 
 The counts:
 

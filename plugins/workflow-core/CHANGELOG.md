@@ -86,12 +86,13 @@ reviews, flaky tests, metrics, bug fixes, and the `commit`, `learn`, `quick` and
   new implementer cases: `reuse-existing-helper`, `no-speculative-code`, `use-stdlib`,
   `follow-reference-impl`, `boundary-errors`, `trace-hunks`, `hidden-helper`, `near-duplicate`,
   `options-bait`, `impossible-state`, `dead-after-refactor`, `installed-dep`, and the bug fix cases
-  `bugfix-test-first` and `bugfix-keep-test`.
+  `bugfix-test-first` and `bugfix-keep-test`. Two new tester cases for `check --retry`, `flaky-unsure` and
+  `flaky-caused`, with an expected `flaky` field.
 
 ### Changed
 
-- All agent prompts, skills, the `init` command, the README, `docs/design.md` and `docs/ste100.md` are
-  in STE-lite. `tests/structure.test.mjs` checks them with `prose --strict`.
+- All agent prompts, skills, the `init` command, the README and `docs/ste100.md` are in STE-lite.
+  `tests/structure.test.mjs` checks them with `prose --strict`. `docs/design.md` is in plain English.
 - `feature-workflow` starts all reviewers in one message, so they run in parallel, and gives each the
   plan and the scope report.
 - The report gives the diffstat against the estimate and the files outside the plan, and records the
