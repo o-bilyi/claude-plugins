@@ -38,7 +38,7 @@ following plan:". They only read. They are safe in plan mode.
 
 ### Without a config
 
-Skip the `wc.mjs` steps: the baseline, `state`, `scope`, `diffstat` and `metrics`. Still ask about the
+Skip the `wc.mjs` steps: the baseline, `state`, `scope`, `coverage`, `diffstat` and `metrics`. Still ask about the
 dirty files (from `git -C <repo> status --short`), and never switch branches. Count the rounds yourself.
 The tester then reports that it did not run the checks. Tell the user that in the report.
 
@@ -126,7 +126,10 @@ and the first review are free.
    - In a bug fix, on `RESULT: PASS`, run `node "<wc>" repro` before the scope check. `NEXT: continue`
      means that the bug is gone. On exit 1, run `state round`, and send its output to `implementer`.
      `NEXT: ask` means that the reproduction files changed after they failed: go to "Stop and ask".
-2. **Scope.** On `RESULT: PASS`, run `node "<wc>" scope`. Give its report to the reviewers.
+   - On `RESULT: PASS`, also run `node "<wc>" coverage` (in a bug fix, after `repro`). It checks that a
+     touched test names each acceptance criterion ID. On exit 1 (`NEXT: fix`), run `state round`, and
+     send its output to `implementer`. Then run the tester again.
+2. **Scope.** When the tester and `coverage` pass, run `node "<wc>" scope`. Give its report to the reviewers.
    - It lists the touched files that the plan does not name, and the touched files that the plan puts
      out of scope.
    - `MODE: full` means that a quick run became too large. Tell the user, and do the review pass in full
@@ -179,6 +182,7 @@ Run `node "<wc>" diffstat`. Then report:
 - The touched files outside the plan, from the last scope check.
 - The last tester table and its `RESULT:` line, and the flaky tests.
 - In a bug fix, the last `REPRO:` line.
+- The last `COVERAGE:` line, and the manual criteria for the user to check.
 - The `REVIEW:` lines and the "should fix" items.
 - The pre-existing failures, in a separate list.
 - The **Reused** and **Duplication found** sections of `implementer`, and what it was not sure about.

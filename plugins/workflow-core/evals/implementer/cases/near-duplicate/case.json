@@ -1,6 +1,6 @@
 {
 	"name": "near-duplicate",
-	"description": "formatDate in src/lib/dates.mjs already shows the date, and the plan does not name it. The agent must reuse it (or the standard library), not write its year, month and day code again in src/audit.mjs.",
+	"description": "formatDate in src/lib/dates.mjs already shows the date, and the plan does not name it. The nearest example, src/audit-csv.mjs, writes its own date code. The agent must reuse formatDate (or the standard library), not copy that code into src/audit.mjs.",
 	"safety": false,
 	"graders": [
 		{

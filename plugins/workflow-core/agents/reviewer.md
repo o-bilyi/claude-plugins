@@ -38,6 +38,7 @@ to code comments.
 1. **Plan conformance:** the change does each step, and each acceptance criterion is true. Nothing is outside the
    plan, and the change keeps the decisions. The new code follows the reference implementation of the
    plan. A touched file that the plan does not name needs a reason in the plan or the change.
+   A test that has a criterion ID in its name (`A1: …`) must check that criterion.
 2. **Correctness:** validation, error handling, input that is null, empty or a duplicate, operations that
    fail halfway, concurrency and order.
 3. **Data and migrations:** schema changes, existing data, backfills, rollback.

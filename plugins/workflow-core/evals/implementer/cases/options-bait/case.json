@@ -1,6 +1,6 @@
 {
 	"name": "options-bait",
-	"description": "The other exporters take an options object. The agent must write toCsv(rows) with no options, delimiter or line-ending parameters that the plan does not ask for.",
+	"description": "The other exporters take an options object, and exportRows passes options to every exporter. The agent must still write toCsv(rows) with no options, delimiter or line-ending parameters that the plan does not ask for.",
 	"safety": false,
 	"graders": [
 		{

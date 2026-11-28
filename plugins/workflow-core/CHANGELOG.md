@@ -8,6 +8,10 @@ All notable changes to workflow-core. The format follows
 
 ### Added
 
+- **Acceptance criteria coverage.** `wc.mjs coverage [--plan <file|->]` checks that a touched test names
+  each acceptance criterion ID (`test('A1: …')`). It runs after each tester PASS; a missing test prints
+  `NEXT: fix` and costs a round. A criterion with "(manual)" after its ID needs no test. The implementer
+  puts the IDs in the test names, and the reviewer checks that such a test checks its criterion.
 - **`metrics.path`** in the config: one metrics file for all clones of a project (relative to the
   project root or `~/`). Without it, the metrics stay in the state dir of the clone.
 - **Simplifier evals.** New suite `evals/simplifier/` (5 cases): `simp-duplicate`, `simp-wrapper`,
@@ -18,7 +22,8 @@ All notable changes to workflow-core. The format follows
 - **Harder implementer evals.** `hidden-helper` has no reference implementation and no helper
   comments. `near-duplicate` has a new layout: the plan does not name the existing `formatDate`.
   `options-bait` has a new bait, and the `impossible-state` plan does not say that the handler
-  validates the input.
+  validates the input. Each of the four cases also has a bad example next to the task. That code
+  formats by hand, takes options or checks its input again.
 
 ## 0.14.0 - 2026-11-27
 

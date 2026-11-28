@@ -14,6 +14,7 @@ import {
 } from './lib/config.mjs';
 import { baselineStatus, clearBaseline, saveBaseline } from './lib/baseline.mjs';
 import { renderChecks, runChecks } from './lib/check.mjs';
+import { coverage, renderCoverage } from './lib/coverage.mjs';
 import { checkDocs, renderDocs } from './lib/docs.mjs';
 import { refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
@@ -49,7 +50,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   touched [--since-base] | reviewers [--since-base] | diffstat [--since-base]
   check [unit...] [--stop] [--since-base] [--kind <kind>] [--retry]
   scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
-  plan check [--plan <file|->] | repro   (without --plan: the plan of the run)
+  plan check [--plan <file|->] | repro | coverage [--plan <file|->]   (without --plan: the plan of the run)
   docs [--staged]
   preflight [unit...] [--force]
   baseline save [unit...] [--force] | baseline status | baseline clear [unit...]
@@ -57,7 +58,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   state start [quick|full] [--plan <file|->] | state round | state review -   (JSON on stdin)
   metrics | metrics record -   (JSON on stdin)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
-exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows; state round: no round left; prose --strict: writing issues), 2 invalid config or usage, 3 no config or unsupported config version`;
+exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows; coverage: a criterion has no test; state round: no round left; prose --strict: writing issues), 2 invalid config or usage, 3 no config or unsupported config version`;
 const FLAGS = new Set([
 	'--json',
 	'--since-base',
@@ -397,6 +398,16 @@ export async function main(rawArgv) {
 			}
 			const result = await runRepro(model, dir, text);
 			print(result, json, () => renderRepro(result));
+			return result.ok ? 0 : 1;
+		},
+		coverage: model => {
+			const text = values.plan ? readInput(values.plan) : readPlan(projectState(model));
+			if (text === null) {
+				console.error(`coverage needs --plan <file|->: the run has no plan\n${USAGE}`);
+				return 2;
+			}
+			const result = coverage(model, text);
+			print(result, json, () => renderCoverage(result));
 			return result.ok ? 0 : 1;
 		},
 		state: model => {

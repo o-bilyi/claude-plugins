@@ -243,6 +243,9 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   (`NEXT: fix`), and the script keeps the hash of each touched file. Later runs must pass
   (`REPRO: fixed`), and those files must not change (`NEXT: ask`). A command that passes before the fix
   and a `Manual:` reproduction also print `NEXT: ask`.
+- `coverage` runs after each tester PASS. Each acceptance criterion needs a touched test that names its
+  ID, for example `test('A1: …')`. Otherwise it prints `NEXT: fix`, and the implementer adds the test.
+  A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
 - `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the reproduction and the findings. `metrics`
   shows the means and the median size against the estimate.
 
@@ -319,6 +322,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                           |
 | `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                 |
 | `repro`                                                                | runs the reproduction command of a bug run; prints `REPRO:` and `NEXT:`; exit 1 when the bug still shows                         |
+| `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:` and `NEXT:`; exit 1 when there are any                    |
 | `scope [--plan <file\|->] [--since-base]`                              | touched files that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run |
 | `diffstat [--since-base]`                                              | added and deleted lines per repo, untracked files included; a file dirty at the baseline counts from its baseline content        |
 | `preflight [unit…] [--force]`                                          | branch, ticket match, dirty files, then `baseline save`                                                                          |
@@ -334,7 +338,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind); 3 no config, or a config without `"version": 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `coverage` found a criterion without a test, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind); 3 no config, or a config without `"version": 1`.
 
 To run it without permission prompts, add this allow rule to the settings of the project:
 `Bash(node *workflow-core*/scripts/wc.mjs *)`.

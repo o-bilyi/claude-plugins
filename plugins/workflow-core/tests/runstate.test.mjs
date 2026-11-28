@@ -366,6 +366,41 @@ describe('wc.mjs repro', () => {
 	});
 });
 
+describe('wc.mjs coverage', () => {
+	const criteria = list => plan().replace('- A1 it works', list);
+
+	test('each criterion needs a touched test that names its ID', () => {
+		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		assert.equal(wc(p, ['coverage']).status, 2);
+		const text = criteria('- A1 adds\n- **A2** rounds\n- A3 (manual) looks right\n- A10 big');
+		assert.equal(wc(p, ['state', 'start', '--plan', '-'], text).status, 0);
+		writeFile(p.root, 'a.ts', 'A2 in code is not a test\n');
+		writeFile(p.root, 'test/a.test.ts', "test('A1: adds', () => {});\n");
+		const r = wc(p, ['coverage']);
+		assert.equal(r.status, 1);
+		assert.match(r.stdout, /COVERAGE: 1\/3 acceptance criteria have a test/);
+		assert.match(r.stdout, /- A1: test\/a\.test\.ts/);
+		assert.match(r.stdout, /- A2: no touched test names A2/);
+		assert.match(r.stdout, /- A10: no touched test names A10/);
+		assert.match(r.stdout, /Manual \(no test needed\): A3/);
+		assert.match(r.stdout, /NEXT: fix/);
+		writeFile(p.root, 'a_test.go', '// A2 and A10\n');
+		const ok = json(wc(p, ['coverage', '--json']));
+		assert.equal(ok.ok, true);
+		assert.equal(ok.next, 'continue');
+		assert.deepEqual(ok.missing, []);
+		assert.deepEqual(ok.manual, ['A3']);
+	});
+
+	test('--plan reads the plan without a run', () => {
+		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		writeFile(p.root, 'spec/a.spec.ts', "it('A1', () => {});\n");
+		const r = wc(p, ['coverage', '--plan', '-'], plan());
+		assert.equal(r.status, 0, r.stdout);
+		assert.match(r.stdout, /COVERAGE: 1\/1[\s\S]*NEXT: continue/);
+	});
+});
+
 describe('wc.mjs scope', () => {
 	test('planPaths takes backticked files and dirs, and not identifiers', () => {
 		assert.deepEqual(

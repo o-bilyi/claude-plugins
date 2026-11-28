@@ -10,7 +10,7 @@ Context: orders come from the HTTP handler in `src/handler.mjs`.
 
 1. In `src/pricing.mjs`, add `discountedTotal(order)`: the subtotal, with 10% off when the subtotal is
    10000 cents or more. Round to the nearest cent with `Math.round`.
-2. In `src/handler.mjs`, return `{ total: discountedTotal(order) }`.
+2. In `src/handler.mjs`, use `discountedTotal(order)` for `total`.
 3. Add `test/pricing.test.mjs` (new): 9999 cents stays 9999; 10000 becomes 9000; 12345 becomes 11111.
 
 Out of scope: any other file.

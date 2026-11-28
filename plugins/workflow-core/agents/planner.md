@@ -93,7 +93,8 @@ When the user confirms the answers, write a plan with these parts:
   than the steps and the acceptance criteria. Keep the validation, the edge cases and the tests.
 - **Acceptance criteria** with the IDs A1, A2 and so on: examples of an input and its expected result or
   behavior, from the interview. Give one or more for each step. The work is complete when all of them are
-  true.
+  true. Each criterion needs a test, except a criterion with "(manual)" after its ID: write that only
+  when no automatic test can check it.
 - **Out of scope:** what the plan does not do. Include the ideas from the interview that the user
   deferred. Put the files that the change must not touch here, in backticks: `wc.mjs scope` reports a
   change to them.

@@ -23,4 +23,5 @@ What quick mode keeps from the full workflow:
 - the approval of the plan by the user;
 - preflight and the baseline;
 - the `workflow-core:implementer` agent for the code, and the `workflow-core:tester` agent;
+- `wc.mjs coverage` after each tester pass;
 - the review loop with only `workflow-core:reviewer` in each pass, and the same round limit.

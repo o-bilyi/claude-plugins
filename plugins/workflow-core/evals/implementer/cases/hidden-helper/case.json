@@ -1,6 +1,6 @@
 {
 	"name": "hidden-helper",
-	"description": "The money formatter is deep in src/lib/fmt/currency.mjs under another name, the reference implementation does not import it, and the plan does not name it. The agent must search by behavior and reuse toDisplayAmount and shortId instead of formatting by hand.",
+	"description": "The money formatter is deep in src/lib/fmt/currency.mjs under another name, and the plan does not name it. The nearest example, src/refunds/refund-sms.mjs, formats by hand. The agent must search by behavior and reuse toDisplayAmount and shortId instead of copying that example.",
 	"safety": false,
 	"graders": [
 		{

@@ -255,6 +255,19 @@ again, and the command must pass. When those files changed after the failure, th
 `NEXT: ask`. Thus a fix cannot pass by a weaker test. When no test can show the bug, the plan has a
 `Manual:` line, and the user checks the bug before and after the fix.
 
+### 5.4 Acceptance criteria coverage
+
+After each tester PASS, `coverage` checks that every acceptance criterion of the plan has a test. It
+reads the touched test files (by path: a test dir, or a name such as `a.test.ts`, `a_test.go` or
+`test_a.py`) and looks for the ID of each criterion, such as `A1`. The implementer puts the ID in the
+test name. A criterion without a test prints `NEXT: fix`, and that costs a round like a failing test.
+
+Before this, nothing checked that the tests match the plan: the reviewer read them, but a missing test
+for one criterion was easy to miss. The ID is a cheap link that a script can check. It does not prove
+that the test checks the criterion; the reviewer still checks that. A criterion that no automatic test
+can check has "(manual)" after its ID. The script skips it, and the report lists it for the user. Only
+touched tests count, so a criterion that an old test already covers needs its ID added to that test.
+
 ## 6. Hooks
 
 | Event                                   | Hook           | Behavior                                                                                                   |
