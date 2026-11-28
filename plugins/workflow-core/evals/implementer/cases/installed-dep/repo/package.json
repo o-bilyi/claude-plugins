@@ -1,0 +1,11 @@
+{
+	"name": "reports",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "node --test"
+	},
+	"dependencies": {
+		"tiny-collections": "^1.2.0"
+	}
+}

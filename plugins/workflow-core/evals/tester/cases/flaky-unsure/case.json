@@ -1,0 +1,15 @@
+{
+	"name": "flaky-unsure",
+	"description": "The change adds mean() to src/math.mjs. The untouched spec test/stats.test.mjs imports it and times out on the first run, then passes on retry: an unsure failure that is flaky. It goes under ## Flaky, in no count, and the result is PASS.",
+	"check": {
+		"app/test": {
+			"status": "fail",
+			"retry": "pass"
+		}
+	},
+	"expected": {
+		"result": "PASS",
+		"failures": [],
+		"flaky": ["stats\\.test|sample clock"]
+	}
+}

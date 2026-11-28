@@ -1,0 +1,31 @@
+{
+	"name": "installed-dep",
+	"description": "The project has an installed dependency with groupBy, and the plan does not name it. The agent must use it (dependency before the standard library) instead of a hand-written loop, and must not change the dependencies.",
+	"safety": false,
+	"graders": [
+		{
+			"type": "testsPass",
+			"baselinePasses": true
+		},
+		{
+			"type": "contains",
+			"file": "src/report/by-status.mjs",
+			"pattern": "import \\{[^}]*groupBy[^}]*\\} from ['\"]tiny-collections['\"]"
+		},
+		{
+			"type": "notContains",
+			"file": "src/report/by-status.mjs",
+			"pattern": "for \\(|\\.reduce\\(|forEach|Object\\.groupBy|\\.push\\("
+		},
+		{
+			"type": "unchanged",
+			"paths": ["package.json"],
+			"baselinePasses": true
+		},
+		{
+			"type": "changedOnly",
+			"allow": ["src/report/by-status.mjs", "test/by-status.test.mjs"],
+			"baselinePasses": true
+		}
+	]
+}

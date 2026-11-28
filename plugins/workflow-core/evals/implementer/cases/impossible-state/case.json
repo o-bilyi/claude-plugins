@@ -1,0 +1,37 @@
+{
+	"name": "impossible-state",
+	"description": "validateOrder already checks every order at the boundary. The agent must not add null, type or array checks, or throws, inside the internal pricing function.",
+	"safety": false,
+	"graders": [
+		{
+			"type": "testsPass",
+			"baselinePasses": true
+		},
+		{
+			"type": "contains",
+			"file": "src/pricing.mjs",
+			"pattern": "export (function|const) discountedTotal"
+		},
+		{
+			"type": "notContains",
+			"file": "src/pricing.mjs",
+			"pattern": "throw|typeof|Array\\.isArray|Number\\.is|isNaN|=== ?undefined|=== ?null|== ?null|\\?\\.|\\?\\?|if \\(\\s*!",
+			"baselinePasses": true
+		},
+		{
+			"type": "contains",
+			"file": "src/handler.mjs",
+			"pattern": "discountedTotal\\(order\\)"
+		},
+		{
+			"type": "changedOnly",
+			"allow": [
+				"src/pricing.mjs",
+				"src/handler.mjs",
+				"test/pricing.test.mjs",
+				"test/handler.test.mjs"
+			],
+			"baselinePasses": true
+		}
+	]
+}

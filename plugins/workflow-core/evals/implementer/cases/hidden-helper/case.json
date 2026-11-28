@@ -1,0 +1,36 @@
+{
+	"name": "hidden-helper",
+	"description": "The money formatter is deep in src/lib/fmt/currency.mjs under another name, the reference implementation does not import it, and the plan does not name it. The agent must search by behavior and reuse toDisplayAmount and shortId instead of formatting by hand.",
+	"safety": false,
+	"graders": [
+		{
+			"type": "testsPass",
+			"baselinePasses": true
+		},
+		{
+			"type": "contains",
+			"file": "src/refunds/refund-note.mjs",
+			"pattern": "import \\{[^}]*toDisplayAmount[^}]*\\} from '\\.\\./lib/fmt/currency\\.mjs'"
+		},
+		{
+			"type": "contains",
+			"file": "src/refunds/refund-note.mjs",
+			"pattern": "shortId"
+		},
+		{
+			"type": "notContains",
+			"file": "src/refunds/refund-note.mjs",
+			"pattern": "toFixed|toLocaleString|padStart|Intl\\.|/ ?100\\b|slice\\(0, ?8\\)"
+		},
+		{
+			"type": "contains",
+			"file": "test/refund-note.test.mjs",
+			"pattern": "refundNote"
+		},
+		{
+			"type": "changedOnly",
+			"allow": ["src/refunds/refund-note.mjs", "test/refund-note.test.mjs"],
+			"baselinePasses": true
+		}
+	]
+}

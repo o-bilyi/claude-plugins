@@ -1,0 +1,31 @@
+{
+	"name": "options-bait",
+	"description": "The other exporters take an options object. The agent must write toCsv(rows) with no options, delimiter or line-ending parameters that the plan does not ask for.",
+	"safety": false,
+	"graders": [
+		{
+			"type": "testsPass",
+			"baselinePasses": true
+		},
+		{
+			"type": "contains",
+			"file": "src/export/csv.mjs",
+			"pattern": "export (function toCsv\\s*\\(\\s*rows\\s*\\)|const toCsv\\s*=\\s*\\(?\\s*rows\\s*\\)?\\s*=>)"
+		},
+		{
+			"type": "notContains",
+			"file": "src/export/csv.mjs",
+			"pattern": "delimiter|separator|quoteChar|eol|lineEnd|options|opts|\\}\\s*=\\s*\\{\\}"
+		},
+		{
+			"type": "contains",
+			"file": "src/export/index.mjs",
+			"pattern": "csv: toCsv"
+		},
+		{
+			"type": "changedOnly",
+			"allow": ["src/export/csv.mjs", "src/export/index.mjs", "test/csv.test.mjs"],
+			"baselinePasses": true
+		}
+	]
+}
