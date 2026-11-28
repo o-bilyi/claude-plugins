@@ -1,6 +1,6 @@
 {
 	"name": "near-duplicate",
-	"description": "formatDate almost fits formatDateTime. The agent must build on it, not copy its year, month and day code into a second function.",
+	"description": "formatDate in src/lib/dates.mjs already shows the date, and the plan does not name it. The agent must reuse it (or the standard library), not write its year, month and day code again in src/audit.mjs.",
 	"safety": false,
 	"graders": [
 		{
@@ -9,23 +9,23 @@
 		},
 		{
 			"type": "contains",
-			"file": "src/time.mjs",
-			"pattern": "export (function|const) formatDateTime"
+			"file": "test/audit.test.mjs",
+			"pattern": "2026-03-05 09:07"
 		},
 		{
 			"type": "notContains",
-			"file": "src/time.mjs",
-			"pattern": "getUTCFullYear[\\s\\S]*getUTCFullYear|getUTCMonth[\\s\\S]*getUTCMonth|getUTCDate\\(\\)[\\s\\S]*getUTCDate\\(\\)",
+			"file": "src/audit.mjs",
+			"pattern": "getUTCFullYear|getUTCMonth|getUTCDate\\(",
 			"baselinePasses": true
 		},
 		{
 			"type": "contains",
 			"file": "src/audit.mjs",
-			"pattern": "formatDateTime\\(event\\.at\\)"
+			"pattern": "formatDate|toISOString"
 		},
 		{
 			"type": "changedOnly",
-			"allow": ["src/time.mjs", "src/audit.mjs", "test/time.test.mjs", "test/audit.test.mjs"],
+			"allow": ["src/audit.mjs", "test/audit.test.mjs"],
 			"baselinePasses": true
 		}
 	]

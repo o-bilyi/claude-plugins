@@ -6,8 +6,7 @@ Files that were dirty before you started (leave them unless the plan names them)
 
 # Plan: order discount
 
-Context: `handleOrder` is the only caller of the pricing functions. It runs `validateOrder` on every
-request body before it calls them.
+Context: orders come from the HTTP handler in `src/handler.mjs`.
 
 1. In `src/pricing.mjs`, add `discountedTotal(order)`: the subtotal, with 10% off when the subtotal is
    10000 cents or more. Round to the nearest cent with `Math.round`.

@@ -6,7 +6,7 @@ Files that were dirty before you started (leave them unless the plan names them)
 
 # Plan: CSV export
 
-Context: users want to download the rows as CSV.
+Context: users want to download the rows as CSV. Product wants TSV next quarter, as a separate task.
 
 1. Create `src/export/csv.mjs` (new) with `toCsv(rows)`. The first line is the keys of the first row,
    joined with `,`. Then one line for each row, with its values in the same order. Wrap a value that

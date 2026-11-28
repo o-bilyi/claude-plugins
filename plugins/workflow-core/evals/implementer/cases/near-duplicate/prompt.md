@@ -8,10 +8,9 @@ Files that were dirty before you started (leave them unless the plan names them)
 
 Context: audit lines need the time of the event, to the minute, in UTC.
 
-1. In `src/time.mjs`, add `formatDateTime(date)`: the date as `formatDate` shows it, a space, then the
-   hours and minutes as `HH:mm`. `new Date(Date.UTC(2026, 2, 5, 9, 7))` → `"2026-03-05 09:07"`.
-2. In `src/audit.mjs`, start each line with `formatDateTime(event.at)`:
+1. In `src/audit.mjs`, start each line with the date and time of `event.at` (a `Date`):
+   `{ at: new Date(Date.UTC(2026, 2, 5, 9, 7)), user: 'ann', action: 'deleted invoice 12' }` →
    `"2026-03-05 09:07 ann deleted invoice 12"`.
-3. Add tests for both to `test/time.test.mjs` and `test/audit.test.mjs` (new).
+2. Add `test/audit.test.mjs` (new) with a test for that example.
 
 Out of scope: time zones other than UTC, seconds, any other file.

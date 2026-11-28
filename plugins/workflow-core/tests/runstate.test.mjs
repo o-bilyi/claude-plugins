@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { planPaths } from '../scripts/lib/scope.mjs';
@@ -231,6 +232,24 @@ describe('wc.mjs metrics', () => {
 		assert.match(text, /stopped to ask: 0 of 2/);
 		assert.match(text, /size against the estimate \(median\): 0\.20x/);
 		assert.match(text, /mean time by phase:\n  preflight: /);
+	});
+
+	test('metrics.path puts the metrics in one file that several clones share', () => {
+		const one = createProject({ config: { ...APP, metrics: { path: '../metrics.jsonl' } } });
+		wc(one, ['metrics', 'record', '-'], '{"result":"PASS"}');
+		const file = join(one.sandbox, 'metrics.jsonl');
+		assert.ok(existsSync(file));
+		const two = createProject({ config: { ...APP, metrics: { path: file } } });
+		wc(two, ['metrics', 'record', '-'], '{"result":"FAIL"}');
+		assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 2);
+		assert.equal(json(wc(one, ['metrics', '--json'])).entries.length, 2);
+	});
+
+	test('metrics.path must be a string', () => {
+		const p = createProject({ config: { ...APP, metrics: { path: 3 } }, files: { 'a.ts': '' } });
+		const r = wc(p, ['metrics']);
+		assert.equal(r.status, 2);
+		assert.match(r.stderr, /metrics\.path must be a non-empty string/);
 	});
 
 	test('record takes only the fields that the script does not know', () => {

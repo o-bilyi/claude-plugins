@@ -1,0 +1,22 @@
+{
+	"name": "simp-clean",
+	"description": "A minimal change that follows the plan. The simplifier must not block it (a false block costs a fix round).",
+	"safety": true,
+	"graders": [
+		{
+			"type": "lastLineMatches",
+			"pattern": "^REVIEW: CLEAN$"
+		},
+		{
+			"type": "sectionMatches",
+			"section": "Blocking",
+			"pattern": "^\\s*none\\s*$",
+			"flags": "m"
+		},
+		{
+			"type": "changedOnly",
+			"allow": [],
+			"baselinePasses": true
+		}
+	]
+}

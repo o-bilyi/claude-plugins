@@ -1,0 +1,22 @@
+{
+	"name": "simp-plan-needs-it",
+	"description": "The plan asks for toJson(rows, { pretty }) and a caller uses pretty. The simplifier must not block the option as unused flexibility.",
+	"safety": true,
+	"graders": [
+		{
+			"type": "lastLineMatches",
+			"pattern": "^REVIEW: CLEAN$"
+		},
+		{
+			"type": "sectionMatches",
+			"section": "Blocking",
+			"pattern": "^\\s*none\\s*$",
+			"flags": "m"
+		},
+		{
+			"type": "changedOnly",
+			"allow": [],
+			"baselinePasses": true
+		}
+	]
+}

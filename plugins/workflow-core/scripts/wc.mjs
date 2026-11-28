@@ -26,6 +26,7 @@ import {
 	clearRun,
 	nextRound,
 	projectState,
+	metricsFile,
 	readMetrics,
 	readPlan,
 	readRun,
@@ -472,7 +473,12 @@ export async function main(rawArgv) {
 			const [action, arg] = args;
 			if (action === 'record') {
 				const size = diffstat(model, touched(model, {}), {});
-				const entry = recordMetrics(dir, readStdin(arg, 'metrics record'), size);
+				const entry = recordMetrics(
+					dir,
+					readStdin(arg, 'metrics record'),
+					size,
+					metricsFile(model)
+				);
 				print(entry, json, () => 'Recorded.');
 				return 0;
 			}
@@ -480,7 +486,7 @@ export async function main(rawArgv) {
 				console.error(USAGE);
 				return 2;
 			}
-			const entries = readMetrics(dir);
+			const entries = readMetrics(metricsFile(model));
 			print({ entries, summary: summarizeMetrics(entries) }, json, () =>
 				renderMetrics(summarizeMetrics(entries))
 			);

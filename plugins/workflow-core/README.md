@@ -52,22 +52,23 @@ The config is `<project>/.claude/workflow.config.json`, v1. `docs/design.md` §3
 its appendix has one example for each project shape. A file without `"version": 1` is not valid. Run
 `/workflow-core:init` to write a new one.
 
-| Field                          | Default                                  | Meaning                                                                                            |
-| ------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `version`                      | required: `1`                            |                                                                                                    |
-| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`               | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                        |
-| `pr`                           | `{"titleFormat": "{summary}"}`           | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)      |
-| `repos.<dir>`                  | –                                        | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root) |
-| `units.<name>` / `app`         | –                                        | something checked on its own; `app` = a unit named `app` at `.`                                    |
-| `format`                       | –                                        | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`             |
-| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`)           | files that trigger the Stop hook / that `{code}` expands to                                        |
-| `process.maxRounds`            | `3`                                      | tester and review rounds before the workflow stops and asks                                        |
-| `process.preflight`            | `branchTicket: true`, `baseline: "auto"` | check the branch for the ticket; record a baseline at preflight (`"off"` disables)                 |
-| `reviewers`                    | `[]`                                     | `{agent, paths}`: extra reviewer agents when their path prefixes are touched                       |
-| `planner.extraChecklist`       | `[]`                                     | extra interview items                                                                              |
-| `guards`                       | –                                        | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`   |
-| `docs`                         | – (off)                                  | optional docs check; see [Docs](#docs)                                                             |
-| `writing`                      | `{"style": "plain"}`                     | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules                |
+| Field                          | Default                                  | Meaning                                                                                             |
+| ------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `version`                      | required: `1`                            |                                                                                                     |
+| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`               | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                         |
+| `pr`                           | `{"titleFormat": "{summary}"}`           | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)       |
+| `repos.<dir>`                  | –                                        | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root)  |
+| `units.<name>` / `app`         | –                                        | something checked on its own; `app` = a unit named `app` at `.`                                     |
+| `format`                       | –                                        | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`              |
+| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`)           | files that trigger the Stop hook / that `{code}` expands to                                         |
+| `process.maxRounds`            | `3`                                      | tester and review rounds before the workflow stops and asks                                         |
+| `process.preflight`            | `branchTicket: true`, `baseline: "auto"` | check the branch for the ticket; record a baseline at preflight (`"off"` disables)                  |
+| `reviewers`                    | `[]`                                     | `{agent, paths}`: extra reviewer agents when their path prefixes are touched                        |
+| `planner.extraChecklist`       | `[]`                                     | extra interview items                                                                               |
+| `guards`                       | –                                        | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`    |
+| `docs`                         | – (off)                                  | optional docs check; see [Docs](#docs)                                                              |
+| `writing`                      | `{"style": "plain"}`                     | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules                 |
+| `metrics`                      | –                                        | `path`: the metrics file, relative to the project root or `~/`; default: the state dir of the clone |
 
 **Unit:** these are the fields of a unit.
 
@@ -220,8 +221,11 @@ Tests have no baseline. A test check runs `run` when a touched file matches `ful
 
 **Run state and metrics.** `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one
 repo. They go in the state dir of the root repo. In a workspace, they go in the state dir of the first
-repo, by name. `/workflow-core:learn` reads the metrics. They stay in this clone: a new clone starts with
-no metrics.
+repo, by name. `/workflow-core:learn` reads the metrics.
+
+By default the metrics stay in this clone, and a new clone starts with none. With `metrics.path`, all
+clones write to one file, for example `~/.workflow-core/<project>.jsonl`. Put the file outside the repo
+or in `.gitignore`. A file in the work tree is a touched file of the next run.
 
 The scripts make the decisions of the loop, and the workflow does what they print:
 

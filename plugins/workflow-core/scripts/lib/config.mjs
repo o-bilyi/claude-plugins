@@ -310,6 +310,12 @@ function validateWriting(w, check) {
 	return compact({ style: w.style ?? 'plain', guide: w.guide });
 }
 
+function validateMetrics(m, check) {
+	if (!check(isObject(m), 'metrics must be an object')) return undefined;
+	check(optional(m.path, isNonEmptyString), 'metrics.path must be a non-empty string');
+	return compact({ path: m.path });
+}
+
 export function normalizeConfig(raw) {
 	if (!isObject(raw)) {
 		throw new ConfigError(`${CONFIG_PATH} is invalid:\n- top level must be a JSON object`);
@@ -370,6 +376,7 @@ export function normalizeConfig(raw) {
 	const guards = validateGuards(raw.guards ?? {}, check);
 	const docs = raw.docs === undefined ? undefined : validateDocs(raw.docs, check);
 	const writing = raw.writing === undefined ? undefined : validateWriting(raw.writing, check);
+	const metrics = raw.metrics === undefined ? undefined : validateMetrics(raw.metrics, check);
 
 	fail();
 
@@ -389,6 +396,7 @@ export function normalizeConfig(raw) {
 			guards,
 			docs,
 			writing,
+			metrics,
 		})
 	);
 }

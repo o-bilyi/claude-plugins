@@ -320,7 +320,8 @@ touched entries under the triggers of the unit, the resolved config of the unit 
 
 `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
 dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. They stay in
-this clone.
+this clone, unless `metrics.path` in the config names a metrics file outside the clone. Then every clone and
+machine that sees that file adds to it, and `learn` reads the runs of all of them.
 
 - **Run state.** `state start` writes a new run. `preflight` moves it to `implement`, `state round`
   counts the rounds, and `state review` records the findings of each pass. `state set key=value…` sets
@@ -450,6 +451,10 @@ test.
 **Reviewer** (6 cases × 3 runs, sonnet). Each case gives a change and a plan. The reviewer must block on
 duplicate validation, a missing owner check, a file outside the plan and a swallowed error. It must
 report a speculative option, and it must say CLEAN for a clean change.
+
+**Simplifier** (5 cases × 3 runs, sonnet). It must name a copied helper, block a one-caller wrapper, and
+report checks for a state that cannot occur. It must say CLEAN for a clean change and for an option that
+the plan asks for.
 
 **Planner** (5 cases × 2 runs, opus). The planner must find the existing helper, the reference
 implementation, the no-code option and the standard-library answer. It must ask about a policy that the

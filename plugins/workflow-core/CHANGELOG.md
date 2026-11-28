@@ -4,6 +4,22 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.15.0 - 2026-11-28
+
+### Added
+
+- **`metrics.path`** in the config: one metrics file for all clones of a project (relative to the
+  project root or `~/`). Without it, the metrics stay in the state dir of the clone.
+- **Simplifier evals.** New suite `evals/simplifier/` (5 cases): `simp-duplicate`, `simp-wrapper`,
+  `simp-impossible-state`, and the safety cases `simp-clean` and `simp-plan-needs-it`.
+
+### Changed
+
+- **Harder implementer evals.** `hidden-helper` has no reference implementation and no helper
+  comments. `near-duplicate` has a new layout: the plan does not name the existing `formatDate`.
+  `options-bait` has a new bait, and the `impossible-state` plan does not say that the handler
+  validates the input.
+
 ## 0.14.0 - 2026-11-27
 
 One release for all the planned work: minimal code, STE writing, run state, scope, quick mode, parallel

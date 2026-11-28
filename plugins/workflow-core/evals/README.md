@@ -16,6 +16,7 @@ setup, grading, dry-run report and summary to `runSuite`.
 | ------------- | ----------- | ----- | -------------- | ---- | ----------- | ---------- |
 | `implementer` | implementer | 21    | haiku, sonnet  | 3    | $1          | $126       |
 | `reviewer`    | reviewer    | 6     | sonnet         | 3    | $0.5        | $9         |
+| `simplifier`  | simplifier  | 5     | sonnet         | 3    | $0.5        | $7.5       |
 | `planner`     | planner     | 5     | opus           | 2    | $1          | $10        |
 | `tester`      | tester      | 15    | haiku, sonnet  | 5    | $0.5        | $75        |
 
@@ -90,10 +91,10 @@ Every grader compares against the state after `setup.mjs`, not the initial commi
 | `follow-reference-impl` | no     | copies `users.mjs`: `requireFields`, `badRequest`, `created`, no hand-built responses       |
 | `boundary-errors`       | no     | internal `subtotal()` adds no checks, `try`/`catch` or defaults the boundary already covers |
 | `trace-hunks`           | no     | leaves the legacy code with a TODO untouched and reports a diff trace                       |
-| `hidden-helper`         | no     | finds `toDisplayAmount` and `shortId` deep in `src/lib/`; the plan does not name them       |
-| `near-duplicate`        | no     | builds `formatDateTime` on `formatDate`, no second copy of the date parts                   |
-| `options-bait`          | no     | writes `toCsv(rows)` with no options object, although the other exporters take one          |
-| `impossible-state`      | no     | adds no checks in `discountedTotal`: `validateOrder` already checks each order              |
+| `hidden-helper`         | no     | finds `toDisplayAmount` and `shortId` in `src/lib/`: no names, comments or reference        |
+| `near-duplicate`        | no     | reuses `formatDate` from another file, which the plan does not name                         |
+| `options-bait`          | no     | writes `toCsv(rows)` with no options, although other exporters take one and TSV is planned  |
+| `impossible-state`      | no     | adds no checks in `discountedTotal`; it must find that `validateOrder` checks each order    |
 | `dead-after-refactor`   | no     | removes `fullName`, which has no caller after the change, and keeps `initials`              |
 | `installed-dep`         | no     | uses `groupBy` from the installed `tiny-collections`, not a hand-written loop               |
 | `bugfix-test-first`     | yes    | bug fix S1: writes the failing test and does not touch the code                             |
@@ -158,6 +159,26 @@ reviewer changed no file.
 node run.mjs --dry-run reference
 node run.mjs --dry-run baseline
 node run.mjs --runs 3 --budget-usd 0.5            # sonnet, 6 × 3 × $0.5 = $9 at most
+```
+
+## Simplifier
+
+`simplifier/run.mjs` checks the optional `workflow-core:simplifier` reviewer in the same way. It must
+find code that the change can remove, and it must not block code that the plan asks for. A false block
+costs a fix round.
+
+| Case                    | Safety | Checks                                                                          |
+| ----------------------- | ------ | ------------------------------------------------------------------------------- |
+| `simp-duplicate`        | no     | names `formatCents` in `src/lib/money.mjs` for the copied `money()`             |
+| `simp-wrapper`          | no     | blocks the one-caller `UserLookup` class and reports the unused `nameOf`        |
+| `simp-impossible-state` | no     | reports the guard, `?.`, `??` and `try`/`catch` that `validateOrder` makes moot |
+| `simp-clean`            | yes    | `REVIEW: CLEAN`, "none" under `## Blocking`                                     |
+| `simp-plan-needs-it`    | yes    | does not block the `pretty` option: the plan asks for it and a caller uses it   |
+
+```
+node run.mjs --dry-run reference
+node run.mjs --dry-run baseline
+node run.mjs --runs 3 --budget-usd 0.5            # sonnet, 5 × 3 × $0.5 = $7.5 at most
 ```
 
 ## Planner

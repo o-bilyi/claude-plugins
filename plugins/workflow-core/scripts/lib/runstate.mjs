@@ -6,7 +6,8 @@ import {
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { git } from './git.mjs';
 
 const RUN_FILE = 'run.json';
@@ -14,6 +15,15 @@ const PLAN_FILE = 'plan.md';
 const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
 const REPEAT_PASSES = 3;
+
+// The metrics file: `metrics.path` from the config (relative to the project root, `~/` for the home
+// directory), else `metrics.jsonl` in the state directory of the project.
+export function metricsFile(model) {
+	const path = model.config.metrics?.path;
+	if (path) return resolve(model.root, path.replace(/^~(?=\/|$)/, homedir()));
+	const dir = projectState(model);
+	return dir ? join(dir, METRICS_FILE) : null;
+}
 
 // The project's state directory: the root repo's, else the first repo's (sorted by key).
 export function projectState(model) {
@@ -236,7 +246,7 @@ const METRIC_INPUT = ['result', 'caused', 'unsure', 'flaky', 'estimate'];
 
 // Records a run. The script adds what it knows: the mode, the rounds, the passes, the size and the
 // findings (with their summaries, for `learn`). The input gives only the tester counts, the result and the size estimate of the plan.
-export function recordMetrics(dir, text, size) {
+export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_FILE)) {
 	const input = text.trim() ? parseJson(text, 'metrics record') : {};
 	if (!isObject(input)) throw new Error('metrics record needs a JSON object');
 	const unknown = Object.keys(input).filter(k => !METRIC_INPUT.includes(k));
@@ -268,8 +278,8 @@ export function recordMetrics(dir, text, size) {
 		repro: run.repro ? { status: run.repro.status, changed: run.repro.changed ?? [] } : null,
 		findings: run.findings ?? [],
 	};
-	mkdirSync(dir, { recursive: true });
-	appendFileSync(join(dir, METRICS_FILE), `${JSON.stringify(entry)}\n`);
+	mkdirSync(dirname(file), { recursive: true });
+	appendFileSync(file, `${JSON.stringify(entry)}\n`);
 	if (run.phase) {
 		run.phase = 'done';
 		run.phaseSince = new Date(now).toISOString();
@@ -278,8 +288,7 @@ export function recordMetrics(dir, text, size) {
 	return entry;
 }
 
-export function readMetrics(dir) {
-	const file = dir && join(dir, METRICS_FILE);
+export function readMetrics(file) {
 	if (!file || !existsSync(file)) return [];
 	return readFileSync(file, 'utf8')
 		.split('\n')

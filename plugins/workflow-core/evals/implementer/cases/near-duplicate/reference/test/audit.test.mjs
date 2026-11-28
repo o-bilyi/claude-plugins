@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { auditLine } from '../src/audit.mjs';
 
-test('auditLine', () => {
+test('auditLine starts with the time of the event', () => {
 	const event = {
 		at: new Date(Date.UTC(2026, 2, 5, 9, 7)),
 		user: 'ann',
