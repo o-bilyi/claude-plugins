@@ -27,8 +27,9 @@ The full design is in [docs/design.md](docs/design.md). The changes in each vers
   - `docs`: brings the project docs in line before a commit or a PR. See [Docs](#docs).
   - `learn`: turns review findings that come back into project rules.
 - **Command:** `/workflow-core:init` examines the project and writes a v1 config.
-- **Hooks:** guards for protected files and commands (PreToolUse), formatting (PostToolUse),
-  verification of touched units (Stop), repo status (SessionStart). See [Hook behavior](#hook-behavior).
+- **Hooks:** guards for protected files and commands (PreToolUse), and formatting (PostToolUse). A
+  record of the files that each session edits, also through Bash. The verification of the touched units
+  (Stop), and the repo status (SessionStart). See [Hook behavior](#hook-behavior).
 - **CLI:** `scripts/wc.mjs`. The hooks, skills and agents use it. See [CLI](#cli).
 
 Only the user can start `commit`, `pr` and `learn`. The model does not start them by itself.
@@ -45,6 +46,45 @@ The plugin is in the `obilyi-plugins` marketplace. The marketplace is in the Git
 
 To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlugins` to the committed
 `.claude/settings.json` of the project. The root [README](../../README.md#install) has the snippet.
+
+## Usage
+
+### Commands
+
+Type these commands in a Claude Code session. A text after the command goes to the skill as its
+arguments.
+
+| Command                           | When to use it                                                     | What it does                                                                                                                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/workflow-core:init`             | One time per project, before the first task.                       | Examines the project: its shape (one app, monorepo or workspace), the checks of each unit, the formatter and the PR title style. Asks about guards, the writing style and the simplifier reviewer, and writes `.claude/workflow.config.json`. |
+| `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, implementer, tester, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.                                |
+| `/workflow-core:quick <task>`     | A small change: one unit, three files or fewer, no new dependency. | The same loop with a short plan, at most two questions and only the generic reviewer. `scope` changes the run to full mode when the change becomes larger.                                                                                    |
+| `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug` and a `## Reproduction` part. The implementer writes the test that shows the bug first. `repro` checks that it fails before the fix and passes after it, and that the test does not change.                         |
+| `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Runs the checks of the units that the branch touches (or of the units that you name), and shows one line per check. An error from before the change does not fail a check.                                                                    |
+| `/workflow-core:docs`             | Before a commit or a PR, in a project with a `docs` section.       | Finds the area docs that the change makes old, and runs the `documenter` agent to fix them.                                                                                                                                                   |
+| `/workflow-core:commit`           | When the change is ready.                                          | One commit per touched repo, after the checks and the docs check. The message follows the style of the repo history. It never pushes. Only you can start it.                                                                                  |
+| `/workflow-core:pr [ticket]`      | When the commits are ready.                                        | Pushes and opens one GitHub PR per touched repo, with the title format and the body of the config. It finds the ticket in the arguments, the branch name or the log. Only you can start it.                                                   |
+| `/workflow-core:learn`            | After some runs, for example once a week.                          | Reads the metrics of the finished runs, and finds review findings that come back. It proposes rules for `.claude/rules/`, and writes only the rules that you approve. Only you can start it.                                                  |
+
+You can also ask in plain words: "fix this bug", "make a quick change", "verify". The model then starts
+`bugfix`, `quick`, `verify`, `docs` or `feature-workflow` itself. It never starts `commit`, `pr` or
+`learn` itself.
+
+### A typical task
+
+1. Run `/workflow-core:init` once, and commit the config.
+2. Describe the task, or start plan mode. Answer the questions of the interview, and approve the plan.
+3. The workflow implements, tests and reviews the change. It stops and asks you when the run has no
+   more rounds, or when the same blocking finding comes back three times.
+4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
+   and `REVIEW:` lines, and the open questions.
+5. Run `/workflow-core:commit`, then `/workflow-core:pr`.
+
+To continue an open run in a new session, start `feature-workflow` again. It finds the run in
+`state`, and asks you to continue it or start again.
+
+Outside the workflow, the hooks still work. The Stop hook checks the files that the session edited at
+the end of each reply, also the files that a Bash command changed.
 
 ## Config reference
 
@@ -105,14 +145,15 @@ against those rules, and it only warns.
 
 All hooks exit 0 without a config. Only the guards and the Stop hook can block (exit 2).
 
-| Event                                   | Script               | Behavior                                                                                                                                                                             |
-| --------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PreToolUse `Edit\|Write`                | `guard-files.mjs`    | Blocks a file matching `guards.protectedPaths[].glob` (`*`, `**`, `?`; relative to the project root). `when: "tracked"` blocks only files git tracks.                                |
-| PreToolUse `Bash`                       | `guard-bash.mjs`     | Blocks a command segment matching `guards.blockedCommands[].regex` (see below).                                                                                                      |
-| PostToolUse `Edit\|Write`               | `format-file.mjs`    | Runs the most specific `format` (unit, then `repos[r]`, then top level) from `runFrom`: `root`, `repo` or `unit`. Never blocks.                                                      |
-| PostToolUse `Edit\|Write\|NotebookEdit` | `track-edit.mjs`     | Appends the edited path to `sessions/<session_id>` in that repo's state dir (files older than 7 days are dropped). Never blocks.                                                     |
-| Stop                                    | `verify-changed.mjs` | `wc.mjs check --stop` semantics, limited to the files this session edited (a session that edited nothing exits 0); failures go to stderr with exit 2, warnings to a `systemMessage`. |
-| SessionStart                            | `session-start.mjs`  | One line per repo: `<repo>: branch=<b> changed=<N> baseline=<yes (N errors)\|no>`. One more line when a workflow run is open.                                                        |
+| Event                                   | Script               | Behavior                                                                                                                                                                                                                                                        |
+| --------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PreToolUse `Edit\|Write`                | `guard-files.mjs`    | Blocks a file matching `guards.protectedPaths[].glob` (`*`, `**`, `?`; relative to the project root). `when: "tracked"` blocks only files git tracks.                                                                                                           |
+| PreToolUse `Bash`                       | `guard-bash.mjs`     | Blocks a command segment matching `guards.blockedCommands[].regex` (see below).                                                                                                                                                                                 |
+| PostToolUse `Edit\|Write`               | `format-file.mjs`    | Runs the most specific `format` (unit, then `repos[r]`, then top level) from `runFrom`: `root`, `repo` or `unit`. Never blocks.                                                                                                                                 |
+| PostToolUse `Edit\|Write\|NotebookEdit` | `track-edit.mjs`     | Appends the edited path to `sessions/<session_id>` in that repo's state dir (files older than 7 days are dropped). Never blocks.                                                                                                                                |
+| Pre/PostToolUse `Bash`                  | `track-bash.mjs`     | Before a command, keeps the changed files of each repo with their hashes. After it, records each file that the command changed, moved or deleted, as `track-edit.mjs` does. Skips commands that only read (`git status`, `grep`, `ls`, `wc.mjs`). Never blocks. |
+| Stop                                    | `verify-changed.mjs` | `wc.mjs check --stop` semantics, limited to the files this session edited (a session that edited nothing exits 0); failures go to stderr with exit 2, warnings to a `systemMessage`.                                                                            |
+| SessionStart                            | `session-start.mjs`  | One line per repo: `<repo>: branch=<b> changed=<N> baseline=<yes (N errors)\|no>`. One more line when a workflow run is open.                                                                                                                                   |
 
 **Guards.** A guard prints `Blocked: <message>` and exits 2. A missing config, or a config that is not
 valid, never blocks. The guard splits a command into segments on newlines, `;`, `&&`, `||`, `&`, `|`,

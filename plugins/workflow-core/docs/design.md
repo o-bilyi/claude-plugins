@@ -281,19 +281,25 @@ touched tests count, so a criterion that an old test already covers needs its ID
 
 ## 6. Hooks
 
-| Event                                   | Hook           | Behavior                                                                                                   |
-| --------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------- |
-| PreToolUse `Edit\|Write`                | guard-files    | match `guards.protectedPaths`; exit 2 with the message                                                     |
-| PreToolUse `Bash`                       | guard-bash     | match `guards.blockedCommands` against each command segment; exit 2 with the message                       |
-| PostToolUse `Edit\|Write`               | format         | run the most specific `format`; never blocks                                                               |
-| PostToolUse `Edit\|Write\|NotebookEdit` | track-edit     | append the edited path to `sessions/<session_id>` of its repo; never blocks                                |
-| Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output |
-| SessionStart                            | session-start  | one line per repo: `branch=… changed=N baseline=yes/no`; one line for an open workflow run                 |
+| Event                                   | Hook           | Behavior                                                                                                      |
+| --------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------- |
+| PreToolUse `Edit\|Write`                | guard-files    | match `guards.protectedPaths`; exit 2 with the message                                                        |
+| PreToolUse `Bash`                       | guard-bash     | match `guards.blockedCommands` against each command segment; exit 2 with the message                          |
+| PostToolUse `Edit\|Write`               | format         | run the most specific `format`; never blocks                                                                  |
+| PostToolUse `Edit\|Write\|NotebookEdit` | track-edit     | append the edited path to `sessions/<session_id>` of its repo; never blocks                                   |
+| Pre/PostToolUse `Bash`                  | track-bash     | snapshot of the changed files before the command; after it, append each file whose hash changed; never blocks |
+| Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output    |
+| SessionStart                            | session-start  | one line per repo: `branch=… changed=N baseline=yes/no`; one line for an open workflow run                    |
 
 - The Stop hook checks only the edits of the session. Thus the uncommitted work of the user never blocks
   a session.
-- The hook does not record changes that come only through Bash, for example `git mv` or codemods. The
-  tester finds them.
+- Changes through Bash (`sed -i`, `git mv`, codemods, `prettier --write`) count too. `track-bash` keeps
+  the changed files of each repo and their hashes before the command, and compares after it. A
+  snapshot costs about 55 ms with 100 changed files, and 105 ms in a repo of 20,000 files. Commands
+  that only read (`git status`, `grep`, `ls`, `cat`, `wc.mjs`) get no snapshot. A command with
+  `run_in_background` changes files after the hook runs, so the tester finds those changes. An edit of
+  another session during the command also counts for this session: then the Stop hook checks one file
+  too many.
 - The Stop hook and the tester share a fingerprint, so each state gets one check.
 - Guard globs are relative to the project root, and they support `*`, `**` and `?`. `when: "tracked"`
   blocks only files that git tracks. Thus the agents can still create new files.

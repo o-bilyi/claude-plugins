@@ -16,6 +16,9 @@ All notable changes to workflow-core. The format follows
   requirements) and `requirements.txt` with their content before the task. It lists each added, removed
   or changed dependency that the plan does not name in backticks, and exits 1. In a quick run, a
   dependency change prints `MODE: full`.
+- **Bash edits for the Stop hook.** A new Pre/PostToolUse `Bash` hook (`track-bash.mjs`) compares the
+  changed files before and after each command. It records the files that `sed -i`, `git mv`, codemods
+  and formatters change, so the Stop hook checks them too. Commands that only read get no snapshot.
 - **`metrics.path`** in the config: one metrics file for all clones of a project (relative to the
   project root or `~/`). Without it, the metrics stay in the state dir of the clone.
 - **Simplifier evals.** New suite `evals/simplifier/` (5 cases): `simp-duplicate`, `simp-wrapper`,
