@@ -14,7 +14,7 @@ Quick mode is for a task that changes one unit and three files or fewer. The tas
 between units, no data or schema, no security or authorization, and no dependencies.
 
 1. If the task does not fit these limits, tell the user. Then ask if you can use full mode.
-2. `node "<wc>" scope` counts the touched units and files after each tester pass. When it prints
+2. `node "<wc>" scope` counts the touched units and files after each tester pass. It also finds the dependency changes. When it prints
    `MODE: full`, it changed the run to full mode. Tell the user, and continue in full mode.
 
 What quick mode keeps from the full workflow:
@@ -23,4 +23,5 @@ What quick mode keeps from the full workflow:
 - the approval of the plan by the user;
 - preflight and the baseline;
 - the `workflow-core:implementer` agent for the code, and the `workflow-core:tester` agent;
+- `wc.mjs coverage` after each tester pass;
 - the review loop with only `workflow-core:reviewer` in each pass, and the same round limit.

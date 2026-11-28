@@ -7,15 +7,44 @@ import { excerpt, runCommand, safeName, withIncremental } from './run.mjs';
 import { expand, hasExt, matchesAny, missingTool } from './shell.mjs';
 import { checkApplies, entryPath, touched, unitFiles, unitPaths } from './touched.mjs';
 
+const compact = obj => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
+
 const fpFile = (repo, unit) => join(repo.state, 'checked', `${safeName(unit)}.fp`);
 const UNTOUCHED_LIMIT = 200;
+
+// The units that `name` depends on, directly or through other units.
+export function dependencies(model, name, seen = new Set()) {
+	for (const dep of model.units[name].dependsOn ?? []) {
+		if (!seen.has(dep)) {
+			seen.add(dep);
+			dependencies(model, dep, seen);
+		}
+	}
+	return seen;
+}
+
+// The units that depend on one of `names`, directly or through other units. Each maps to the
+// unit in `names` that it depends on.
+export function dependents(model, names) {
+	const found = new Map();
+	for (const unit of Object.values(model.units)) {
+		if (names.includes(unit.name)) continue;
+		const via = names.find(name => dependencies(model, unit.name).has(name));
+		if (via) found.set(unit.name, via);
+	}
+	return found;
+}
 
 export function fingerprint(model, unit, touchedResult) {
 	const hash = createHash('sha1');
 	hash.update(`${head(model.repos[unit.repo]) ?? ''}\n`);
+	const triggers = [
+		...unit.triggers,
+		...[...dependencies(model, unit.name)].flatMap(dep => model.units[dep].triggers),
+	];
 	for (const repo of Object.values(touchedResult.repos)) {
 		for (const entry of repo.projectEntries) {
-			if (matchesAny(entryPath(entry), unit.triggers)) hash.update(`${entry}\n`);
+			if (matchesAny(entryPath(entry), triggers)) hash.update(`${entry}\n`);
 		}
 	}
 	hash.update(JSON.stringify({ unit, extensions: model.config.extensions }));
@@ -29,7 +58,9 @@ export function checkLabel(check, mode) {
 	return mode === 'related' ? `${name} (related)` : name;
 }
 
-function chooseCommand(check, { hasBaseline, files }) {
+function chooseCommand(check, { hasBaseline, files, dependent }) {
+	// A dependent unit has no touched files of its own, so it runs the full command.
+	if (dependent) return { mode: 'run', template: check.run };
 	if (check.kind === 'test') {
 		if (check.run && check.fullWhen && files.some(f => matchesAny(f, check.fullWhen))) {
 			return { mode: 'run', template: check.run };
@@ -46,9 +77,20 @@ function untouchedCounts(counts, paths) {
 	return new Map([...counts].filter(([line]) => !touchedPaths.has(errorPath(line))));
 }
 
-function judge(check, result, { cwd, baseline, paths, label }) {
+function judge(check, result, { cwd, baseline, paths, label, dependent }) {
 	if (check.parser) {
 		const parsed = parseOutput(check.parser, result, cwd);
+		// Without a baseline, a dependent unit cannot tell its old errors from new ones: none of
+		// its files are touched. So every error counts, with a warning.
+		if (parsed.ok && dependent && !baseline) {
+			const verdict = compareCounts(parsed.counts, new Map());
+			if (!verdict.caused.length) return { status: 'pass', caused: [], preExisting: 0 };
+			return {
+				status: 'fail',
+				...verdict,
+				warning: `${label}: no baseline, so these errors can be from before the change (wc.mjs baseline save)`,
+			};
+		}
 		if (parsed.ok) {
 			const reference = baseline ?? untouchedCounts(parsed.counts, paths);
 			const { caused, preExisting } = compareCounts(parsed.counts, reference);
@@ -82,6 +124,7 @@ async function runCheck(model, unit, check, ctx) {
 	const { mode, template } = chooseCommand(check, {
 		hasBaseline: Boolean(baseline),
 		files: ctx.touched.files,
+		dependent: ctx.dependent,
 	});
 	const label = `${unit.name} ${checkLabel(check, mode)}`;
 	if (!template) return { ...base, label, status: 'skipped', reason: 'no command', silent: true };
@@ -102,27 +145,23 @@ async function runCheck(model, unit, check, ctx) {
 	}
 	const command = withIncremental(expanded, buildInfoFile(repo, unit.name, check.name));
 	const result = await runCommand(command, cwd);
-	const verdict = judge(check, result, { cwd, baseline, paths: ctx.paths, label });
+	const judgeCtx = { cwd, baseline, paths: ctx.paths, label, dependent: ctx.dependent };
+	const verdict = judge(check, result, judgeCtx);
 	// A failed test check runs one more time. The status stays `fail`: the tester decides with
 	// `retry` which failures are flaky.
 	if (ctx.retry && check.kind === 'test' && verdict.status === 'fail') {
-		const again = judge(check, await runCommand(command, cwd), {
-			cwd,
-			baseline,
-			paths: ctx.paths,
-			label,
-		});
+		const again = judge(check, await runCommand(command, cwd), judgeCtx);
 		verdict.retry = again.status;
 	}
 	return { ...base, label, mode, command, baseline: Boolean(baseline), ...verdict };
 }
 
-async function checkUnit(model, unit, { stop, touchedResult, kinds, retry }) {
+async function checkUnit(model, unit, { stop, touchedResult, kinds, retry, dependentOf }) {
 	const repo = model.repos[unit.repo];
 	const fp = fingerprint(model, unit, touchedResult);
 	const file = fpFile(repo, unit.name);
 	if (stop && !kinds && existsSync(file) && readFileSync(file, 'utf8') === fp) {
-		return { name: unit.name, repo: unit.repo, cached: true, checks: [] };
+		return compact({ name: unit.name, repo: unit.repo, dependentOf, cached: true, checks: [] });
 	}
 
 	const ctx = {
@@ -130,6 +169,7 @@ async function checkUnit(model, unit, { stop, touchedResult, kinds, retry }) {
 		lists: unitFiles(model, touchedResult, unit.name),
 		paths: unitPaths(model, touchedResult, unit.name),
 		retry,
+		dependent: Boolean(dependentOf),
 	};
 	const checks = [];
 	const selected = unit.checks.filter(
@@ -145,7 +185,7 @@ async function checkUnit(model, unit, { stop, touchedResult, kinds, retry }) {
 		mkdirSync(join(repo.state, 'checked'), { recursive: true });
 		writeFileSync(file, fp);
 	}
-	return { name: unit.name, repo: unit.repo, cached: false, checks };
+	return compact({ name: unit.name, repo: unit.repo, dependentOf, cached: false, checks });
 }
 
 function stopUnits(model, touchedResult) {
@@ -171,14 +211,27 @@ export async function runChecks(
 	if (unknown.length) throw new Error(`Unknown unit: ${unknown.join(', ')}`);
 
 	let units;
+	let dependentOf = new Map();
 	if (names.length) units = names.map(name => model.units[name]);
 	else if (stop) units = stopUnits(model, touchedResult);
-	else units = touchedResult.units.map(name => model.units[name]);
+	else {
+		// The Stop hook skips dependent units: they run full commands, too slow for each stop.
+		dependentOf = dependents(model, touchedResult.units);
+		units = [...touchedResult.units, ...dependentOf.keys()].map(name => model.units[name]);
+	}
 	const orphans = units.filter(unit => unit.repo === null).map(unit => unit.name);
 	units = units.filter(unit => unit.repo !== null && (!stop || unit.stopHook));
 
 	const results = await Promise.all(
-		units.map(unit => checkUnit(model, unit, { stop, touchedResult, kinds, retry }))
+		units.map(unit =>
+			checkUnit(model, unit, {
+				stop,
+				touchedResult,
+				kinds,
+				retry,
+				dependentOf: dependentOf.get(unit.name),
+			})
+		)
 	);
 	const checks = results.flatMap(r => r.checks);
 	return {
@@ -195,7 +248,8 @@ const ICON = { pass: '✅', fail: '❌', skipped: '⏭' };
 export function renderChecks(report) {
 	const lines = [];
 	for (const unit of report.units) {
-		lines.push(`## ${unit.name}`);
+		const via = unit.dependentOf ? ` (depends on ${unit.dependentOf})` : '';
+		lines.push(`## ${unit.name}${via}`);
 		if (unit.cached) {
 			lines.push('unchanged since the last passing check', '');
 			continue;

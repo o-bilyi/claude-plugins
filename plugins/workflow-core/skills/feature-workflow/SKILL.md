@@ -38,7 +38,7 @@ following plan:". They only read. They are safe in plan mode.
 
 ### Without a config
 
-Skip the `wc.mjs` steps: the baseline, `state`, `scope`, `diffstat` and `metrics`. Still ask about the
+Skip the `wc.mjs` steps: the baseline, `state`, `scope`, `coverage`, `diffstat` and `metrics`. Still ask about the
 dirty files (from `git -C <repo> status --short`), and never switch branches. Count the rounds yourself.
 The tester then reports that it did not run the checks. Tell the user that in the report.
 
@@ -126,16 +126,20 @@ and the first review are free.
    - In a bug fix, on `RESULT: PASS`, run `node "<wc>" repro` before the scope check. `NEXT: continue`
      means that the bug is gone. On exit 1, run `state round`, and send its output to `implementer`.
      `NEXT: ask` means that the reproduction files changed after they failed: go to "Stop and ask".
-2. **Scope.** On `RESULT: PASS`, run `node "<wc>" scope`. Give its report to the reviewers.
+   - On `RESULT: PASS`, also run `node "<wc>" coverage` (in a bug fix, after `repro`). It lists the
+     acceptance criteria that no touched test names by ID. It does not cost a round. Give its report to
+     the reviewers.
+2. **Scope.** When the tester passes, run `node "<wc>" scope`. Give its report to the reviewers.
    - It lists the touched files that the plan does not name, and the touched files that the plan puts
-     out of scope.
-   - `MODE: full` means that a quick run became too large. Tell the user, and do the review pass in full
+     out of scope. It also lists the dependency changes in `package.json`, `go.mod` and
+     `requirements.txt` that the plan does not name.
+   - `MODE: full` means that a quick run became too large, or changed a dependency. Tell the user, and do the review pass in full
      mode.
 3. **Review pass.** Start all reviewers in one message, so that they run in parallel:
    - `workflow-core:reviewer`;
    - in full mode, each agent that `node "<wc>" reviewers` prints.
 
-   Give each reviewer the plan text, the scope report and the `<wc>` path. Each reviewer gets its own
+   Give each reviewer the plan text, the scope report, the coverage report and the `<wc>` path. Each reviewer gets its own
    Agent call. When `workflow-core:simplifier` is in the list, tell `workflow-core:reviewer` that the
    simplifier runs.
 
@@ -176,9 +180,10 @@ Run `node "<wc>" diffstat`. Then report:
 - The files that changed, per repo, and the dependency and lockfile changes.
 - The size from `diffstat`, and the size estimate of the plan. Tell the user when the change is two or
   more times larger.
-- The touched files outside the plan, from the last scope check.
+- The touched files and the dependency changes outside the plan, from the last scope check.
 - The last tester table and its `RESULT:` line, and the flaky tests.
 - In a bug fix, the last `REPRO:` line.
+- The last `COVERAGE:` line, and the manual criteria for the user to check.
 - The `REVIEW:` lines and the "should fix" items.
 - The pre-existing failures, in a separate list.
 - The **Reused** and **Duplication found** sections of `implementer`, and what it was not sure about.

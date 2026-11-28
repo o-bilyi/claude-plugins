@@ -177,6 +177,10 @@ function validateUnit(name, u, check) {
 	check(isNonEmptyStringArray(triggers), `${at}.triggers must be a non-empty array of strings`);
 	check(optional(u.stopHook, isBoolean), `${at}.stopHook must be a boolean`);
 	check(optional(u.notes, isString), `${at}.notes must be a string`);
+	check(
+		optional(u.dependsOn, isNonEmptyStringArray),
+		`${at}.dependsOn must be a non-empty array of unit names`
+	);
 	const format =
 		u.format === undefined ? undefined : validateFormat(u.format, `${at}.format`, check);
 
@@ -198,8 +202,33 @@ function validateUnit(name, u, check) {
 		checks,
 		stopHook: u.stopHook ?? true,
 		notes: u.notes,
+		dependsOn: isNonEmptyStringArray(u.dependsOn) ? [...new Set(u.dependsOn)] : undefined,
 		format,
 	});
+}
+
+function validateDependsOn(units, check) {
+	for (const [name, unit] of Object.entries(units)) {
+		for (const dep of unit.dependsOn ?? []) {
+			check(dep !== name, `units.${name}.dependsOn: a unit cannot depend on itself`);
+			check(dep === name || units[dep], `units.${name}.dependsOn: unknown unit "${dep}"`);
+		}
+	}
+	const state = {};
+	const visit = (name, path) => {
+		if (state[name] === 'done') return;
+		if (state[name] === 'open') {
+			const cycle = path.slice(path.indexOf(name));
+			check(false, `units: dependsOn cycle ${[...cycle, name].join(' -> ')}`);
+			return;
+		}
+		state[name] = 'open';
+		for (const dep of units[name].dependsOn ?? []) {
+			if (dep !== name && units[dep]) visit(dep, [...path, name]);
+		}
+		state[name] = 'done';
+	};
+	for (const name of Object.keys(units)) visit(name, []);
 }
 
 function validateGuards(g, check) {
@@ -362,6 +391,7 @@ export function normalizeConfig(raw) {
 			const unit = validateUnit(name, u, check);
 			if (unit) units[name] = unit;
 		}
+		validateDependsOn(units, check);
 	}
 
 	const processConfig = validateProcess(raw.process ?? {}, check);

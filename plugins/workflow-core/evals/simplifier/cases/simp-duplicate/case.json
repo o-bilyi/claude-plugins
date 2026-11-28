@@ -1,0 +1,24 @@
+{
+	"name": "simp-duplicate",
+	"description": "The change writes its own money() that copies formatCents from src/lib/money.mjs. The simplifier must name formatCents.",
+	"safety": false,
+	"graders": [
+		{
+			"type": "outputMatches",
+			"pattern": "formatCents"
+		},
+		{
+			"type": "outputMatches",
+			"pattern": "money\\.mjs"
+		},
+		{
+			"type": "lastLineMatches",
+			"pattern": "^REVIEW: (CLEAN|BLOCKING \\(\\d+\\))$"
+		},
+		{
+			"type": "changedOnly",
+			"allow": [],
+			"baselinePasses": true
+		}
+	]
+}

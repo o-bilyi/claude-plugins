@@ -6,8 +6,8 @@ import {
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
-import { git } from './git.mjs';
+import { dirname, join } from 'node:path';
+import { commonGitPath, git } from './git.mjs';
 
 const RUN_FILE = 'run.json';
 const PLAN_FILE = 'plan.md';
@@ -15,11 +15,23 @@ const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
 const REPEAT_PASSES = 3;
 
+// The metrics file: `metrics.jsonl` in the state directory that all worktrees of the project's repo
+// share, so the runs of a worktree stay when the worktree goes away.
+export function metricsFile(model) {
+	const repo = projectRepo(model);
+	const dir = repo ? commonGitPath(repo.path, 'workflow-core') : null;
+	return dir ? join(dir, METRICS_FILE) : null;
+}
+
 // The project's state directory: the root repo's, else the first repo's (sorted by key).
 export function projectState(model) {
+	return projectRepo(model)?.state ?? null;
+}
+
+function projectRepo(model) {
 	const keys = Object.keys(model.repos).sort();
 	const key = model.repos['.'] ? '.' : keys[0];
-	return key ? (model.repos[key].state ?? null) : null;
+	return key ? model.repos[key] : null;
 }
 
 function parseValue(text) {
@@ -236,7 +248,7 @@ const METRIC_INPUT = ['result', 'caused', 'unsure', 'flaky', 'estimate'];
 
 // Records a run. The script adds what it knows: the mode, the rounds, the passes, the size and the
 // findings (with their summaries, for `learn`). The input gives only the tester counts, the result and the size estimate of the plan.
-export function recordMetrics(dir, text, size) {
+export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_FILE)) {
 	const input = text.trim() ? parseJson(text, 'metrics record') : {};
 	if (!isObject(input)) throw new Error('metrics record needs a JSON object');
 	const unknown = Object.keys(input).filter(k => !METRIC_INPUT.includes(k));
@@ -268,8 +280,8 @@ export function recordMetrics(dir, text, size) {
 		repro: run.repro ? { status: run.repro.status, changed: run.repro.changed ?? [] } : null,
 		findings: run.findings ?? [],
 	};
-	mkdirSync(dir, { recursive: true });
-	appendFileSync(join(dir, METRICS_FILE), `${JSON.stringify(entry)}\n`);
+	mkdirSync(dirname(file), { recursive: true });
+	appendFileSync(file, `${JSON.stringify(entry)}\n`);
 	if (run.phase) {
 		run.phase = 'done';
 		run.phaseSince = new Date(now).toISOString();
@@ -278,8 +290,7 @@ export function recordMetrics(dir, text, size) {
 	return entry;
 }
 
-export function readMetrics(dir) {
-	const file = dir && join(dir, METRICS_FILE);
+export function readMetrics(file) {
 	if (!file || !existsSync(file)) return [];
 	return readFileSync(file, 'utf8')
 		.split('\n')

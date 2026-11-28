@@ -15,6 +15,9 @@ steps (S1, S2) and acceptance criteria (A1, A2), use these IDs in your report.
 - Read each file before you edit it. Match the code around it: names, idioms and the number of comments.
 - Write the smallest code that does every step and meets every acceptance criterion.
 - Do not write less than that. Keep the validation, the edge cases and the tests that the plan asks for.
+- Put the ID of an acceptance criterion in the name of the test that checks it, for example
+  `test('A1: rounds to the cent', …)`. One test can name more IDs. Do not add a test only for an ID: a
+  test that already checks the criterion is enough. A criterion with "(manual)" needs no test.
 - Do not refactor or reformat code that the plan does not change.
 - Follow the reference implementation of the plan: copy its structure, names, helpers and error handling.
   If the plan names none, follow the nearest existing code of the same kind.

@@ -27,8 +27,9 @@ The full design is in [docs/design.md](docs/design.md). The changes in each vers
   - `docs`: brings the project docs in line before a commit or a PR. See [Docs](#docs).
   - `learn`: turns review findings that come back into project rules.
 - **Command:** `/workflow-core:init` examines the project and writes a v1 config.
-- **Hooks:** guards for protected files and commands (PreToolUse), formatting (PostToolUse),
-  verification of touched units (Stop), repo status (SessionStart). See [Hook behavior](#hook-behavior).
+- **Hooks:** guards for protected files and commands (PreToolUse), and formatting (PostToolUse). A
+  record of the files that each session edits, also through Bash. The verification of the touched units
+  (Stop), and the repo status (SessionStart). See [Hook behavior](#hook-behavior).
 - **CLI:** `scripts/wc.mjs`. The hooks, skills and agents use it. See [CLI](#cli).
 
 Only the user can start `commit`, `pr` and `learn`. The model does not start them by itself.
@@ -45,6 +46,45 @@ The plugin is in the `obilyi-plugins` marketplace. The marketplace is in the Git
 
 To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlugins` to the committed
 `.claude/settings.json` of the project. The root [README](../../README.md#install) has the snippet.
+
+## Usage
+
+### Commands
+
+Type these commands in a Claude Code session. A text after the command goes to the skill as its
+arguments.
+
+| Command                           | When to use it                                                     | What it does                                                                                                                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/workflow-core:init`             | One time per project, before the first task.                       | Examines the project: its shape (one app, monorepo or workspace), the checks of each unit, the formatter and the PR title style. Asks about guards, the writing style and the simplifier reviewer, and writes `.claude/workflow.config.json`. |
+| `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, implementer, tester, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.                                |
+| `/workflow-core:quick <task>`     | A small change: one unit, three files or fewer, no new dependency. | The same loop with a short plan, at most two questions and only the generic reviewer. `scope` changes the run to full mode when the change becomes larger.                                                                                    |
+| `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug` and a `## Reproduction` part. The implementer writes the test that shows the bug first. `repro` checks that it fails before the fix and passes after it, and that the test does not change.                         |
+| `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Starts the tester on the units that the branch touches (or on the units that you name). It shows one line per check and tags each failure `caused`, `unsure` or `pre-existing`. An error from before the change does not fail a check.        |
+| `/workflow-core:docs`             | Before a commit or a PR, in a project with a `docs` section.       | Finds the area docs that the change makes old, and runs the `documenter` agent to fix them.                                                                                                                                                   |
+| `/workflow-core:commit`           | When the change is ready.                                          | One commit per touched repo, after the checks and the docs check. The message follows the style of the repo history. It never pushes. Only you can start it.                                                                                  |
+| `/workflow-core:pr [ticket]`      | When the commits are ready.                                        | Pushes and opens one GitHub PR per touched repo, with the title format and the body of the config. It finds the ticket in the arguments, the branch name or the log. Only you can start it.                                                   |
+| `/workflow-core:learn`            | After some runs, for example once a week.                          | Reads the metrics of the finished runs, and finds review findings that come back. It proposes rules for `.claude/rules/`, and writes only the rules that you approve. Only you can start it.                                                  |
+
+You can also ask in plain words: "fix this bug", "make a quick change", "verify". The model then starts
+`bugfix`, `quick`, `verify`, `docs` or `feature-workflow` itself. It never starts `commit`, `pr` or
+`learn` itself.
+
+### A typical task
+
+1. Run `/workflow-core:init` once, and commit the config.
+2. Describe the task, or start plan mode. Answer the questions of the interview, and approve the plan.
+3. The workflow implements, tests and reviews the change. It stops and asks you when the run has no
+   more rounds, or when the same blocking finding comes back three times.
+4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
+   and `REVIEW:` lines, and the open questions.
+5. Run `/workflow-core:commit`, then `/workflow-core:pr`.
+
+To continue an open run in a new session, start `feature-workflow` again. It finds the run in
+`state`, and asks you to continue it or start again.
+
+Outside the workflow, the hooks still work. The Stop hook checks the files that the session edited at
+the end of each reply, also the files that a Bash command changed.
 
 ## Config reference
 
@@ -75,6 +115,8 @@ its appendix has one example for each project shape. A file without `"version": 
 - `triggers`: path prefixes from the project root. The default is `<dir>/`, and `""` means all files.
 - `checks`, and `stopHook` (default `true`).
 - `notes`: text for the planner and the tester.
+- `dependsOn`: the names of the units that this unit uses, for example a shared library. See
+  [Dependent units](#dependent-units).
 - `format`.
 
 **Check:** these are the fields of a check.
@@ -104,14 +146,15 @@ against those rules, and it only warns.
 
 All hooks exit 0 without a config. Only the guards and the Stop hook can block (exit 2).
 
-| Event                                   | Script               | Behavior                                                                                                                                                                             |
-| --------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PreToolUse `Edit\|Write`                | `guard-files.mjs`    | Blocks a file matching `guards.protectedPaths[].glob` (`*`, `**`, `?`; relative to the project root). `when: "tracked"` blocks only files git tracks.                                |
-| PreToolUse `Bash`                       | `guard-bash.mjs`     | Blocks a command segment matching `guards.blockedCommands[].regex` (see below).                                                                                                      |
-| PostToolUse `Edit\|Write`               | `format-file.mjs`    | Runs the most specific `format` (unit, then `repos[r]`, then top level) from `runFrom`: `root`, `repo` or `unit`. Never blocks.                                                      |
-| PostToolUse `Edit\|Write\|NotebookEdit` | `track-edit.mjs`     | Appends the edited path to `sessions/<session_id>` in that repo's state dir (files older than 7 days are dropped). Never blocks.                                                     |
-| Stop                                    | `verify-changed.mjs` | `wc.mjs check --stop` semantics, limited to the files this session edited (a session that edited nothing exits 0); failures go to stderr with exit 2, warnings to a `systemMessage`. |
-| SessionStart                            | `session-start.mjs`  | One line per repo: `<repo>: branch=<b> changed=<N> baseline=<yes (N errors)\|no>`. One more line when a workflow run is open.                                                        |
+| Event                                   | Script               | Behavior                                                                                                                                                                                                                                                        |
+| --------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PreToolUse `Edit\|Write`                | `guard-files.mjs`    | Blocks a file matching `guards.protectedPaths[].glob` (`*`, `**`, `?`; relative to the project root). `when: "tracked"` blocks only files git tracks.                                                                                                           |
+| PreToolUse `Bash`                       | `guard-bash.mjs`     | Blocks a command segment matching `guards.blockedCommands[].regex` (see below).                                                                                                                                                                                 |
+| PostToolUse `Edit\|Write`               | `format-file.mjs`    | Runs the most specific `format` (unit, then `repos[r]`, then top level) from `runFrom`: `root`, `repo` or `unit`. Never blocks.                                                                                                                                 |
+| PostToolUse `Edit\|Write\|NotebookEdit` | `track-edit.mjs`     | Appends the edited path to `sessions/<session_id>` in that repo's state dir (files older than 7 days are dropped). Never blocks.                                                                                                                                |
+| Pre/PostToolUse `Bash`                  | `track-bash.mjs`     | Before a command, keeps the changed files of each repo with their hashes. After it, records each file that the command changed, moved or deleted, as `track-edit.mjs` does. Skips commands that only read (`git status`, `grep`, `ls`, `wc.mjs`). Never blocks. |
+| Stop                                    | `verify-changed.mjs` | `wc.mjs check --stop` semantics, limited to the files this session edited (a session that edited nothing exits 0); failures go to stderr with exit 2, warnings to a `systemMessage`.                                                                            |
+| SessionStart                            | `session-start.mjs`  | One line per repo: `<repo>: branch=<b> changed=<N> baseline=<yes (N errors)\|no>`. One more line when a workflow run is open.                                                                                                                                   |
 
 **Guards.** A guard prints `Blocked: <message>` and exits 2. A missing config, or a config that is not
 valid, never blocks. The guard splits a command into segments on newlines, `;`, `&&`, `||`, `&`, `|`,
@@ -127,7 +170,8 @@ A rule with `cwd` applies in these cases:
 whose triggers match a touched file with an `extensions.changed` extension. It runs only their checks
 with `stopHook`. The units run in parallel, and the checks of a unit run in order.
 
-- The fingerprint of a unit is HEAD, its touched entries and its resolved config. When the fingerprint
+- The fingerprint of a unit is HEAD, its touched entries (also the entries of the units in its
+  `dependsOn`) and its resolved config. When the fingerprint
   matches the last passing run, the hook skips the unit.
 - When the tool of a check is missing (the first token contains `/` and is not executable), the hook
   skips the check and reports it. The unit does not fail.
@@ -220,8 +264,11 @@ Tests have no baseline. A test check runs `run` when a touched file matches `ful
 
 **Run state and metrics.** `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one
 repo. They go in the state dir of the root repo. In a workspace, they go in the state dir of the first
-repo, by name. `/workflow-core:learn` reads the metrics. They stay in this clone: a new clone starts with
-no metrics.
+repo, by name. `/workflow-core:learn` reads the metrics.
+
+`metrics.jsonl` goes in the state dir that all worktrees of that repo share
+(`git rev-parse --git-common-dir`). Thus the runs of a worktree stay when you remove the worktree. A new clone starts
+with no metrics.
 
 The scripts make the decisions of the loop, and the workflow does what they print:
 
@@ -234,11 +281,17 @@ The scripts make the decisions of the loop, and the workflow does what they prin
 - `state review -` records the findings of one review pass. It prints `NEXT: fix`, `NEXT: report` or
   `NEXT: ask`. It asks when the same blocking finding (the same reviewer, file and category) is in the
   last three passes.
-- `scope` changes a quick run to full mode when it touches more than one unit or three files.
+- `scope` also reads the touched `package.json`, `go.mod` and `requirements.txt`. It lists each
+  dependency change that the plan does not name in backticks (`date-fns`), or that its out-of-scope
+  part names. It changes a quick run to full mode when it touches more than one unit or three files, or
+  changes a dependency.
 - `repro` runs the `Command:` of the `## Reproduction` part in its unit. The first run must fail
   (`NEXT: fix`), and the script keeps the hash of each touched file. Later runs must pass
   (`REPRO: fixed`), and those files must not change (`NEXT: ask`). A command that passes before the fix
   and a `Manual:` reproduction also print `NEXT: ask`.
+- `coverage` runs after each tester PASS. It lists the acceptance criteria that no touched test names by
+  ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
+  listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
 - `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the reproduction and the findings. `metrics`
   shows the means and the median size against the estimate.
 
@@ -249,7 +302,23 @@ The tester calls an `unsure` failure that passed on the second run flaky. A `cau
 ## Single app vs monorepo vs workspace
 
 A single app uses `app` (see `templates/workflow.config.json`). A monorepo lists one unit for each app.
-Each unit has explicit `triggers` for the shared packages that it uses.
+Each unit has explicit `triggers` for the shared packages that it uses. Or a shared package is a unit
+of its own, and the apps name it in `dependsOn`.
+
+### Dependent units
+
+When a touched unit is in the `dependsOn` of another unit, `check` (without unit names, also with
+`--since-base`) checks that other unit too. This applies through more units: when `web` depends on `ui`
+and `ui` depends on `lib`, a change in `lib` also checks `ui` and `web`.
+
+- A dependent unit has no touched files. So it runs the full `run` command of each check. A check
+  without `run`, or a check whose `paths` are not touched, does not run.
+- With a baseline, the baseline tells the new errors. Without a baseline, each error counts, and the
+  check has a warning: some errors can be from before the change.
+- The report shows `## web (depends on lib)`, and the JSON has `dependentOf`.
+- The Stop hook does not check dependent units, because full runs are too slow for each stop.
+- `check <unit>…` checks only the named units.
+- The config is not valid when `dependsOn` names an unknown unit or the unit itself, or makes a cycle.
 
 A multi-repo workspace is a project root that is not a git repo. It lists one unit for each repo dir.
 The script finds the repo of each unit with `git rev-parse --show-toplevel`, and it runs each git command
@@ -303,34 +372,35 @@ The tests also run `wc.mjs prose --strict` on the prompts and docs of the plugin
 
 Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUDE_PROJECT_DIR` wins.
 
-| Command                                                                | Does                                                                                                                             |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `doctor`                                                               | units outside git, unknown `repos` keys, missing binaries, unresolved bases                                                      |
-| `units`                                                                | units grouped by repo, with base branch, PR target and state dir                                                                 |
-| `touched [--since-base]`                                               | touched files per repo and the touched units                                                                                     |
-| `table`                                                                | the verify table: one row per unit, then notes and `other` checks                                                                |
-| `get <dot.path>`                                                       | one normalized config value                                                                                                      |
-| `config`                                                               | the normalized config as JSON                                                                                                    |
-| `reviewers [--since-base]`                                             | `reviewers[]` agents whose paths are touched                                                                                     |
-| `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                           |
-| `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                 |
-| `repro`                                                                | runs the reproduction command of a bug run; prints `REPRO:` and `NEXT:`; exit 1 when the bug still shows                         |
-| `scope [--plan <file\|->] [--since-base]`                              | touched files that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run |
-| `diffstat [--since-base]`                                              | added and deleted lines per repo, untracked files included; a file dirty at the baseline counts from its baseline content        |
-| `preflight [unit…] [--force]`                                          | branch, ticket match, dirty files, then `baseline save`                                                                          |
-| `baseline save [unit…] [--force]` / `status` / `clear [unit…]`         | records, shows or removes the baseline                                                                                           |
-| `docs [--staged]`                                                      | docs check for the branch (default) or the staged commit; see [Docs](#docs)                                                      |
-| `state` / `state get <key>` / `state set <key=value…>` / `state clear` | the open workflow run: mode, phase, round, pass, plan, branches, findings                                                        |
-| `state start [quick\|full] [--plan <file\|->]`                         | starts a run after the approval of the plan                                                                                      |
-| `state round`                                                          | counts one more round; exit 1 when the run has no more rounds                                                                    |
-| `state review -`                                                       | records the findings of a review pass (JSON on stdin), prints `NEXT:`                                                            |
-| `metrics` / `metrics record -`                                         | summary of finished runs / record the run (JSON on stdin)                                                                        |
-| `writing`                                                              | the writing rules for the prompts: STE rules and the project guide (no config needed)                                            |
-| `prose <file\|-…> [--strict]` / `prose --rules`                        | STE-lite writing check (no config needed) / print the rules                                                                      |
+| Command                                                                | Does                                                                                                                                                    |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doctor`                                                               | units outside git, unknown `repos` keys, missing binaries, unresolved bases                                                                             |
+| `units`                                                                | units grouped by repo, with base branch, PR target and state dir                                                                                        |
+| `touched [--since-base]`                                               | touched files per repo and the touched units                                                                                                            |
+| `table`                                                                | the verify table: one row per unit, then notes and `other` checks                                                                                       |
+| `get <dot.path>`                                                       | one normalized config value                                                                                                                             |
+| `config`                                                               | the normalized config as JSON                                                                                                                           |
+| `reviewers [--since-base]`                                             | `reviewers[]` agents whose paths are touched                                                                                                            |
+| `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                                                  |
+| `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                        |
+| `repro`                                                                | runs the reproduction command of a bug run; prints `REPRO:` and `NEXT:`; exit 1 when the bug still shows                                                |
+| `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                            |
+| `scope [--plan <file\|->] [--since-base]`                              | touched files and dependency changes that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run |
+| `diffstat [--since-base]`                                              | added and deleted lines per repo, untracked files included; a file dirty at the baseline counts from its baseline content                               |
+| `preflight [unit…] [--force]`                                          | branch, ticket match, dirty files, then `baseline save`                                                                                                 |
+| `baseline save [unit…] [--force]` / `status` / `clear [unit…]`         | records, shows or removes the baseline                                                                                                                  |
+| `docs [--staged]`                                                      | docs check for the branch (default) or the staged commit; see [Docs](#docs)                                                                             |
+| `state` / `state get <key>` / `state set <key=value…>` / `state clear` | the open workflow run: mode, phase, round, pass, plan, branches, findings                                                                               |
+| `state start [quick\|full] [--plan <file\|->]`                         | starts a run after the approval of the plan                                                                                                             |
+| `state round`                                                          | counts one more round; exit 1 when the run has no more rounds                                                                                           |
+| `state review -`                                                       | records the findings of a review pass (JSON on stdin), prints `NEXT:`                                                                                   |
+| `metrics` / `metrics record -`                                         | summary of finished runs / record the run (JSON on stdin)                                                                                               |
+| `writing`                                                              | the writing rules for the prompts: STE rules and the project guide (no config needed)                                                                   |
+| `prose <file\|-…> [--strict]` / `prose --rules`                        | STE-lite writing check (no config needed) / print the rules                                                                                             |
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind); 3 no config, or a config without `"version": 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind); 3 no config, or a config without `"version": 1`.
 
 To run it without permission prompts, add this allow rule to the settings of the project:
 `Bash(node *workflow-core*/scripts/wc.mjs *)`.

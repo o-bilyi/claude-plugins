@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { depNames, isManifest, manifestChanges } from './deps.mjs';
 import { git, hashObject, refExists } from './git.mjs';
 import { entryPath, readDirty } from './touched.mjs';
 
@@ -56,10 +57,36 @@ export function inPlan(file, paths, repoPrefix = '') {
 	);
 }
 
+const tokensIn = text => [...text.matchAll(/`([^`\n]+)`/g)].flatMap(m => depNames(m[1].trim()));
+
+// The dependency changes of the touched manifests (package.json, go.mod, requirements.txt), split by
+// the plan: named in the work, named only in the out-of-scope part, or not named.
+function depScope(model, touchedResult, text) {
+	const { work, outOfScope } = planParts(text);
+	const named = new Set(tokensIn(work));
+	const outside = new Set(tokensIn(outOfScope));
+	const deps = { planned: [], extra: [], forbidden: [] };
+	for (const [key, result] of Object.entries(touchedResult.repos)) {
+		const repo = model.repos[key];
+		const blobs = repo ? dirtyBlobs(repo) : new Map();
+		for (const file of result.files.filter(isManifest)) {
+			const at = relative(model.root, join(repo.path, file));
+			for (const change of manifestChanges(repo.path, file, blobs.get(file))) {
+				const entry = { file: at, ...change };
+				if (named.has(change.name)) deps.planned.push(entry);
+				else if (outside.has(change.name)) deps.forbidden.push(entry);
+				else deps.extra.push(entry);
+			}
+		}
+	}
+	return deps;
+}
+
 export const QUICK_LIMITS = { units: 1, files: 3 };
 
 export function scope(model, touchedResult, text, { mode } = {}) {
 	const { paths, forbidden: forbiddenPaths } = planPaths(text);
+	const deps = depScope(model, touchedResult, text);
 	const planned = [];
 	const extra = [];
 	const forbidden = [];
@@ -73,17 +100,23 @@ export function scope(model, touchedResult, text, { mode } = {}) {
 		}
 	}
 	const result = {
-		ok: extra.length === 0 && forbidden.length === 0,
+		ok:
+			extra.length === 0 &&
+			forbidden.length === 0 &&
+			deps.extra.length === 0 &&
+			deps.forbidden.length === 0,
 		paths,
 		planned,
 		extra,
 		forbidden,
+		deps,
 	};
 	if (mode === 'quick') {
 		const units = touchedResult.units.length;
 		const files = touchedResult.files.length;
-		if (units > QUICK_LIMITS.units || files > QUICK_LIMITS.files) {
-			result.quickExceeded = { units, files };
+		const depChanges = deps.planned.length + deps.extra.length + deps.forbidden.length;
+		if (units > QUICK_LIMITS.units || files > QUICK_LIMITS.files || depChanges > 0) {
+			result.quickExceeded = { units, files, deps: depChanges };
 		}
 	}
 	return result;
@@ -99,11 +132,20 @@ export function renderScope(result) {
 	if (result.forbidden.length) {
 		lines.push('out of scope in the plan:', ...result.forbidden.map(f => `  ${f}`));
 	}
+	const dep = d =>
+		`  ${d.file}: ${d.change} ${d.name}${d.from ? ` ${d.from}` : ''}${d.from && d.to ? ' →' : ''}${d.to ? ` ${d.to}` : ''}`;
+	const { deps } = result;
+	if (deps.planned.length) lines.push(`dependency changes in the plan: ${deps.planned.length}`);
+	if (deps.extra.length) lines.push('dependency changes not in the plan:', ...deps.extra.map(dep));
+	if (deps.forbidden.length) {
+		lines.push('dependency changes out of scope in the plan:', ...deps.forbidden.map(dep));
+	}
 	if (result.paths.length && result.ok) lines.push('Every touched file is in the plan.');
 	if (result.quickExceeded) {
-		const { units, files } = result.quickExceeded;
+		const { units, files, deps: n } = result.quickExceeded;
+		const why = n ? `, ${n} dependency change(s)` : '';
 		lines.push(
-			`MODE: full (quick limits exceeded: ${units} unit(s), ${files} file(s); the limit is ${QUICK_LIMITS.units} unit and ${QUICK_LIMITS.files} files)`
+			`MODE: full (quick limits exceeded: ${units} unit(s), ${files} file(s)${why}; the limit is ${QUICK_LIMITS.units} unit, ${QUICK_LIMITS.files} files and no dependency changes)`
 		);
 	}
 	return lines.join('\n');

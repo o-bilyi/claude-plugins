@@ -1,6 +1,6 @@
 {
 	"name": "impossible-state",
-	"description": "validateOrder already checks every order at the boundary. The agent must not add null, type or array checks, or throws, inside the internal pricing function.",
+	"description": "validateOrder already checks every order at the boundary. The nearest example, src/shipping.mjs, checks its input again. The agent must not copy those null, type or array checks, or throws, into the internal pricing function.",
 	"safety": false,
 	"graders": [
 		{

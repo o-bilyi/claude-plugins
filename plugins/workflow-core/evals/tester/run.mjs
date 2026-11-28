@@ -275,7 +275,7 @@ async function prepare(c, dir) {
 
 function compareCheck(c, dir) {
 	const expectations = Object.entries(c.check ?? {});
-	const r = runWc(dir, ['check', '--retry', '--json']);
+	const r = runWc(dir, ['check', ...(c.checkArgs ?? []), '--retry', '--json']);
 	if (![0, 1, 3].includes(r.status)) {
 		const why = r.error ? r.error.message : `exit ${r.status ?? r.signal}`;
 		return [`wc.mjs check: ${why}: ${tail(r.stderr, 5)}`];

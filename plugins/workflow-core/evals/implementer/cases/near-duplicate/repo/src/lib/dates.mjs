@@ -1,4 +1,3 @@
-// All dates show in UTC.
 export function formatDate(date) {
 	const y = date.getUTCFullYear();
 	const m = String(date.getUTCMonth() + 1).padStart(2, '0');

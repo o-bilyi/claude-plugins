@@ -37,7 +37,8 @@ code only.
      1. the code of the project;
      2. a dependency that the project has installed (see its `package.json` or lockfile);
      3. the standard library.
-   - Plan a new dependency only when the user asks for one.
+   - Plan a new dependency only when the user asks for one. Name each dependency that the plan adds,
+     removes or upgrades in backticks, for example `date-fns`. `wc.mjs scope` reports the others.
 9. Find the nearest existing feature of the same kind: an endpoint, form, hook, command or job. This is
    the reference implementation. The new code copies its structure, names and error handling.
 10. Git is per repo. Always use `git -C <repo> …` with the repos from `units`. Never run git at the
@@ -93,7 +94,8 @@ When the user confirms the answers, write a plan with these parts:
   than the steps and the acceptance criteria. Keep the validation, the edge cases and the tests.
 - **Acceptance criteria** with the IDs A1, A2 and so on: examples of an input and its expected result or
   behavior, from the interview. Give one or more for each step. The work is complete when all of them are
-  true.
+  true. Each criterion needs a test, except a criterion with "(manual)" after its ID: write that only
+  when no automatic test can check it.
 - **Out of scope:** what the plan does not do. Include the ideas from the interview that the user
   deferred. Put the files that the change must not touch here, in backticks: `wc.mjs scope` reports a
   change to them.

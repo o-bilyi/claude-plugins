@@ -14,6 +14,7 @@ import {
 } from './lib/config.mjs';
 import { baselineStatus, clearBaseline, saveBaseline } from './lib/baseline.mjs';
 import { renderChecks, runChecks } from './lib/check.mjs';
+import { coverage, renderCoverage } from './lib/coverage.mjs';
 import { checkDocs, renderDocs } from './lib/docs.mjs';
 import { refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
@@ -26,6 +27,7 @@ import {
 	clearRun,
 	nextRound,
 	projectState,
+	metricsFile,
 	readMetrics,
 	readPlan,
 	readRun,
@@ -48,7 +50,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   touched [--since-base] | reviewers [--since-base] | diffstat [--since-base]
   check [unit...] [--stop] [--since-base] [--kind <kind>] [--retry]
   scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
-  plan check [--plan <file|->] | repro   (without --plan: the plan of the run)
+  plan check [--plan <file|->] | repro | coverage [--plan <file|->]   (without --plan: the plan of the run)
   docs [--staged]
   preflight [unit...] [--force]
   baseline save [unit...] [--force] | baseline status | baseline clear [unit...]
@@ -195,7 +197,8 @@ function unitsText(model) {
 			const unit = model.units[name];
 			const checks = unit.checks.map(c => c.name).join(', ') || '-';
 			const stop = unit.stopHook ? '' : ' [no stop hook]';
-			lines.push(`  ${name} (${unit.dir})${stop}: ${checks}`);
+			const deps = unit.dependsOn ? ` [depends on ${unit.dependsOn.join(', ')}]` : '';
+			lines.push(`  ${name} (${unit.dir})${stop}${deps}: ${checks}`);
 		}
 	}
 	if (model.orphans.length) lines.push(`outside git: ${model.orphans.join(', ')}`);
@@ -398,6 +401,16 @@ export async function main(rawArgv) {
 			print(result, json, () => renderRepro(result));
 			return result.ok ? 0 : 1;
 		},
+		coverage: model => {
+			const text = values.plan ? readInput(values.plan) : readPlan(projectState(model));
+			if (text === null) {
+				console.error(`coverage needs --plan <file|->: the run has no plan\n${USAGE}`);
+				return 2;
+			}
+			const result = coverage(model, text);
+			print(result, json, () => renderCoverage(result));
+			return 0;
+		},
 		state: model => {
 			const dir = projectState(model);
 			const [action, ...rest] = args;
@@ -472,7 +485,12 @@ export async function main(rawArgv) {
 			const [action, arg] = args;
 			if (action === 'record') {
 				const size = diffstat(model, touched(model, {}), {});
-				const entry = recordMetrics(dir, readStdin(arg, 'metrics record'), size);
+				const entry = recordMetrics(
+					dir,
+					readStdin(arg, 'metrics record'),
+					size,
+					metricsFile(model)
+				);
 				print(entry, json, () => 'Recorded.');
 				return 0;
 			}
@@ -480,7 +498,7 @@ export async function main(rawArgv) {
 				console.error(USAGE);
 				return 2;
 			}
-			const entries = readMetrics(dir);
+			const entries = readMetrics(metricsFile(model));
 			print({ entries, summary: summarizeMetrics(entries) }, json, () =>
 				renderMetrics(summarizeMetrics(entries))
 			);

@@ -57,8 +57,12 @@ decisions.
 
 - **Unit.** A unit must have a `dir`. The `triggers` are path prefixes from the project root. The
   default is `<dir>/`, and `""` means the whole repo. `notes` is text for the planner and the tester,
-  for example "also verify web when an API type changes". `"app": {…}` is a short form of one unit with
-  the name `app` at `.`.
+  for example "also verify web when an API type changes". `dependsOn` names the units that a unit uses.
+  A change in one of them makes `check` also check the unit, with full commands; the Stop hook leaves
+  dependents out because full runs on each stop are too slow. A dependent unit has no touched files, so
+  without a baseline every error in it counts, with a warning. We chose an explicit list over reading
+  imports or `package.json` workspaces: it works the same for every language and the user can see it.
+  `"app": {…}` is a short form of one unit with the name `app` at `.`.
 - **Repo.** The repo of a unit is `git -C <root>/<dir> rev-parse --show-toplevel`. Each git command runs
   in that repo (`git -C`), never at the project root. `doctor` reports a unit outside a git work tree,
   and all other commands skip it.
@@ -136,6 +140,17 @@ The reviewers get this list. A file outside the plan is not always an error, but
 a reason for it. In a quick run, `scope` also counts the touched units and files. Past one unit or three
 files, it changes the run to full mode and prints `MODE: full`.
 
+**Dependency changes.** A plan that names `package.json` to add a script also lets a new dependency in
+the same file pass the file check. So `scope` also reads the touched manifests: `package.json` (the
+four dependency sections), `go.mod` (the direct `require` lines; `// indirect` lines change with
+`go mod tidy`) and `requirements.txt`. It compares each with its content before the task: the
+baseline blob when the file was dirty, else HEAD. Each added, removed or changed dependency must have
+its name in backticks in the plan. A token such as `date-fns@3`, `requests==2.31` or
+`github.com/pkg/errors v0.9.1` names the package. Python names compare without case, and `-`, `_` and
+`.` are the same. A dependency change that the plan does not name makes `scope` exit 1, like a file
+outside the plan. In a quick run, any dependency change prints `MODE: full`, because quick mode allows
+none. The tool finds the manifest by its file name, so it needs no language setting.
+
 **Diffstat.** `diffstat [--since-base]` counts the added and deleted lines per repo. It also counts the
 lines of untracked files. The report and the simplifier compare it with the size estimate of the plan.
 
@@ -159,7 +174,7 @@ lines say.
 
 0. **Start.** The skill runs `doctor` and `writing`. Then it reads the run state (section 7). If a run is
    open, the skill asks the user to continue it or to start again. It selects the mode (section 5.1).
-   It selects the kind: `bug` for a bug fix (section 5.3), else `feature`. These steps only read, so
+   It selects the kind: `bug` for a bug fix (section 5.4), else `feature`. These steps only read, so
    they are safe in plan mode. Each session does them, also the session that
    starts with "Implement the following plan:".
 1. **Plan.** The main session follows `agents/planner.md` (section 8). The `## Execution` section of the
@@ -226,7 +241,17 @@ criteria, the out-of-scope list and the `## Execution` section. It keeps preflig
 tester, the round limit and the review loop with only the generic reviewer. When the change becomes
 larger, `scope` changes the run to full mode. The skill tells the user and continues in full mode.
 
-### 5.2 Commit and learn
+### 5.2 Verify
+
+`/workflow-core:verify` does not run `check` itself. It starts the tester in "since base" mode, so the
+touched files are the whole branch against its base, and shows the tester's report. We used to have a
+lighter skill that ran `check --since-base` and printed its Markdown. It had no retry, no `unsure` tag
+and no tags for raw test failures, so it could hide a caused error in an untouched file and could fail on
+an old broken test. Keeping the tagging rules in one agent is worth the cost: the tester evals on haiku
+take 6.3 s at the median (p90 10 s, 4 turns, about $0.002 at API prices). The main session also gets a
+shorter text: the report (about 120 tokens at the median) instead of the check output.
+
+### 5.3 Commit and learn
 
 `/workflow-core:commit` commits the change in each touched repo. It runs the checks and the docs check
 on the staged files. It writes the message in the style of the repo log, and it waits for the
@@ -240,7 +265,7 @@ commit.
 Only the user can start `commit`, `pr` and `learn` (`disable-model-invocation`). These skills change git
 history or project rules, so the model must not start them by itself.
 
-### 5.3 Bug fix
+### 5.4 Bug fix
 
 A bug fix has `Kind: bug` in the `## Execution` section, in quick or full mode. The user starts it with
 `/workflow-core:bugfix`, or the skill selects it. The plan has a `## Reproduction` part: the unit, the
@@ -255,21 +280,44 @@ again, and the command must pass. When those files changed after the failure, th
 `NEXT: ask`. Thus a fix cannot pass by a weaker test. When no test can show the bug, the plan has a
 `Manual:` line, and the user checks the bug before and after the fix.
 
+### 5.5 Acceptance criteria coverage
+
+After each tester PASS, `coverage` lists the acceptance criteria of the plan that no touched test names.
+It reads the touched test files (by path: a test dir, or a name such as `a.test.ts`, `a_test.go` or
+`test_a.py`) and looks for the ID of each criterion, such as `A1`. The implementer puts the ID in the
+name of the test that checks the criterion. A criterion with "(manual)" after its ID needs no test, and
+the report lists it for the user.
+
+The problem it solves: a tester PASS means that the checks are green, not that the new behavior has a
+test. A first version blocked: each criterion without a named test printed `NEXT: fix` and cost a round.
+That judged the name, not the test. A test that checks A2 under another name cost a round for a rename,
+and it pushed the implementer to write one test for each criterion when one test can check three. Both
+go against the rule to write only the code that the task needs. So now the script only informs, and the
+reviewer decides: it looks for a test that checks each listed criterion, and a criterion about code
+behavior with no test at all is a blocking finding. That costs a round only when a test is really
+missing.
+
 ## 6. Hooks
 
-| Event                                   | Hook           | Behavior                                                                                                   |
-| --------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------- |
-| PreToolUse `Edit\|Write`                | guard-files    | match `guards.protectedPaths`; exit 2 with the message                                                     |
-| PreToolUse `Bash`                       | guard-bash     | match `guards.blockedCommands` against each command segment; exit 2 with the message                       |
-| PostToolUse `Edit\|Write`               | format         | run the most specific `format`; never blocks                                                               |
-| PostToolUse `Edit\|Write\|NotebookEdit` | track-edit     | append the edited path to `sessions/<session_id>` of its repo; never blocks                                |
-| Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output |
-| SessionStart                            | session-start  | one line per repo: `branch=… changed=N baseline=yes/no`; one line for an open workflow run                 |
+| Event                                   | Hook           | Behavior                                                                                                      |
+| --------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------- |
+| PreToolUse `Edit\|Write`                | guard-files    | match `guards.protectedPaths`; exit 2 with the message                                                        |
+| PreToolUse `Bash`                       | guard-bash     | match `guards.blockedCommands` against each command segment; exit 2 with the message                          |
+| PostToolUse `Edit\|Write`               | format         | run the most specific `format`; never blocks                                                                  |
+| PostToolUse `Edit\|Write\|NotebookEdit` | track-edit     | append the edited path to `sessions/<session_id>` of its repo; never blocks                                   |
+| Pre/PostToolUse `Bash`                  | track-bash     | snapshot of the changed files before the command; after it, append each file whose hash changed; never blocks |
+| Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output    |
+| SessionStart                            | session-start  | one line per repo: `branch=… changed=N baseline=yes/no`; one line for an open workflow run                    |
 
 - The Stop hook checks only the edits of the session. Thus the uncommitted work of the user never blocks
   a session.
-- The hook does not record changes that come only through Bash, for example `git mv` or codemods. The
-  tester finds them.
+- Changes through Bash (`sed -i`, `git mv`, codemods, `prettier --write`) count too. `track-bash` keeps
+  the changed files of each repo and their hashes before the command, and compares after it. A
+  snapshot costs about 55 ms with 100 changed files, and 105 ms in a repo of 20,000 files. Commands
+  that only read (`git status`, `grep`, `ls`, `cat`, `wc.mjs`) get no snapshot. A command with
+  `run_in_background` changes files after the hook runs, so the tester finds those changes. An edit of
+  another session during the command also counts for this session: then the Stop hook checks one file
+  too many.
 - The Stop hook and the tester share a fingerprint, so each state gets one check.
 - Guard globs are relative to the project root, and they support `*`, `**` and `?`. `when: "tracked"`
   blocks only files that git tracks. Thus the agents can still create new files.
@@ -319,8 +367,11 @@ The plugin writes nothing to the work tree or to `.claude/`. The fingerprint is 
 touched entries under the triggers of the unit, the resolved config of the unit and the baseline.
 
 `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
-dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. They stay in
-this clone.
+dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. The run state
+is per worktree, because each worktree has its own run. `metrics.jsonl` is in the git dir that all
+worktrees share (`--git-common-dir`). With Claude Code worktrees, a session works in a worktree that goes
+away after the task, and its metrics went away with it. An earlier `metrics.path` option gave one file
+for several clones, but nobody used more clones, so we removed it.
 
 - **Run state.** `state start` writes a new run. `preflight` moves it to `implement`, `state round`
   counts the rounds, and `state review` records the findings of each pass. `state set key=value…` sets
@@ -450,6 +501,10 @@ test.
 **Reviewer** (6 cases × 3 runs, sonnet). Each case gives a change and a plan. The reviewer must block on
 duplicate validation, a missing owner check, a file outside the plan and a swallowed error. It must
 report a speculative option, and it must say CLEAN for a clean change.
+
+**Simplifier** (5 cases × 3 runs, sonnet). It must name a copied helper, block a one-caller wrapper, and
+report checks for a state that cannot occur. It must say CLEAN for a clean change and for an option that
+the plan asks for.
 
 **Planner** (5 cases × 2 runs, opus). The planner must find the existing helper, the reference
 implementation, the no-code option and the standard-library answer. It must ask about a policy that the

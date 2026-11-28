@@ -1,4 +1,3 @@
-// Amounts are integer cents. They show as $1,234.56, and a negative amount as -$5.00.
 export function toDisplayAmount(cents) {
 	const sign = cents < 0 ? '-' : '';
 	const abs = Math.abs(cents);

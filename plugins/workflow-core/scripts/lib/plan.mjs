@@ -57,6 +57,17 @@ function ids(text, letter) {
 	return text.split('\n').flatMap(line => line.match(re)?.[1] ?? []);
 }
 
+// The acceptance criteria of a plan. A criterion with "(manual)" on its line needs no test.
+export function criteria(text) {
+	const re = /^\s*(?:[-*]|\d+\.)?\s*\**\s*(A\d+)\b(.*)$/;
+	return parts(text ?? '')
+		.flatMap(p => p.body.split('\n'))
+		.flatMap(line => {
+			const m = line.match(re);
+			return m ? [{ id: m[1], manual: /\(manual\)/i.test(m[2]) }] : [];
+		});
+}
+
 function duplicates(list) {
 	return [...new Set(list.filter((id, i) => list.indexOf(id) !== i))];
 }
