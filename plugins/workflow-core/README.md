@@ -116,6 +116,8 @@ its appendix has one example for each project shape. A file without `"version": 
 - `triggers`: path prefixes from the project root. The default is `<dir>/`, and `""` means all files.
 - `checks`, and `stopHook` (default `true`).
 - `notes`: text for the planner and the tester.
+- `dependsOn`: the names of the units that this unit uses, for example a shared library. See
+  [Dependent units](#dependent-units).
 - `format`.
 
 **Check:** these are the fields of a check.
@@ -169,7 +171,8 @@ A rule with `cwd` applies in these cases:
 whose triggers match a touched file with an `extensions.changed` extension. It runs only their checks
 with `stopHook`. The units run in parallel, and the checks of a unit run in order.
 
-- The fingerprint of a unit is HEAD, its touched entries and its resolved config. When the fingerprint
+- The fingerprint of a unit is HEAD, its touched entries (also the entries of the units in its
+  `dependsOn`) and its resolved config. When the fingerprint
   matches the last passing run, the hook skips the unit.
 - When the tool of a check is missing (the first token contains `/` and is not executable), the hook
   skips the check and reports it. The unit does not fail.
@@ -300,7 +303,23 @@ The tester calls an `unsure` failure that passed on the second run flaky. A `cau
 ## Single app vs monorepo vs workspace
 
 A single app uses `app` (see `templates/workflow.config.json`). A monorepo lists one unit for each app.
-Each unit has explicit `triggers` for the shared packages that it uses.
+Each unit has explicit `triggers` for the shared packages that it uses. Or a shared package is a unit
+of its own, and the apps name it in `dependsOn`.
+
+### Dependent units
+
+When a touched unit is in the `dependsOn` of another unit, `check` (without unit names, also with
+`--since-base`) checks that other unit too. This applies through more units: when `web` depends on `ui`
+and `ui` depends on `lib`, a change in `lib` also checks `ui` and `web`.
+
+- A dependent unit has no touched files. So it runs the full `run` command of each check. A check
+  without `run`, or a check whose `paths` are not touched, does not run.
+- With a baseline, the baseline tells the new errors. Without a baseline, each error counts, and the
+  check has a warning: some errors can be from before the change.
+- The report shows `## web (depends on lib)`, and the JSON has `dependentOf`.
+- The Stop hook does not check dependent units, because full runs are too slow for each stop.
+- `check <unit>…` checks only the named units.
+- The config is not valid when `dependsOn` names an unknown unit or the unit itself, or makes a cycle.
 
 A multi-repo workspace is a project root that is not a git repo. It lists one unit for each repo dir.
 The script finds the repo of each unit with `git rev-parse --show-toplevel`, and it runs each git command

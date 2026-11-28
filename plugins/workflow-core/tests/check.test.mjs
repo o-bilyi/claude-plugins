@@ -360,6 +360,108 @@ describe('multi-repo workspace', () => {
 	});
 });
 
+describe('dependent units', () => {
+	const tsc = { kind: 'typecheck', run: `${BIN}/tsc --noEmit`, parser: 'tsc' };
+	const lint = {
+		kind: 'lint',
+		run: `${BIN}/eslint -f json src`,
+		changed: `${BIN}/eslint -f json {code}`,
+		parser: 'eslint-json',
+	};
+	const config = {
+		version: 1,
+		units: {
+			lib: { dir: 'lib', checks: [tsc] },
+			ui: { dir: 'ui', dependsOn: ['lib'], checks: [tsc] },
+			web: { dir: 'web', dependsOn: ['ui'], checks: [tsc, lint] },
+			other: { dir: 'other', checks: [tsc] },
+		},
+	};
+	const files = Object.fromEntries(
+		['lib', 'ui', 'web', 'other'].map(dir => [`${dir}/src/a.ts`, 'export const a = 1;\n'])
+	);
+	const setup = (before = () => {}) => {
+		const p = createProject({
+			config,
+			files,
+			stubs: { lib: ['tsc'], ui: ['tsc'], web: ['tsc', 'eslint'], other: ['tsc'] },
+		});
+		stubOutput(p, 'eslint', '[]\n');
+		before(p);
+		writeFile(p.root, 'lib/src/a.ts', 'export const a = 2;\n');
+		return p;
+	};
+	const ERR = "src/a.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n";
+
+	test('a change in lib also checks its direct and indirect dependents with full commands', () => {
+		const p = setup();
+		const r = check(p);
+		assert.equal(r.status, 0, JSON.stringify(r.report));
+		assert.deepEqual(
+			r.report.units.map(u => [u.name, u.dependentOf]),
+			[
+				['lib', undefined],
+				['ui', 'lib'],
+				['web', 'lib'],
+			]
+		);
+		const web = r.report.units.find(u => u.name === 'web');
+		const webLint = web.checks.find(c => c.kind === 'lint');
+		assert.equal(webLint.mode, 'run');
+		assert.equal(webLint.command, `${BIN}/eslint -f json src`);
+
+		const md = wc(p, ['check']).stdout;
+		assert.match(md, /^## ui \(depends on lib\)$/m);
+		assert.match(md, /^## web \(depends on lib\)$/m);
+		assert.doesNotMatch(md, /## other/);
+
+		assert.deepEqual(
+			check(p, ['other']).report.units.map(u => u.name),
+			['other']
+		);
+	});
+
+	test('without a baseline every dependent error counts, with a warning; a baseline fixes it', () => {
+		const p = setup();
+		stubOutput(p, 'tsc', ERR, 2);
+		const r = check(p);
+		assert.equal(r.status, 1);
+		const ui = r.report.units.find(u => u.name === 'ui').checks[0];
+		assert.equal(ui.status, 'fail');
+		assert.equal(ui.caused.length, 1);
+		assert.match(ui.warning, /no baseline/);
+		assert.ok(r.report.warnings.some(w => w.startsWith('ui typecheck: no baseline')));
+
+		const saved = setup(q => {
+			stubOutput(q, 'tsc', ERR, 2);
+			wc(q, ['baseline', 'save', 'ui', 'web']);
+		});
+		const after = check(saved);
+		const uiAfter = after.report.units.find(u => u.name === 'ui').checks[0];
+		assert.equal(uiAfter.status, 'pass');
+		assert.equal(uiAfter.preExisting, 1);
+		assert.equal(uiAfter.warning, undefined);
+	});
+
+	test('the Stop hook leaves dependents out', () => {
+		const p = setup();
+		const r = stop(p);
+		assert.equal(r.status, 0, r.stderr);
+		const ran = calls(p).map(line => line.split(' ')[0]);
+		assert.deepEqual([...new Set(ran)], ['./lib']);
+	});
+
+	test('a change in lib invalidates the cache of a dependent', () => {
+		const p = setup();
+		assert.equal(check(p).status, 0);
+		const fp = join(p.realRoot, '.git/workflow-core/checked/ui.fp');
+		const before = readFileSync(fp, 'utf8');
+		writeFile(p.root, 'lib/src/a.ts', 'export const a = 3;\n');
+		check(p);
+		assert.notEqual(readFileSync(fp, 'utf8'), before);
+	});
+});
+
 describe('preflight', () => {
 	const TICKETS = {
 		...CONFIG,

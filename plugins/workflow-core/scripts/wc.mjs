@@ -197,7 +197,8 @@ function unitsText(model) {
 			const unit = model.units[name];
 			const checks = unit.checks.map(c => c.name).join(', ') || '-';
 			const stop = unit.stopHook ? '' : ' [no stop hook]';
-			lines.push(`  ${name} (${unit.dir})${stop}: ${checks}`);
+			const deps = unit.dependsOn ? ` [depends on ${unit.dependsOn.join(', ')}]` : '';
+			lines.push(`  ${name} (${unit.dir})${stop}${deps}: ${checks}`);
 		}
 	}
 	if (model.orphans.length) lines.push(`outside git: ${model.orphans.join(', ')}`);

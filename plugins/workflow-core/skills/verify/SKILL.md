@@ -18,6 +18,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/wc.mjs" units
 - Exit 3: `.claude/workflow.config.json` is missing. Tell the user to run `/workflow-core:init`, and stop.
 - Exit 2: show the stderr and stop. Exit 1 means that a check failed.
 - Show the Markdown that `check` prints.
+- `check` also checks the units that depend on a touched unit. Their heading is
+  `## <unit> (depends on <unit>)`.
 - Read the notes of the checked units in `units`. A note can tell you to verify another unit, for example
   "also verify web when a public API changes". If it applies, also run
   `wc.mjs check <that unit> --since-base`.

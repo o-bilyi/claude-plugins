@@ -57,8 +57,12 @@ decisions.
 
 - **Unit.** A unit must have a `dir`. The `triggers` are path prefixes from the project root. The
   default is `<dir>/`, and `""` means the whole repo. `notes` is text for the planner and the tester,
-  for example "also verify web when an API type changes". `"app": {…}` is a short form of one unit with
-  the name `app` at `.`.
+  for example "also verify web when an API type changes". `dependsOn` names the units that a unit uses.
+  A change in one of them makes `check` also check the unit, with full commands; the Stop hook leaves
+  dependents out because full runs on each stop are too slow. A dependent unit has no touched files, so
+  without a baseline every error in it counts, with a warning. We chose an explicit list over reading
+  imports or `package.json` workspaces: it works the same for every language and the user can see it.
+  `"app": {…}` is a short form of one unit with the name `app` at `.`.
 - **Repo.** The repo of a unit is `git -C <root>/<dir> rev-parse --show-toplevel`. Each git command runs
   in that repo (`git -C`), never at the project root. `doctor` reports a unit outside a git work tree,
   and all other commands skip it.

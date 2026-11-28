@@ -12,6 +12,11 @@ All notable changes to workflow-core. The format follows
   each acceptance criterion ID (`test('A1: …')`). It runs after each tester PASS; a missing test prints
   `NEXT: fix` and costs a round. A criterion with "(manual)" after its ID needs no test. The implementer
   puts the IDs in the test names, and the reviewer checks that such a test checks its criterion.
+- **Dependent units.** `units.<name>.dependsOn` names the units that a unit uses. When one of them is
+  touched, `check` also checks the unit with its full commands, and the report shows
+  `## web (depends on lib)`. Without a baseline, each error in a dependent unit counts, with a warning.
+  The Stop hook does not check dependent units. An unknown name, the unit itself or a cycle makes the
+  config not valid.
 - **Dependency changes in `scope`.** `scope` compares the touched `package.json`, `go.mod` (direct
   requirements) and `requirements.txt` with their content before the task. It lists each added, removed
   or changed dependency that the plan does not name in backticks, and exits 1. In a quick run, a

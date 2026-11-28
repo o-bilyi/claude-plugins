@@ -27,6 +27,9 @@ node "<wc>" units --json
 - `touched --json` lists the touched files: `files` (project-relative), and the files of each repo under
   `repos`. It includes new files that git does not track. It leaves out the files that were dirty before
   the task. Use it to decide what is touched. Do not use a git diff for this.
+- `check` also checks the units that depend on a touched unit (`dependsOn`). Such a unit has
+  `dependentOf` in the JSON. It has no touched files of its own: the touched files of its dependency
+  count. See rule a below for a check with the "no baseline" warning.
 - Read the `notes` of the checked units in `units --json`. A note can tell you to verify another unit for
   this type of change. If it applies, also run `node "<wc>" check <that unit> --retry --json`.
 - Never run watch modes, dev servers or the check commands yourself. `wc.mjs check` selects them.
@@ -36,7 +39,8 @@ node "<wc>" units --json
 The JSON has `units[].checks[]` with `status` (`pass`, `fail`, `skipped`), `caused[]`, `preExisting` (a
 count), `untouched[]`, `raw` and `warning`. Use these rules in this order:
 
-a. Each line in `caused` → `caused`.
+a. Each line in `caused` → `caused`. One exception: a check of a unit with `dependentOf` and the "no
+baseline" warning. Tag each of its `caused` lines by rule c, and add each `pre-existing` one to `<p>`.
 
 b. `preExisting` → add the number to `<p>`. Do not list these errors.
 

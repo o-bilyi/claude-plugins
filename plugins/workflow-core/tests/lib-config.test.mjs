@@ -206,6 +206,22 @@ describe('v1 validation', () => {
 		assert.equal(config.guards.blockedCommands[0].cwd, 'ui');
 	});
 
+	test('dependsOn must name other known units without a cycle', () => {
+		const units = deps => ({
+			version: 1,
+			units: Object.fromEntries(
+				Object.entries(deps).map(([name, dependsOn]) => [name, { dir: name, dependsOn }])
+			),
+		});
+		const config = normalizeConfig(units({ lib: undefined, web: ['lib', 'lib'] }));
+		assert.deepEqual(config.units.web.dependsOn, ['lib']);
+		assert.equal(config.units.lib.dependsOn, undefined);
+		invalid(units({ web: [] }), /units\.web\.dependsOn must be a non-empty array/);
+		invalid(units({ web: ['nope'] }), /units\.web\.dependsOn: unknown unit "nope"/);
+		invalid(units({ web: ['web'] }), /a unit cannot depend on itself/);
+		invalid(units({ a: ['b'], b: ['c'], c: ['a'] }), /dependsOn cycle a -> b -> c -> a/);
+	});
+
 	test('all errors are reported together', () => {
 		assert.throws(
 			() => normalizeConfig({ version: 1, pr: { titleFormat: 'x' }, process: { maxRounds: -1 } }),
