@@ -131,8 +131,9 @@ and the first review are free.
      send its output to `implementer`. Then run the tester again.
 2. **Scope.** When the tester and `coverage` pass, run `node "<wc>" scope`. Give its report to the reviewers.
    - It lists the touched files that the plan does not name, and the touched files that the plan puts
-     out of scope.
-   - `MODE: full` means that a quick run became too large. Tell the user, and do the review pass in full
+     out of scope. It also lists the dependency changes in `package.json`, `go.mod` and
+     `requirements.txt` that the plan does not name.
+   - `MODE: full` means that a quick run became too large, or changed a dependency. Tell the user, and do the review pass in full
      mode.
 3. **Review pass.** Start all reviewers in one message, so that they run in parallel:
    - `workflow-core:reviewer`;
@@ -179,7 +180,7 @@ Run `node "<wc>" diffstat`. Then report:
 - The files that changed, per repo, and the dependency and lockfile changes.
 - The size from `diffstat`, and the size estimate of the plan. Tell the user when the change is two or
   more times larger.
-- The touched files outside the plan, from the last scope check.
+- The touched files and the dependency changes outside the plan, from the last scope check.
 - The last tester table and its `RESULT:` line, and the flaky tests.
 - In a bug fix, the last `REPRO:` line.
 - The last `COVERAGE:` line, and the manual criteria for the user to check.

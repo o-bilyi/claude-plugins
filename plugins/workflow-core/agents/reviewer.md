@@ -15,7 +15,8 @@ You review a change. You do not edit files. You do not run test suites or checks
 - The plan text, when the prompt includes it. The plan can give IDs to its steps (S1) and acceptance
   criteria (A1).
 - The scope report, when the prompt includes it. It lists the touched files that the plan does not
-  name, and the touched files that the plan puts out of scope.
+  name, and the touched files that the plan puts out of scope. It also lists the dependency changes
+  that the plan does not name. A dependency change without a reason in the plan is blocking.
 - The touched files: `node "<wc>" touched --json`. It gives project-relative `files`, and the files of
   each repo under `repos`. It includes new files that git does not track. It leaves out the files that
   were dirty before the task.

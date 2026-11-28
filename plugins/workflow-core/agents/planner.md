@@ -37,7 +37,8 @@ code only.
      1. the code of the project;
      2. a dependency that the project has installed (see its `package.json` or lockfile);
      3. the standard library.
-   - Plan a new dependency only when the user asks for one.
+   - Plan a new dependency only when the user asks for one. Name each dependency that the plan adds,
+     removes or upgrades in backticks, for example `date-fns`. `wc.mjs scope` reports the others.
 9. Find the nearest existing feature of the same kind: an endpoint, form, hook, command or job. This is
    the reference implementation. The new code copies its structure, names and error handling.
 10. Git is per repo. Always use `git -C <repo> …` with the repos from `units`. Never run git at the

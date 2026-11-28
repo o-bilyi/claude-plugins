@@ -12,6 +12,10 @@ All notable changes to workflow-core. The format follows
   each acceptance criterion ID (`test('A1: …')`). It runs after each tester PASS; a missing test prints
   `NEXT: fix` and costs a round. A criterion with "(manual)" after its ID needs no test. The implementer
   puts the IDs in the test names, and the reviewer checks that such a test checks its criterion.
+- **Dependency changes in `scope`.** `scope` compares the touched `package.json`, `go.mod` (direct
+  requirements) and `requirements.txt` with their content before the task. It lists each added, removed
+  or changed dependency that the plan does not name in backticks, and exits 1. In a quick run, a
+  dependency change prints `MODE: full`.
 - **`metrics.path`** in the config: one metrics file for all clones of a project (relative to the
   project root or `~/`). Without it, the metrics stay in the state dir of the clone.
 - **Simplifier evals.** New suite `evals/simplifier/` (5 cases): `simp-duplicate`, `simp-wrapper`,

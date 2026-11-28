@@ -136,6 +136,17 @@ The reviewers get this list. A file outside the plan is not always an error, but
 a reason for it. In a quick run, `scope` also counts the touched units and files. Past one unit or three
 files, it changes the run to full mode and prints `MODE: full`.
 
+**Dependency changes.** A plan that names `package.json` to add a script also lets a new dependency in
+the same file pass the file check. So `scope` also reads the touched manifests: `package.json` (the
+four dependency sections), `go.mod` (the direct `require` lines; `// indirect` lines change with
+`go mod tidy`) and `requirements.txt`. It compares each with its content before the task: the
+baseline blob when the file was dirty, else HEAD. Each added, removed or changed dependency must have
+its name in backticks in the plan. A token such as `date-fns@3`, `requests==2.31` or
+`github.com/pkg/errors v0.9.1` names the package. Python names compare without case, and `-`, `_` and
+`.` are the same. A dependency change that the plan does not name makes `scope` exit 1, like a file
+outside the plan. In a quick run, any dependency change prints `MODE: full`, because quick mode allows
+none. The tool finds the manifest by its file name, so it needs no language setting.
+
 **Diffstat.** `diffstat [--since-base]` counts the added and deleted lines per repo. It also counts the
 lines of untracked files. The report and the simplifier compare it with the size estimate of the plan.
 

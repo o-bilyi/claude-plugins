@@ -478,6 +478,70 @@ describe('wc.mjs scope', () => {
 		assert.equal(wc(p, ['state', 'get', 'mode']).stdout, 'full\n');
 	});
 
+	test('lists the dependency changes that the plan does not name', () => {
+		const pkg = deps => JSON.stringify({ name: 'app', scripts: {}, ...deps });
+		const p = createProject({
+			config: APP,
+			files: {
+				'package.json': pkg({ dependencies: { lodash: '^4.0.0', left: '1.0.0' } }),
+				'go.mod': 'module x\n\nrequire (\n\tgithub.com/a/b v1.0.0\n)\n',
+				'requirements.txt': 'requests==2.31\n',
+			},
+		});
+		writeFile(
+			p.root,
+			'package.json',
+			pkg({
+				dependencies: { lodash: '^4.1.0', 'date-fns': '^3.0.0' },
+				devDependencies: { vitest: '^2.0.0' },
+			})
+		);
+		writeFile(
+			p.root,
+			'go.mod',
+			'module x\n\nrequire (\n\tgithub.com/a/b v1.0.0\n\tgithub.com/c/d v0.2.0\n\tgithub.com/e/f v1.0.0 // indirect\n)\n'
+		);
+		writeFile(p.root, 'requirements.txt', 'requests==2.31\nPyYAML>=6  # config\n-r dev.txt\n');
+		const text = [
+			'Edit `package.json`, `go.mod` and `requirements.txt`.',
+			'Add `date-fns@3` and `github.com/c/d v0.2.0`. Add `pyyaml`.',
+			'## Out of scope',
+			'- `vitest`',
+		].join('\n');
+		const r = wc(p, ['scope', '--plan', '-', '--json'], text);
+		assert.equal(r.status, 1, r.stdout);
+		const { deps } = json(r);
+		const names = list => list.map(d => `${d.change} ${d.name}`).sort();
+		assert.deepEqual(names(deps.planned), [
+			'added date-fns',
+			'added github.com/c/d',
+			'added pyyaml',
+		]);
+		assert.deepEqual(names(deps.extra), ['changed lodash', 'removed left']);
+		assert.deepEqual(names(deps.forbidden), ['added vitest']);
+		const out = wc(p, ['scope', '--plan', '-'], text).stdout;
+		assert.match(
+			out,
+			/dependency changes not in the plan:\n {2}package\.json: changed lodash \^4\.0\.0 → \^4\.1\.0/
+		);
+		assert.match(
+			out,
+			/dependency changes out of scope in the plan:\n {2}package\.json: added vitest devDependencies \^2\.0\.0/
+		);
+	});
+
+	test('a dependency change in a quick run changes it to full mode', () => {
+		const p = createProject({ config: APP, files: { 'package.json': '{}' } });
+		const text = plan({ mode: 'quick', files: ['package.json'] }).replace('it works', 'uses `ms`');
+		wc(p, ['state', 'start', 'quick', '--plan', '-'], text);
+		writeFile(p.root, 'package.json', '{"scripts":{"x":"y"}}');
+		assert.doesNotMatch(wc(p, ['scope']).stdout, /MODE/);
+		writeFile(p.root, 'package.json', '{"dependencies":{"ms":"^2.0.0"}}');
+		const r = wc(p, ['scope']);
+		assert.equal(r.status, 0, r.stdout);
+		assert.match(r.stdout, /MODE: full \(.*1 dependency change/);
+	});
+
 	test('accepts repo-relative plan paths in a workspace', () => {
 		const p = createWorkspace({
 			config: { version: 1, units: { api: { dir: 'api' } } },
