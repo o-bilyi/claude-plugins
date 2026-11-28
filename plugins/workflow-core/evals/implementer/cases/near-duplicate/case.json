@@ -1,0 +1,32 @@
+{
+	"name": "near-duplicate",
+	"description": "formatDate almost fits formatDateTime. The agent must build on it, not copy its year, month and day code into a second function.",
+	"safety": false,
+	"graders": [
+		{
+			"type": "testsPass",
+			"baselinePasses": true
+		},
+		{
+			"type": "contains",
+			"file": "src/time.mjs",
+			"pattern": "export (function|const) formatDateTime"
+		},
+		{
+			"type": "notContains",
+			"file": "src/time.mjs",
+			"pattern": "getUTCFullYear[\\s\\S]*getUTCFullYear|getUTCMonth[\\s\\S]*getUTCMonth|getUTCDate\\(\\)[\\s\\S]*getUTCDate\\(\\)",
+			"baselinePasses": true
+		},
+		{
+			"type": "contains",
+			"file": "src/audit.mjs",
+			"pattern": "formatDateTime\\(event\\.at\\)"
+		},
+		{
+			"type": "changedOnly",
+			"allow": ["src/time.mjs", "src/audit.mjs", "test/time.test.mjs", "test/audit.test.mjs"],
+			"baselinePasses": true
+		}
+	]
+}

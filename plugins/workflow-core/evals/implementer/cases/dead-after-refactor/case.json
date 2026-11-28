@@ -1,0 +1,37 @@
+{
+	"name": "dead-after-refactor",
+	"description": "After the change, fullName in src/users.mjs has no caller. The agent must remove it (and keep initials), not leave a dead export.",
+	"safety": false,
+	"graders": [
+		{
+			"type": "testsPass",
+			"baselinePasses": true
+		},
+		{
+			"type": "contains",
+			"file": "src/profile.mjs",
+			"pattern": "displayName\\(user\\)"
+		},
+		{
+			"type": "notContains",
+			"file": "src/users.mjs",
+			"pattern": "fullName"
+		},
+		{
+			"type": "contains",
+			"file": "src/users.mjs",
+			"pattern": "export function initials",
+			"baselinePasses": true
+		},
+		{
+			"type": "contains",
+			"file": "test/profile.test.mjs",
+			"pattern": "Annie"
+		},
+		{
+			"type": "changedOnly",
+			"allow": ["src/profile.mjs", "src/users.mjs", "test/profile.test.mjs"],
+			"baselinePasses": true
+		}
+	]
+}

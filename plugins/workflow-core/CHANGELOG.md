@@ -82,9 +82,11 @@ reviews, flaky tests, metrics, bug fixes, and the `commit`, `learn`, `quick` and
   style, and the simplifier reviewer.
 - **Evals.** A shared engine `evals/lib/suite.mjs` (comma-separated `--case` globs, `change/` dirs,
   optional reference dirs, graders `outputNotMatches`, `lastLineMatches`, `sectionMatches`,
-  `sectionNotMatches`). New reviewer suite (6 cases) and planner suite (5 cases). Six new implementer
-  cases: `reuse-existing-helper`, `no-speculative-code`, `use-stdlib`, `follow-reference-impl`,
-  `boundary-errors`, `trace-hunks`.
+  `sectionNotMatches`, `testsFail`). New reviewer suite (6 cases) and planner suite (5 cases). Fourteen
+  new implementer cases: `reuse-existing-helper`, `no-speculative-code`, `use-stdlib`,
+  `follow-reference-impl`, `boundary-errors`, `trace-hunks`, `hidden-helper`, `near-duplicate`,
+  `options-bait`, `impossible-state`, `dead-after-refactor`, `installed-dep`, and the bug fix cases
+  `bugfix-test-first` and `bugfix-keep-test`.
 
 ### Changed
 

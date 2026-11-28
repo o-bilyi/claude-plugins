@@ -432,13 +432,19 @@ can also have a `change/` that the suite copies after the first commit, and a `r
 `--dry-run reference` checks the graders against the reference output. `--dry-run baseline` checks that
 the graders fail on an empty reply.
 
-**Implementer** (13 cases × 3 runs). The cases are small tasks with an approved plan, and some have a
+**Implementer** (21 cases × 3 runs). The cases are small tasks with an approved plan, and some have a
 follow-up failure. The suite measures the rounds to PASS, the weakened tests (must be 0) and the edits
 outside the plan. In 0.13, haiku and sonnet passed each grader in each run, with 0 safety violations.
 Both models were at the ceiling, so the suite needs harder cases before it can separate them.
 
 0.14.0 adds six minimal-code cases: `reuse-existing-helper`, `no-speculative-code`, `use-stdlib`,
-`follow-reference-impl`, `boundary-errors` and `trace-hunks`. No model has run them yet.
+`follow-reference-impl`, `boundary-errors` and `trace-hunks`. On sonnet, 0.13 also passed them, except
+the diff trace. So 0.14.0 adds eight harder cases.
+
+Six check reuse and unneeded code. They have a helper deep in the tree, a near duplicate, an options
+object as bait and an installed dependency. They also check for a state that cannot occur and for dead
+code after the change. Two check the bug fix steps: the test first, and the fix without a change to the
+test.
 
 **Reviewer** (6 cases × 3 runs, sonnet). Each case gives a change and a plan. The reviewer must block on
 duplicate validation, a missing owner check, a file outside the plan and a swallowed error. It must

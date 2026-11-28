@@ -36,7 +36,9 @@ import {
 } from './harness.mjs';
 import { loadConfig, normalizeConfig } from '../../scripts/lib/config.mjs';
 import { buildModel } from '../../scripts/lib/model.mjs';
-import { checkPlan } from '../../scripts/lib/plan.mjs';
+
+// A plugin version without plan.mjs (0.13) can still run the suites that do not use planCheck.
+const { checkPlan } = await import('../../scripts/lib/plan.mjs').catch(() => ({}));
 
 // A graded agent suite: each case is a repo, an optional change and setup, a prompt and graders.
 // The implementer, reviewer and planner evals use it as is. The tester gives its own case check,
@@ -93,19 +95,29 @@ function loadCases(CASES, glob, suite) {
 	});
 }
 
+function runTests(dir) {
+	const env = { ...process.env };
+	delete env.NODE_TEST_CONTEXT;
+	return spawnSync(process.execPath, ['--test'], {
+		cwd: dir,
+		env,
+		encoding: 'utf8',
+		timeout: TEST_TIMEOUT_MS,
+	});
+}
+
 const GRADERS = {
 	testsPass(g, { dir }) {
-		const env = { ...process.env };
-		delete env.NODE_TEST_CONTEXT;
-		const r = spawnSync(process.execPath, ['--test'], {
-			cwd: dir,
-			env,
-			encoding: 'utf8',
-			timeout: TEST_TIMEOUT_MS,
-		});
+		const r = runTests(dir);
 		if (r.status === 0) return { pass: true, detail: 'node --test: exit 0' };
 		const why = r.error ? r.error.message : `exit ${r.status ?? r.signal}`;
 		return { pass: false, detail: `node --test: ${why}\n${tail(`${r.stdout}${r.stderr}`)}` };
+	},
+	testsFail(g, { dir }) {
+		const r = runTests(dir);
+		if (r.error) return { pass: false, detail: `node --test: ${r.error.message}` };
+		if (r.status === 0) return { pass: false, detail: 'node --test: exit 0, expected a failure' };
+		return { pass: true, detail: `node --test: exit ${r.status ?? r.signal}` };
 	},
 	changedOnly(g, { before, after }) {
 		const changes = diffSnapshots(before, after);
@@ -175,6 +187,8 @@ const GRADERS = {
 	},
 	// The plan in the reply passes `wc.mjs plan check`, so `state start` can start a run with it.
 	planCheck(g, { dir, resultText }) {
+		if (!checkPlan)
+			return { pass: false, detail: 'plan check: this plugin version has no plan.mjs' };
 		const config = loadConfig(dir) ?? normalizeConfig({ version: 1, app: { checks: [] } });
 		const result = checkPlan(buildModel(dir, config), resultText ?? '');
 		return result.ok
