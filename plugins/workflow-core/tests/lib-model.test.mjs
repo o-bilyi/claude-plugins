@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { normalizeConfig } from '../scripts/lib/config.mjs';
-import { buildModel, formatFor } from '../scripts/lib/model.mjs';
+import { buildModel, formatFor, ghRepoFromUrl } from '../scripts/lib/model.mjs';
 import { cleanup, createWorkspace, git, writeFile } from './helpers.mjs';
 
 after(cleanup);
@@ -92,6 +92,54 @@ describe('repos in a multi-repo workspace', () => {
 		const model = buildModel(w.root, normalizeConfig({ version: 1, app: {} }));
 		assert.deepEqual(Object.keys(model.repos), ['.']);
 		assert.equal(model.units.app.repo, '.');
+	});
+
+	test('ghRepo is owner/name only for an SSH host alias; null for a real host or no origin', () => {
+		const { model, realRoot } = workspace({ version: 1, units: UNITS });
+		git(join(realRoot, 'be'), ['remote', 'add', 'origin', 'git@github-work:acme/strs-be.git']);
+		git(join(realRoot, 'ui'), ['remote', 'add', 'origin', 'git@github.com:acme/ui.git']);
+		assert.equal(model.repos.be.ghRepo, 'acme/strs-be');
+		assert.equal(model.repos.ui.ghRepo, null);
+		assert.equal(model.repos.mobile.ghRepo, null);
+		assert.equal(JSON.parse(JSON.stringify(model.repos)).be.ghRepo, 'acme/strs-be');
+	});
+});
+
+describe('ghRepoFromUrl', () => {
+	test('owner/name for an SSH host alias, scp-style or ssh://', () => {
+		const cases = {
+			'git@github-work:acme/app.git\n': 'acme/app',
+			'github-work:acme/app': 'acme/app',
+			'ssh://git@github-work/acme/my.app.git': 'acme/my.app',
+			'ssh://github-work:2222/acme/app/': 'acme/app',
+		};
+		for (const [url, want] of Object.entries(cases)) assert.equal(ghRepoFromUrl(url), want, url);
+	});
+
+	test('null where gh finds the repo itself: github.com, GitHub Enterprise, HTTPS', () => {
+		for (const url of [
+			'git@github.com:acme/app.git',
+			'ssh://git@github.com:22/acme/app.git',
+			'git@github.mycorp.com:acme/app.git',
+			'https://github.com/acme/app.git',
+			'https://github-work/acme/app.git',
+		])
+			assert.equal(ghRepoFromUrl(url), null, url);
+	});
+
+	test('null for a missing URL, a local path, a wrong depth or unsafe characters', () => {
+		for (const url of [
+			null,
+			'',
+			'/srv/git/app.git',
+			'C:\\repos\\app',
+			'git@github-work:app.git',
+			'git@github-work:org/team/app.git',
+			'git@github-work:acme/app;rm -rf ~',
+			'git@github-work:acme/$(id).git',
+			'git@github-work:../app.git',
+		])
+			assert.equal(ghRepoFromUrl(url), null, String(url));
 	});
 });
 

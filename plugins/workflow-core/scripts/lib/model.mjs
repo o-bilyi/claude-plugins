@@ -25,9 +25,36 @@ export function resolveBase(config, key, repoPath) {
 	return { baseBranch: DEFAULT_BASE, baseSource: 'default' };
 }
 
+const SSH_URL = [
+	/^ssh:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i, // ssh://[user@]host[:port]/path
+	/^(?:[^@/:\s]+@)?([^/:\s]+):(?!\/)(.+)$/, // scp-style [user@]host:path
+];
+const NAME = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
+
+// "owner/name" for gh `--repo`, only when `origin` goes through an SSH host alias such as
+// `git@github-work:owner/name.git`. gh does not know an alias, so it cannot find the repo by
+// itself. A host with a dot (github.com, a GitHub Enterprise host) gives null: gh resolves
+// those itself, also for forks with an upstream remote. Reads only the URL, never ~/.ssh/config.
+export function ghRepoFromUrl(url) {
+	const text = url?.trim() ?? '';
+	for (const pattern of SSH_URL) {
+		const match = text.match(pattern);
+		if (!match) continue;
+		const [, host, path] = match;
+		if (host.includes('.')) return null;
+		const parts = path
+			.replace(/\/+$/, '')
+			.replace(/\.git$/, '')
+			.split('/');
+		return parts.length === 2 && parts.every(p => NAME.test(p)) ? parts.join('/') : null;
+	}
+	return null;
+}
+
 function makeRepo(config, key, path) {
 	const override = config.repos[key] ?? {};
 	const base = resolveBase(config, key, path);
+	let ghRepo;
 	return {
 		key,
 		path,
@@ -36,6 +63,11 @@ function makeRepo(config, key, path) {
 		format: override.format ?? config.format,
 		state: gitPath(path, 'workflow-core'),
 		units: [],
+		// Lazy: only `units` and the pr skill need it, the hooks do not.
+		get ghRepo() {
+			if (ghRepo === undefined) ghRepo = ghRepoFromUrl(git(path, ['remote', 'get-url', 'origin']));
+			return ghRepo;
+		},
 	};
 }
 
