@@ -4,6 +4,16 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.15.1 - 2026-12-07
+
+### Fixed
+
+- **`pr` with an SSH host alias.** When `origin` uses an alias from `~/.ssh/config`
+  (`git@github-work:owner/name.git`), gh does not know the host and `gh pr create` fails with "none of
+  the git remotes … point to a known GitHub host". `units --json` now gives `ghRepo` (`owner/name` from
+  the `origin` URL, or `null`) for each repo, and the `pr` skill passes it as
+  `gh pr create --repo <ghRepo> --head <branch>`. `units` shows it as `GitHub owner/name`.
+
 ## 0.15.0 - 2026-11-28
 
 ### Added

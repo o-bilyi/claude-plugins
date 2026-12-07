@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { normalizeConfig } from '../scripts/lib/config.mjs';
-import { buildModel, formatFor } from '../scripts/lib/model.mjs';
+import { buildModel, formatFor, ghRepoFromUrl } from '../scripts/lib/model.mjs';
 import { cleanup, createWorkspace, git, writeFile } from './helpers.mjs';
 
 after(cleanup);
@@ -92,6 +92,34 @@ describe('repos in a multi-repo workspace', () => {
 		const model = buildModel(w.root, normalizeConfig({ version: 1, app: {} }));
 		assert.deepEqual(Object.keys(model.repos), ['.']);
 		assert.equal(model.units.app.repo, '.');
+	});
+
+	test('ghRepo is owner/name from origin, also with an SSH host alias; null without origin', () => {
+		const { model, realRoot } = workspace({ version: 1, units: UNITS });
+		git(join(realRoot, 'be'), ['remote', 'add', 'origin', 'git@github-work:acme/strs-be.git']);
+		git(join(realRoot, 'ui'), ['remote', 'add', 'origin', 'https://github.com/acme/ui']);
+		assert.equal(model.repos.be.ghRepo, 'acme/strs-be');
+		assert.equal(model.repos.ui.ghRepo, 'acme/ui');
+		assert.equal(model.repos.mobile.ghRepo, null);
+		assert.equal(JSON.parse(JSON.stringify(model.repos)).be.ghRepo, 'acme/strs-be');
+	});
+});
+
+describe('ghRepoFromUrl', () => {
+	test('takes owner/name from SSH, scp-style and HTTPS URLs', () => {
+		const cases = {
+			'git@github.com:acme/app.git': 'acme/app',
+			'git@github-work:acme/app.git\n': 'acme/app',
+			'ssh://git@github.com:22/acme/app.git': 'acme/app',
+			'https://github.com/acme/app.git': 'acme/app',
+			'https://user@github.com/acme/app/': 'acme/app',
+		};
+		for (const [url, want] of Object.entries(cases)) assert.equal(ghRepoFromUrl(url), want, url);
+	});
+
+	test('null for a missing or one-part URL', () => {
+		assert.equal(ghRepoFromUrl(null), null);
+		assert.equal(ghRepoFromUrl('/srv/git/app.git'), null);
 	});
 });
 

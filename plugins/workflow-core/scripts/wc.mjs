@@ -191,7 +191,8 @@ function unitsText(model) {
 	const lines = [];
 	for (const repo of Object.values(model.repos)) {
 		lines.push(
-			`repo ${repo.key}: base ${repo.baseBranch} (${repo.baseSource}), PR target ${repo.prTarget}`
+			`repo ${repo.key}: base ${repo.baseBranch} (${repo.baseSource}), PR target ${repo.prTarget}` +
+				(repo.ghRepo ? `, GitHub ${repo.ghRepo}` : '')
 		);
 		for (const name of repo.units) {
 			const unit = model.units[name];

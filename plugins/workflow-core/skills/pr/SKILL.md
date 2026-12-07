@@ -25,8 +25,9 @@ node "<wc>" writing
   for one.
 - `get pr.titleExample` exits 1 when the config has no example.
 - Write the title and the body by the rules that `writing` prints.
-- The touched repos are the keys of `repos` in `touched` that have files. The path, `baseBranch` and
-  `prTarget` of each repo are in `units --json` under `repos`.
+- The touched repos are the keys of `repos` in `touched` that have files. The path, `baseBranch`,
+  `prTarget` and `ghRepo` (`owner/name` from the `origin` URL, or `null`) of each repo are in
+  `units --json` under `repos`.
 
 For each touched repo:
 
@@ -73,7 +74,9 @@ For each touched repo:
 8. **Confirm:** show the repo, the title, the body and the target (`prTarget`). Wait for the explicit
    confirmation of the user.
 9. **Push and create** from that repo: run `git -C <repo> push -u origin HEAD`. Then run
-   `gh pr create --base <prTarget> --title … --body-file …` with the repo as the working directory.
-   Never force-push.
+   `gh pr create --repo <ghRepo> --head <branch> --base <prTarget> --title … --body-file …` with the
+   repo as the working directory. `--repo` makes it work when `origin` uses an SSH host alias
+   (`git@github-work:owner/name.git`) that gh does not know. When `ghRepo` is `null`, leave out
+   `--repo` and `--head`. Never force-push.
 
 Open one PR for each repo. At the end, give the PR URLs.

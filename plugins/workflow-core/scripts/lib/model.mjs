@@ -25,9 +25,25 @@ export function resolveBase(config, key, repoPath) {
 	return { baseBranch: DEFAULT_BASE, baseSource: 'default' };
 }
 
+// "owner/name" from a remote URL, whatever the host is. An SSH alias such as
+// `git@github-work:owner/name.git` is the reason: gh does not know that host, so the
+// pr skill passes this value as `gh --repo`.
+// Only URLs with a host count: `scheme://host/path` or scp-style `[user@]host:path`.
+export function ghRepoFromUrl(url) {
+	const match = url?.trim().match(/^(?:[a-z+]+:\/\/[^/]+\/|[^/:\s]+:(?!\/))(.+)$/i);
+	if (!match) return null;
+	const parts = match[1]
+		.replace(/\/+$/, '')
+		.replace(/\.git$/, '')
+		.split('/')
+		.filter(Boolean);
+	return parts.length >= 2 ? parts.slice(-2).join('/') : null;
+}
+
 function makeRepo(config, key, path) {
 	const override = config.repos[key] ?? {};
 	const base = resolveBase(config, key, path);
+	let ghRepo;
 	return {
 		key,
 		path,
@@ -36,6 +52,11 @@ function makeRepo(config, key, path) {
 		format: override.format ?? config.format,
 		state: gitPath(path, 'workflow-core'),
 		units: [],
+		// Lazy: only `units` and the pr skill need it, the hooks do not.
+		get ghRepo() {
+			if (ghRepo === undefined) ghRepo = ghRepoFromUrl(git(path, ['remote', 'get-url', 'origin']));
+			return ghRepo;
+		},
 	};
 }
 
