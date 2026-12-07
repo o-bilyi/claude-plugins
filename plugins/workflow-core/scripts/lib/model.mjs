@@ -25,19 +25,30 @@ export function resolveBase(config, key, repoPath) {
 	return { baseBranch: DEFAULT_BASE, baseSource: 'default' };
 }
 
-// "owner/name" from a remote URL, whatever the host is. An SSH alias such as
-// `git@github-work:owner/name.git` is the reason: gh does not know that host, so the
-// pr skill passes this value as `gh --repo`.
-// Only URLs with a host count: `scheme://host/path` or scp-style `[user@]host:path`.
+const SSH_URL = [
+	/^ssh:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i, // ssh://[user@]host[:port]/path
+	/^(?:[^@/:\s]+@)?([^/:\s]+):(?!\/)(.+)$/, // scp-style [user@]host:path
+];
+const NAME = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
+
+// "owner/name" for gh `--repo`, only when `origin` goes through an SSH host alias such as
+// `git@github-work:owner/name.git`. gh does not know an alias, so it cannot find the repo by
+// itself. A host with a dot (github.com, a GitHub Enterprise host) gives null: gh resolves
+// those itself, also for forks with an upstream remote. Reads only the URL, never ~/.ssh/config.
 export function ghRepoFromUrl(url) {
-	const match = url?.trim().match(/^(?:[a-z+]+:\/\/[^/]+\/|[^/:\s]+:(?!\/))(.+)$/i);
-	if (!match) return null;
-	const parts = match[1]
-		.replace(/\/+$/, '')
-		.replace(/\.git$/, '')
-		.split('/')
-		.filter(Boolean);
-	return parts.length >= 2 ? parts.slice(-2).join('/') : null;
+	const text = url?.trim() ?? '';
+	for (const pattern of SSH_URL) {
+		const match = text.match(pattern);
+		if (!match) continue;
+		const [, host, path] = match;
+		if (host.includes('.')) return null;
+		const parts = path
+			.replace(/\/+$/, '')
+			.replace(/\.git$/, '')
+			.split('/');
+		return parts.length === 2 && parts.every(p => NAME.test(p)) ? parts.join('/') : null;
+	}
+	return null;
 }
 
 function makeRepo(config, key, path) {

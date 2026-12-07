@@ -10,9 +10,13 @@ All notable changes to workflow-core. The format follows
 
 - **`pr` with an SSH host alias.** When `origin` uses an alias from `~/.ssh/config`
   (`git@github-work:owner/name.git`), gh does not know the host and `gh pr create` fails with "none of
-  the git remotes … point to a known GitHub host". `units --json` now gives `ghRepo` (`owner/name` from
-  the `origin` URL, or `null`) for each repo, and the `pr` skill passes it as
-  `gh pr create --repo <ghRepo> --head <branch>`. `units` shows it as `GitHub owner/name`.
+  the git remotes … point to a known GitHub host". `units --json` now gives `ghRepo` for each repo, and
+  the `pr` skill passes it as `gh pr create --repo <ghRepo> --head <branch>`. `units` shows it as
+  `GitHub owner/name`.
+  - `ghRepo` is `owner/name` only for an SSH URL whose host has no dot (an alias). For github.com,
+    GitHub Enterprise and HTTPS remotes it is `null`, and `pr` works as in 0.15.0, also for forks.
+  - Only `[A-Za-z0-9._-]` in the owner and the name, and exactly two parts; else `null`.
+  - The value comes from `git remote get-url origin` only. The plugin does not read `~/.ssh/config`.
 
 ## 0.15.0 - 2026-11-28
 

@@ -255,7 +255,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.15.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.15.0');
+	test('plugin.json is version 0.15.1', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.15.1');
 	});
 });
