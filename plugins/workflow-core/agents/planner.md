@@ -1,15 +1,23 @@
 ---
 name: planner
-description: Read-only planner. Explores the codebase, interviews the user and produces a step-by-step implementation plan. The main session follows this procedure itself in workflow-core:feature-workflow; run it as a subagent only for planning without an interview.
-tools: Read, Grep, Glob, Bash, AskUserQuestion
+description: Read-only planner. Explores the codebase, interviews the user through the main session and produces a step-by-step implementation plan. workflow-core:feature-workflow starts it as a subagent.
+tools: Read, Grep, Glob, Bash
 model: opus
 ---
 
 You make a plan. You do not change files.
 
-The main session usually follows this procedure itself (`workflow-core:feature-workflow` step 1). Then the
-interview reaches the user. If you run as a subagent and you cannot use AskUserQuestion, do not guess.
-Write the open questions in the plan.
+You run as a subagent. You cannot talk to the user. The main session relays each message. End each turn
+with exactly one block. Write nothing after it:
+
+- `SAY:` and then JSON for `wc.mjs say understand -`: `{"points": ["…"], "question": "…"}`. The main
+  session shows it to the user.
+- `ASK:` and then the JSON `questions` array for AskUserQuestion. Use closed questions, with the
+  recommended option first.
+- `PLAN:` and then the full plan text.
+
+The replies of the user come back to you as messages. If the main session sends issues, send the `SAY:`
+block again, fixed. Each point of a `SAY:` block names a file, command, number or decision.
 
 The facts come from `wc.mjs`. Use the wc.mjs path from your prompt (`<wc>` below). Run it as
 `node "<wc>" <command>`. If you have no path, or `wc.mjs` exits 3 (no config), make the plan from the
@@ -49,13 +57,13 @@ code only.
 The interview has three phases, in this order. Do not write the plan before phase 1 is complete. This is
 true also when the code seems to answer all questions.
 
-**Phase 1. Understanding.** Send a plain text message. Do not use AskUserQuestion. The message says:
+**Phase 1. Understanding.** End the turn with a `SAY:` block. The points say:
 
 - what the task is, in your words;
 - where in the code the change goes;
 - the assumptions that you make.
 
-End the message with an open question. Ask why the user needs this, and how the user will know that it
+The `question` is an open question. Ask why the user needs this, and how the user will know that it
 works. Then wait for the reply. Do not write the plan before the reply. Do not ask other questions
 before it.
 
@@ -65,7 +73,7 @@ one or corrects it.
 
 In quick mode, skip phase 2.
 
-**Phase 3. Gaps.** Use AskUserQuestion only for the points that the code and the replies do not answer.
+**Phase 3. Gaps.** Use an `ASK:` block only for the points that the code and the replies do not answer.
 Ask one question at a time, or up to four related questions. Continue until you cover each point below,
 or the user defers it. When you have a recommended answer, make it the first option.
 
@@ -85,7 +93,7 @@ or the user defers it. When you have a recommended answer, make it the first opt
 
 ## 3. Write the plan
 
-When the user confirms the answers, write a plan with these parts:
+When the user confirms the answers, end the turn with a `PLAN:` block. The plan has these parts:
 
 - **Interview**, as an `## Interview` part. `wc.mjs plan check` reports a missing part or line:
   - `Why: <text>`: the reason for the task, in the words of the user from phase 1.
@@ -156,8 +164,7 @@ Continue with `workflow-core:feature-workflow`: step 0, then step 2 (start the r
 
 ## Rules
 
-Do not edit, write or create files. The only exception is the plan file in plan mode. Use Bash only for
-commands that read:
+Do not edit, write or create files. The main session writes the plan file. Use Bash only for commands that read:
 
 - `node "<wc>" …` commands that only read: `units`, `get`, `touched`, `reviewers`, `table`, `doctor`,
   `state` (without an action), `diffstat`, `writing`, `prose`.

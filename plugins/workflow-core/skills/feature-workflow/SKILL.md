@@ -5,12 +5,19 @@ description: Plan → preflight → implement → test → review → report wor
 
 # Feature workflow
 
-Run every phase from the main session. Subagents cannot start other subagents. Questions from a subagent
-do not always reach the user.
+Run every phase from the main session. Subagents cannot start other subagents. A subagent cannot talk to
+the user: the main session relays its questions.
 
 The facts and the decisions come from `wc.mjs`. Its path is `${CLAUDE_PLUGIN_ROOT}/scripts/wc.mjs`
 (`<wc>` below). Give that path in each subagent prompt. Git is per repo: always use `git -C <repo> …`.
 When a `wc.mjs` command prints a `NEXT:` or `MODE:` line, do what that line says.
+
+Before each Agent call, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/wc.mjs" model <agent>`. When it prints a
+model, pass it as `model` in the call.
+
+Send each message to the user through `node "<wc>" say <understand|ask|report> -`, with the JSON
+`{"points": [...], "question": "..."}` on stdin. Show the stdout as it is. On exit 1, fix the issues.
+Each point names a file, command, number or decision.
 
 ## 0. Start
 
@@ -65,12 +72,18 @@ tester failures.
 
 ## 1. Plan
 
-Read `${CLAUDE_PLUGIN_ROOT}/agents/planner.md` and follow its procedure yourself, with `<wc>` as the wc.mjs
-path. Do the interview yourself, in its three phases. Do not give this step to the
-`workflow-core:planner` agent. Do phase 1 (the understanding message and the reply of the user) before
-you write any plan. This step writes no run state, except the drafts below.
+Start the `workflow-core:planner` agent (Agent tool, `name: "planner"`). Give it the task, the mode and
+the `<wc>` path. The interview has three phases. Each reply of the planner ends with one block. This
+step writes no run state, except the drafts below.
 
-- In plan mode, write the plan to the plan file of plan mode. That file is the only file that you write.
+- `SAY:` and JSON: run `say understand -`; on exit 1 send the issues to the planner.
+- `ASK:` and JSON: call AskUserQuestion with the questions as they are.
+- `PLAN:` and the plan text: do the steps below.
+
+Send each reply of the user, word for word, with SendMessage to `planner`.
+
+- In plan mode, write the `PLAN:` text to the plan file of plan mode. That file is the only file that you
+  write.
   Put its path and the mode in the `## Execution` section.
 - Outside plan mode, show the plan and wait for the approval of the user.
 - Each time the user sees a version of the plan (the first time, and each changed version), run
@@ -235,7 +248,8 @@ and the first review are free. `state task` counts the rounds again: each task, 
 
 ### Stop and ask
 
-Stop and ask the user what to do in these cases:
+Stop and ask the user what to do in these cases, with `say ask -`. The points are the facts, the question
+is the decision:
 
 - A `wc.mjs` command prints `NEXT: ask`: the run has no more rounds, or the same blocking finding is in the last
   three review passes.
@@ -266,7 +280,9 @@ note. It records the new hashes and does not run the tests. After it, the script
 
 ## 6. Report
 
-Run `node "<wc>" diffstat`. Then report:
+Run `node "<wc>" diffstat`. Then use `say report -`. Put the summary in `points`. Put the full report
+(tables, findings, files) in `details`. The script writes `details` to a file and prints its path. The
+report has:
 
 - The files that changed, per repo, and the dependency and lockfile changes.
 - The size from `diffstat`, and the size estimate of the plan. Tell the user when the change is two or

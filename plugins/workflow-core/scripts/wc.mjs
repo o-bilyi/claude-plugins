@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -22,6 +22,7 @@ import { preflight, renderBaselineSave, renderPreflight } from './lib/preflight.
 import { checkPlan, needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
 import { lintProse, renderProse } from './lib/prose.mjs';
 import { renderRed, runRed } from './lib/red.mjs';
+import { say } from './lib/say.mjs';
 import {
 	addNote,
 	advancePhase,
@@ -69,6 +70,8 @@ const USAGE = `usage: wc.mjs <command> [--json]
   state step <Sn> done | state task <Tn|final> | state note -   (text on stdin) | state progress
   state dispute -   (JSON on stdin) | state cause confirmed|refuted -   (evidence on stdin)
   metrics | metrics record -   (JSON on stdin)
+  say <understand|ask|report> -   (JSON {points, question?, details?} on stdin; prints the message)
+  model <agent>   (the model of the agent from the config models, or nothing)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
 exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; red: a test fails for the wrong reason or does not pass after the code; state round: no round left; prose --strict: writing issues), 2 invalid config or usage (state step and state task: an ID that is not in the plan; state dispute: an ID that is not a blocking finding of the last pass; state review: a confirms ID that nobody disputed; state cause: not a bug run; red: the run is not tests-first, or the plan has no Tests first part; red --accept: no changed test file to accept), 3 no config or unsupported config version`;
 const FLAGS = new Set([
@@ -569,6 +572,31 @@ export async function main(rawArgv) {
 			print({ entries, summary: summarizeMetrics(entries) }, json, () =>
 				renderMetrics(summarizeMetrics(entries))
 			);
+		},
+		say: model => {
+			const [kind, input] = args;
+			const message = JSON.parse(readStdin(input, 'say'));
+			const result = say(kind, message, config.writing?.limits);
+			if (result.issues.length) {
+				console.error(result.issues.map(i => `- ${i}`).join('\n'));
+				return 1;
+			}
+			let text = result.text;
+			if (kind === 'report' && message.details) {
+				const dir = projectState(model);
+				mkdirSync(dir, { recursive: true });
+				const file = join(dir, 'report.md');
+				writeFileSync(file, `${message.details}\n`);
+				text += `\n\nDetails: ${file}`;
+			}
+			console.log(text);
+		},
+		model: () => {
+			const name = args[0] ?? '';
+			const short = name.slice(name.lastIndexOf(':') + 1);
+			const key = [name, short].find(k => Object.hasOwn(config.models, k));
+			const model = config.models[key];
+			if (model) console.log(model);
 		},
 		reviewers: model => {
 			const { files } = touched(model, { sinceBase });
