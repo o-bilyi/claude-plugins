@@ -57,7 +57,7 @@ arguments.
 | Command                           | When to use it                                                     | What it does                                                                                                                                                                                                                                  |
 | --------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/workflow-core:init`             | One time per project, before the first task.                       | Examines the project: its shape (one app, monorepo or workspace), the checks of each unit, the formatter and the PR title style. Asks about guards, the writing style and the simplifier reviewer, and writes `.claude/workflow.config.json`. |
-| `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, implementer, tester, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.                                |
+| `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, tests first (`red`), implementer, tester, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.           |
 | `/workflow-core:quick <task>`     | A small change: one unit, three files or fewer, no new dependency. | The same loop with a short plan, at most two questions and only the generic reviewer. `scope` changes the run to full mode when the change becomes larger.                                                                                    |
 | `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug`, a `## Reproduction` part and a `## Root cause` part. The implementer writes the test that shows the bug first. `repro` checks that it fails before the fix and passes after it, and that the test does not change. |
 | `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Starts the tester on the units that the branch touches (or on the units that you name). It shows one line per check and tags each failure `caused`, `unsure` or `pre-existing`. An error from before the change does not fail a check.        |
@@ -105,6 +105,7 @@ its appendix has one example for each project shape. A file without `"version": 
 | `format`                       | –                                        | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`             |
 | `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`)           | files that trigger the Stop hook / that `{code}` expands to                                        |
 | `process.maxRounds`            | `3`                                      | tester and review rounds before the workflow stops and asks                                        |
+| `process.testsFirst`           | `"full"`                                 | `full`, `always` or `off`: feature runs in full mode write the tests first                         |
 | `process.preflight`            | `branchTicket: true`, `baseline: "auto"` | check the branch for the ticket; record a baseline at preflight (`"off"` disables)                 |
 | `reviewers`                    | `[]`                                     | `{agent, paths}`: extra reviewer agents when their path prefixes are touched                       |
 | `planner.extraChecklist`       | `[]`                                     | extra interview items                                                                              |
@@ -310,7 +311,15 @@ The scripts make the decisions of the loop, and the workflow does what they prin
 - `repro` runs the `Command:` of the `## Reproduction` part in its unit. The first run must fail
   (`NEXT: fix`), and the script keeps the hash of each touched file. Later runs must pass
   (`REPRO: fixed`), and those files must not change (`NEXT: ask`). A command that passes before the fix
-  and a `Manual:` reproduction also print `NEXT: ask`.
+  and a `Manual:` reproduction also print `NEXT: ask`. The first run also checks the `Expect:` text and
+  rejects a load error (`REPRO: wrong-failure`, `NEXT: fix`). It hashes the test files only.
+  `repro --accept` after a `NEXT: ask` for a changed test records the new hashes. It does not run the test.
+- `red` runs the `Command:` of the `## Tests first` part for each criterion. A full feature run is
+  tests-first when `process.testsFirst` is not `off`. T1 writes the tests and empty stubs. The first run
+  (`RED: red`, `NEXT: continue`) needs each `Expect:` test to fail with its text and no load error, and
+  each `(holds)` test to pass. It keeps the hash of each test file, and lists the other touched files
+  for the reviewer. Later runs must pass (`RED: green`), and no test file may change (`NEXT: ask`).
+  After the user agrees to a change, `red --accept` records the new hashes.
 - `coverage` runs after `state task final`, when the tester passes before a review pass. It lists the acceptance criteria that no touched test names by
   ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
   listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
@@ -405,7 +414,8 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `reviewers [--since-base]`                                             | `reviewers[]` agents whose paths are touched                                                                                                            |
 | `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                                                  |
 | `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                        |
-| `repro`                                                                | runs the reproduction command of a bug run; prints `REPRO:` and `NEXT:`; exit 1 when the bug still shows                                                |
+| `repro [--accept]`                                                     | runs the reproduction command of a bug run; prints `REPRO:` and `NEXT:`; exit 1 when the bug still shows or the test fails for the wrong reason         |
+| `red [--accept]`                                                       | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                             |
 | `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                            |
 | `scope [--plan <file\|->] [--since-base]`                              | touched files and dependency changes that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run |
 | `diffstat [--since-base]`                                              | added and deleted lines per repo, untracked files included; a file dirty at the baseline counts from its baseline content                               |
@@ -428,7 +438,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` or `state task` with an ID that is not in the plan; `state dispute` with an ID that is not a blocking finding of the last pass; `state review` with a `confirms` ID that nobody disputed; `state cause` in a run that is not a bug run); 3 no config, or a config without `"version": 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows or that the test fails for the wrong reason, `red` found a test that fails for the wrong reason or does not pass after the code, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` or `state task` with an ID that is not in the plan; `state dispute` with an ID that is not a blocking finding of the last pass; `state review` with a `confirms` ID that nobody disputed; `state cause` in a run that is not a bug run; `red` in a run that is not tests-first; `repro --accept` or `red --accept` with no changed test file to accept); 3 no config, or a config without `"version": 1`.
 
 To run it without permission prompts, add this allow rule to the settings of the project:
 `Bash(node *workflow-core*/scripts/wc.mjs *)`.

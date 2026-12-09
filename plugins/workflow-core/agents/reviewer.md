@@ -50,6 +50,9 @@ to code comments.
    If there is none, and the criterion is about the behavior of the code, the missing test is blocking.
    In a bug fix, the fix must change the code that the Root cause part of the plan names. The cause
    that the implementer confirmed counts too. A fix of only the symptom is wrong.
+   In a tests-first run, the red output lists the touched files that are not tests. Check that they are
+   stubs only: signatures with no logic. Check each `Expect:` text of the plan. It must name the
+   assertion that fails, and not an error that any code gives.
 2. **Correctness:** validation, error handling, input that is null, empty or a duplicate, operations that
    fail halfway, concurrency and order.
 3. **Data and migrations:** schema changes, existing data, backfills, rollback.

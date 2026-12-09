@@ -51,7 +51,7 @@ const plan = ({
 		'## Reuse map',
 		'- none found',
 		'## Acceptance criteria',
-		'- A1 it works',
+		'- A1 it works (manual)',
 		'## Out of scope',
 		'- nothing',
 		'## Size estimate',
@@ -346,6 +346,35 @@ describe('wc.mjs plan check', () => {
 		assert.doesNotMatch(r.stdout, /Root cause/);
 	});
 
+	const auto = (opts = {}) => plan(opts).replace(' (manual)', '');
+	const FIRST =
+		'## Tests first\nCommand: `node --test --test-name-pattern {id}`\n- A1 Expect: boom';
+	const withTasks = text => text.replace('## Execution', '## Tasks\n- T1: S1\n## Execution');
+
+	test('A2: a full feature plan with an automatic criterion needs a Tests first part', () => {
+		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		assert.match(check(p, auto()).stdout, /needs a `## Tests first` part/);
+		assert.equal(check(p, withTasks(auto({ extra: FIRST }))).status, 0);
+		assert.equal(check(p, auto({ mode: 'quick' })).status, 0);
+		assert.equal(check(p, plan()).status, 0);
+		const bug = auto({ kind: 'bug', extra: '## Reproduction\nManual: open the page' });
+		assert.doesNotMatch(check(p, bug).stdout, /Tests first/);
+	});
+
+	test('A3: plan check reports a command with no {id}, a criterion with no line, no Tasks', () => {
+		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		const r = check(p, auto({ extra: '## Tests first\nCommand: `node --test`' }));
+		for (const re of [
+			/Command:` line with `\{id\}`/,
+			/needs `A1 Expect: <text>` or `A1 \(holds\)`/,
+			/needs a `## Tasks` part/,
+		]) {
+			assert.match(r.stdout, re);
+		}
+		const holds = FIRST.replace('A1 Expect: boom', 'A1 (holds)');
+		assert.equal(check(p, withTasks(auto({ extra: holds }))).status, 0);
+	});
+
 	test('state start does not start a run with a plan that misses parts', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		const r = wc(p, ['state', 'start', '--plan', '-'], '## Steps\n- S1 edit `a.ts`\n');
@@ -403,10 +432,11 @@ describe('wc.mjs repro', () => {
 });
 
 describe('wc.mjs coverage', () => {
-	const criteria = list => plan().replace('- A1 it works', list);
+	const criteria = list => plan().replace('- A1 it works (manual)', list);
 
 	test('lists the criteria that no touched test names, and always exits 0', () => {
-		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		const config = { ...APP, process: { testsFirst: 'off' } };
+		const p = createProject({ config, files: { 'a.ts': '' } });
 		assert.equal(wc(p, ['coverage']).status, 2);
 		const text = criteria('- A1 adds\n- **A2** rounds\n- A3 (manual) looks right\n- A10 big');
 		assert.equal(wc(p, ['state', 'start', '--plan', '-'], text).status, 0);
@@ -431,7 +461,7 @@ describe('wc.mjs coverage', () => {
 	test('--plan reads the plan without a run', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		writeFile(p.root, 'spec/a.spec.ts', "it('A1', () => {});\n");
-		const r = wc(p, ['coverage', '--plan', '-'], plan());
+		const r = wc(p, ['coverage', '--plan', '-'], plan().replace(' (manual)', ''));
 		assert.equal(r.status, 0, r.stdout);
 		assert.match(r.stdout, /COVERAGE: 1\/1/);
 	});

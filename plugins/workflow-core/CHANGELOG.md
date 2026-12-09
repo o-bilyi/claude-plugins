@@ -4,6 +4,23 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.18.0 - 2026-12-09
+
+### Added
+
+- **Tests first.** A feature in full mode has a `## Tests first` part in its plan. The part has a
+  `Command:` with `{id}` and a line for each automatic criterion (`A1 Expect: <text>` or `A5 (holds)`). T1 writes the
+  tests and empty stubs. `red` proves that each test fails with its Expect text and no load error. After
+  the code, `red` proves that the tests pass and did not change. `red --accept` records a test change
+  that the user agreed to. The config `process.testsFirst` is `full` (default), `always` or `off`. The
+  ledger shows the red state, and `metrics record` keeps it.
+
+### Changed
+
+- `repro` checks the `Expect:` text and rejects a load error (`REPRO: wrong-failure`). It hashes the test
+  files only. `repro --accept` records a test change that the user agreed to.
+- `plan check` needs the Tests first part and a `## Tasks` part in a tests-first plan.
+
 ## 0.17.1 - 2026-12-09
 
 ### Changed

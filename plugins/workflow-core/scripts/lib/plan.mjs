@@ -64,8 +64,11 @@ export function rootCause(text) {
 	};
 }
 
+const ITEM_PREFIX = String.raw`^\s*(?:[-*]|\d+\.)?\s*\**\s*`;
+const CRITERION_LINE = new RegExp(String.raw`${ITEM_PREFIX}(A\d+)\b(.*)$`);
+
 function ids(text, letter) {
-	const re = new RegExp(`^\\s*(?:[-*]|\\d+\\.)?\\s*\\**\\s*(${letter}\\d+)\\b`);
+	const re = new RegExp(String.raw`${ITEM_PREFIX}(${letter}\d+)\b`);
 	return text.split('\n').flatMap(line => line.match(re)?.[1] ?? []);
 }
 
@@ -88,15 +91,46 @@ export function tasks(text) {
 	});
 }
 
-// The acceptance criteria of a plan. A criterion with "(manual)" on its line needs no test.
+const TESTS_FIRST = /\btests first\b/i;
+
+// The acceptance criteria of a plan. A criterion with "(manual)" on its line needs no test. The lines
+// of the `Tests first` part are not criteria.
 export function criteria(text) {
-	const re = /^\s*(?:[-*]|\d+\.)?\s*\**\s*(A\d+)\b(.*)$/;
 	return parts(text ?? '')
+		.filter(p => !TESTS_FIRST.test(p.title))
 		.flatMap(p => p.body.split('\n'))
 		.flatMap(line => {
-			const m = line.match(re);
+			const m = line.match(CRITERION_LINE);
 			return m ? [{ id: m[1], manual: /\(manual\)/i.test(m[2]) }] : [];
 		});
+}
+
+// The `Tests first` part of a plan: the unit, the command with `{id}`, and a line for each criterion
+// with its `Expect:` text, or with `(holds)` when it is true before the change. Null when the plan has no
+// such part.
+export function testsFirst(text) {
+	const part = findPart(parts(text ?? ''), TESTS_FIRST);
+	if (!part) return null;
+	return {
+		unit: valueOf(part.body, 'unit'),
+		command: valueOf(part.body, 'command'),
+		criteria: part.body.split('\n').flatMap(line => {
+			const m = line.match(CRITERION_LINE);
+			if (!m) return [];
+			const expect =
+				m[2]
+					.match(/\bExpect\s*:\s*(.+)$/i)?.[1]
+					.replace(/^`|`$/g, '')
+					.trim() ?? null;
+			return [{ id: m[1], expect, holds: /\(holds\)/i.test(m[2]) }];
+		}),
+	};
+}
+
+// A feature run is tests-first with `process.testsFirst` "always", or "full" in full mode.
+export function needsTestsFirst(config, mode, kind) {
+	const setting = config?.process?.testsFirst;
+	return kind === 'feature' && (setting === 'always' || (setting === 'full' && mode === 'full'));
 }
 
 function duplicates(list) {
@@ -115,9 +149,12 @@ function pathExists(model, path) {
 
 // Checks that a plan has the parts that the workflow uses. Quick plans need fewer parts. A bug plan also
 // needs a reproduction and a root cause.
-export function checkPlan(model, text, { mode, kind } = {}) {
+export function checkPlan(model, text, { mode, kind, config } = {}) {
 	const list = parts(text);
-	const all = list.map(p => p.body).join('\n');
+	const all = list
+		.filter(p => !TESTS_FIRST.test(p.title))
+		.map(p => p.body)
+		.join('\n');
 	const chosenKind = kind ?? planKind(text);
 	const problems = [];
 	const add = message => problems.push(message);
@@ -130,10 +167,10 @@ export function checkPlan(model, text, { mode, kind } = {}) {
 	if (!PLAN_KINDS.includes(chosenKind)) add(`Kind must be one of ${PLAN_KINDS.join(', ')}`);
 
 	const steps = stepIds(text);
-	const criteria = ids(all, 'A');
+	const criterionIds = ids(all, 'A');
 	if (steps.length === 0) add('no steps with the IDs S1, S2 and so on');
-	if (criteria.length === 0) add('no acceptance criteria with the IDs A1, A2 and so on');
-	for (const id of duplicates([...steps, ...criteria])) add(`the ID ${id} is used two times`);
+	if (criterionIds.length === 0) add('no acceptance criteria with the IDs A1, A2 and so on');
+	for (const id of duplicates([...steps, ...criterionIds])) add(`the ID ${id} is used two times`);
 
 	const taskList = tasks(text);
 	const taskSteps = taskList.flatMap(t => t.steps);
@@ -168,6 +205,29 @@ export function checkPlan(model, text, { mode, kind } = {}) {
 		} else if (repro.command && !repro.unit && Object.keys(model.units).length > 1) {
 			add('the Reproduction part needs a `Unit:` line: the config has more than one unit');
 		}
+	}
+
+	const automatic = criteria(text).filter(c => !c.manual);
+	if (automatic.length && needsTestsFirst(config, chosenMode, chosenKind)) {
+		const first = testsFirst(text);
+		if (!first) add('a tests-first plan needs a `## Tests first` part');
+		else {
+			if (!first.command?.includes('{id}')) {
+				add('the Tests first part needs a `Command:` line with `{id}`');
+			}
+			if (first.unit && !model.units[first.unit]) {
+				add(`the Tests first unit ${first.unit} is not a unit of the config`);
+			} else if (!first.unit && Object.keys(model.units).length > 1) {
+				add('the Tests first part needs a `Unit:` line: the config has more than one unit');
+			}
+			for (const { id } of automatic) {
+				const line = first.criteria.find(c => c.id === id);
+				if (!line?.expect && !line?.holds) {
+					add(`the Tests first part needs \`${id} Expect: <text>\` or \`${id} (holds)\``);
+				}
+			}
+		}
+		if (!taskList.length) add('a tests-first plan needs a `## Tasks` part');
 	}
 
 	if (chosenKind === 'bug') {

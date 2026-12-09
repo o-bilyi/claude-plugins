@@ -33,6 +33,7 @@ describe('v1 config defaults', () => {
 		assert.deepEqual(config.process, {
 			maxRounds: 3,
 			preflight: { branchTicket: true, baseline: 'auto' },
+			testsFirst: 'full',
 		});
 		assert.deepEqual(config.guards, { protectedPaths: [], blockedCommands: [] });
 		assert.deepEqual(config.planner, { extraChecklist: [] });
@@ -179,6 +180,15 @@ describe('v1 validation', () => {
 		);
 		invalid(unit([], { format: { command: 'p' } }), /units\.web\.format/);
 		invalid({ version: 1, repos: { ui: { format: { extensions: [] } } } }, /repos\.ui\.format/);
+	});
+
+	test('A1: process.testsFirst accepts full, always and off, and defaults to full', () => {
+		for (const value of ['full', 'always', 'off']) {
+			const config = normalizeConfig({ version: 1, process: { testsFirst: value } });
+			assert.equal(config.process.testsFirst, value);
+		}
+		assert.equal(normalizeConfig({ version: 1 }).process.testsFirst, 'full');
+		invalid({ version: 1, process: { testsFirst: 'sometimes' } }, /testsFirst/);
 	});
 
 	test('process values are checked', () => {

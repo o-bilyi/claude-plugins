@@ -50,6 +50,7 @@ The tester then reports that it did not run the checks. Tell the user that in th
 | `preflight` | step 3                                                                  |
 | `implement` | step 4. Tell the new implementer which steps are finished.              |
 |             | In a bug fix without a `repro` value in `state`, do step 4.1 first.     |
+|             | In a tests-first run, T1 ends with `red`, not with the tester.          |
 | `fix`       | step 5.1. Give the last failures or findings to the fresh implementer.  |
 | `review`    | the `next` value of the run: `fix` is step 5.5, `ask` is "Stop and ask" |
 | `report`    | step 6                                                                  |
@@ -119,8 +120,15 @@ task in order. Without a `## Tasks` part, the plan is one task, and you start on
 
 3. Run step 5.1 (test) for this task. When the tester passes, go to the next task.
 
+   In a tests-first run (the plan has a `## Tests first` part), T1 writes the tests and the empty
+   stubs. After the T1 implementer, run `node "<wc>" red` instead of the tester:
+   - `NEXT: continue`: the tests fail for the right reason. Go to the next task.
+   - `NEXT: fix`: run `state round`, and send the output of `red` to `implementer-T1`. Then run `red`
+     again.
+
 After the last task passes, run `node "<wc>" state task final`. Run the tester once more (5.1), and
-`repro` in a bug fix. Then do the rest of step 5: scope, coverage and the review pass.
+`repro` in a bug fix, or `red` in a tests-first run. Then do the rest of step 5: scope, coverage and
+the review pass.
 
 Continue the same implementer of a task with SendMessage. Never start a second one for the same task.
 If it stops with a question, ask the user. Send the answer with SendMessage to that implementer.
@@ -162,8 +170,13 @@ and the first review are free. `state task` counts the rounds again: each task, 
    - In a bug fix, on `RESULT: PASS`, run `node "<wc>" repro` before the scope check. `NEXT: continue`
      means that the bug is gone. On exit 1, run `state round`, and send its output to the implementer of the task.
      `NEXT: ask` means that the reproduction files changed after they failed: go to "Stop and ask".
+   - In a tests-first run, after `state task final` and `RESULT: PASS`, run `node "<wc>" red` before the
+     scope check. `RED: green` with `NEXT: continue` means that the tests pass and did not change. On
+     exit 1, run `state round`, and send its output to the implementer of the task. `NEXT: ask` means
+     that a test file changed after red: go to "Stop and ask". After the user agrees, run
+     `state note -`, then `node "<wc>" red --accept`, then `red` again.
 2. **Scope.** After `state task final` and a passing tester run (5.1), run `node "<wc>" coverage` (in a
-   bug fix, after `repro`). It lists the acceptance criteria that no touched test names by ID. It does
+   bug fix, after `repro`; in a tests-first run, after `red`). It lists the acceptance criteria that no touched test names by ID. It does
    not cost a round. Then run `node "<wc>" scope`. Give both reports to the reviewers.
    - It lists the touched files that the plan does not name, and the touched files that the plan puts
      out of scope. It also lists the dependency changes in `package.json`, `go.mod` and
@@ -224,7 +237,8 @@ Stop and ask the user what to do in these cases:
   the finding, the evidence of the implementer and the new evidence of the reviewer.
 - `state cause refuted` prints `NEXT: ask`: the hypothesis of the plan is wrong.
 - An implementer reports that the correct fix changes the plan.
-- `repro` prints `NEXT: ask`.
+- `repro` or `red` prints `NEXT: ask`: a test file changed after it failed.
+- An implementer of a tests-first run reports that a test is wrong.
 
 The user can fix it in the main session, change the plan, or accept the change as it is. After the user
 decides, record the decision. Give the text on stdin:
@@ -235,6 +249,9 @@ node "<wc>" state note - <<'EOF'
 EOF
 ```
 
+When the user accepts a changed test file, run `node "<wc>" red --accept` (`repro --accept` in a bug
+fix) after the note. It records the new hashes and does not run the tests.
+
 ## 6. Report
 
 Run `node "<wc>" diffstat`. Then report:
@@ -244,7 +261,7 @@ Run `node "<wc>" diffstat`. Then report:
   more times larger.
 - The touched files and the dependency changes outside the plan, from the last scope check.
 - The last tester table and its `RESULT:` line, and the flaky tests.
-- In a bug fix, the last `REPRO:` line.
+- In a bug fix, the last `REPRO:` line. In a tests-first run, the last `RED:` line.
 - The last `COVERAGE:` line, and the manual criteria for the user to check.
 - The `REVIEW:` lines and the "should fix" items.
 - The pre-existing failures, in a separate list.

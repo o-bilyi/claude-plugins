@@ -15,7 +15,9 @@ mode or full mode by the rules of step 0.
    command that runs the test of S1. S1 adds that test and changes no product code. It also has a
    `## Root cause` part: `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`.
 2. **Show the bug.** After preflight, the implementer does only S1. `node "<wc>" repro` must print
-   `NEXT: fix`. When it prints `NEXT: ask`, the test does not show the bug: ask the user. With a
+   `NEXT: fix`. `repro` also checks the `Expect:` text and rejects a load error. When the test fails for
+   another reason, it prints `REPRO: wrong-failure` and `NEXT: fix`: send the output to the implementer.
+   When it prints `NEXT: ask`, the test does not show the bug: ask the user. With a
    hypothesis, send the implementer a prompt to check the hypothesis only and to change no code, and
    record the result with `node "<wc>" state cause confirmed|refuted -`. `refuted` prints
    `NEXT: ask`: ask the user. When the user decides to continue, record the decision with
@@ -24,7 +26,9 @@ mode or full mode by the rules of step 0.
 3. **Fix.** After `state cause confirmed`, send the prompt for the other steps. After each tester `RESULT: PASS`, `node "<wc>" repro`
    must print `REPRO: fixed`.
 4. **Do not change the test.** When the files of S1 change after the test failed, `repro` prints
-   `NEXT: ask`. Ask the user if the change is correct.
+   `NEXT: ask`. Ask the user if the change is correct. After the user accepts it, record the decision
+   with `state note -`, and run `node "<wc>" repro --accept`. It records the new hashes and does not
+   run the test. Then run `repro` again.
 
 When no test can show the bug, the plan has a `Manual:` line. Then ask the user to do the steps before
 the fix and after it.
