@@ -52,6 +52,18 @@ export function reproduction(text) {
 	};
 }
 
+// The `Root cause` part of a bug plan: the cause with its evidence, or a hypothesis. Null when the plan
+// has no such part.
+export function rootCause(text) {
+	const part = findPart(parts(text ?? ''), /\broot cause\b/i);
+	if (!part) return null;
+	return {
+		cause: valueOf(part.body, 'cause'),
+		evidence: valueOf(part.body, 'evidence'),
+		hypothesis: valueOf(part.body, 'hypothesis'),
+	};
+}
+
 function ids(text, letter) {
 	const re = new RegExp(`^\\s*(?:[-*]|\\d+\\.)?\\s*\\**\\s*(${letter}\\d+)\\b`);
 	return text.split('\n').flatMap(line => line.match(re)?.[1] ?? []);
@@ -102,7 +114,7 @@ function pathExists(model, path) {
 }
 
 // Checks that a plan has the parts that the workflow uses. Quick plans need fewer parts. A bug plan also
-// needs a reproduction.
+// needs a reproduction and a root cause.
 export function checkPlan(model, text, { mode, kind } = {}) {
 	const list = parts(text);
 	const all = list.map(p => p.body).join('\n');
@@ -155,6 +167,16 @@ export function checkPlan(model, text, { mode, kind } = {}) {
 			add(`the Reproduction unit ${repro.unit} is not a unit of the config`);
 		} else if (repro.command && !repro.unit && Object.keys(model.units).length > 1) {
 			add('the Reproduction part needs a `Unit:` line: the config has more than one unit');
+		}
+	}
+
+	if (chosenKind === 'bug') {
+		const cause = rootCause(text);
+		if (!cause) add('a bug plan needs a `## Root cause` part');
+		else if (!cause.hypothesis && !cause.cause) {
+			add('the Root cause part needs a `Cause:` line with evidence, or a `Hypothesis:` line');
+		} else if (!cause.hypothesis && !/[\w./-]+:\d+/.test(cause.evidence ?? '')) {
+			add('the Root cause part needs an `Evidence: <path>:<line>` line');
 		}
 	}
 

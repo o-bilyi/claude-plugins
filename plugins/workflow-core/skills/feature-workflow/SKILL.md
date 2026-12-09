@@ -34,7 +34,8 @@ following plan:". They only read. They are safe in plan mode.
      security or authorization, and no dependencies.
    - **Full mode** for all other tasks.
 6. Select the kind. A task that fixes a bug is a **bug fix**, in quick or full mode. Its plan has
-   `Kind: bug` and a `## Reproduction` part. All other tasks are of the kind `feature`.
+   `Kind: bug`, a `## Reproduction` part and a `## Root cause` part. All other tasks are of the
+   kind `feature`.
 
 ### Without a config
 
@@ -75,7 +76,7 @@ In quick mode:
 
 - Ask only the questions that the code does not answer, two at most.
 - The plan has only these parts: files, steps, reuse map, acceptance criteria, out of scope and the
-  `## Execution` section. A bug fix also has the `## Reproduction` part.
+  `## Execution` section. A bug fix also has the `## Reproduction` and `## Root cause` parts.
 
 ## 2. Start the run
 
@@ -129,7 +130,21 @@ If it stops with a question, ask the user. Send the answer with SendMessage to t
 In a bug fix, do this in the first task. Tell its implementer to do only S1: the test that shows the bug. Then run
 `node "<wc>" repro`. It runs the command of the `## Reproduction` part.
 
-- `NEXT: fix`: the test fails, so it shows the bug. Tell the implementer to do the other steps.
+- `NEXT: fix`: the test fails, so it shows the bug. When the plan has `Hypothesis:` in its Root cause
+  part, send the implementer a prompt to check the hypothesis only and to change no code. It reports
+  `Root cause: confirmed|refuted`. Record the result, with the evidence on stdin:
+
+  ```bash
+  node "<wc>" state cause confirmed|refuted - <<'EOF'
+  <path>:<line> — <evidence>
+  EOF
+  ```
+
+  `NEXT: fix` after `confirmed`: send the prompt for the other steps. `NEXT: ask` after
+  `refuted`: go to "Stop and ask". When the user decides to continue, record the decision with
+  `state note -`. Then run `state cause confirmed -` with the evidence that the user gave, and send
+  the prompt for the other steps. The last `state cause` is the one that counts. Without a hypothesis, tell the implementer to do the other steps.
+
 - `NEXT: ask`: the command passes before the fix, or the reproduction is manual. Go to "Stop and ask".
   For a manual reproduction, ask the user to do the steps before the fix and after it.
 
@@ -159,7 +174,8 @@ and the first review are free. `state task` counts the rounds again: each task, 
    - `workflow-core:reviewer`;
    - in full mode, each agent that `node "<wc>" reviewers` prints.
 
-   Give each reviewer the plan text, the scope report, the coverage report and the `<wc>` path. Each reviewer gets its own
+   Give each reviewer the plan text, the scope report, the coverage report and the `<wc>` path. After a
+   fix round with disputes, also give the disputed findings with their evidence. Each reviewer gets its own
    Agent call. When `workflow-core:simplifier` is in the list, tell `workflow-core:reviewer` that the
    simplifier runs.
 
@@ -173,14 +189,29 @@ and the first review are free. `state task` counts the rounds again: each task, 
    EOF
    ```
 
-   Send `[]` when no reviewer has a finding. The command prints a `NEXT:` line.
+   When a finding has `(confirms <id>)`, add `"confirms":"<id>"` to it, for example
+   `"confirms":"reviewer B1"`. Send `[]` when no reviewer has a finding. The command prints a `NEXT:`
+   line.
 
 5. **Next.**
    - `NEXT: fix`: run `state round`. Then send all blocking findings with their IDs, word for word, to
      `implementer-fix`. Then go to step 5.1. For the first findings, start a fresh `implementer-fix`
      with the prompt of step 4, but with no task ID and no `state step`. Later review rounds go to it with SendMessage.
+     When its report has **Disputed findings**, record them before the tester, with the JSON on stdin:
+
+     ```bash
+     node "<wc>" state dispute - <<'EOF'
+     [{"id":"reviewer B1","evidence":"<evidence of the implementer>"}]
+     EOF
+     ```
+
+     An ID that is not a blocking finding of the last pass exits 2. Give the disputed findings with
+     their evidence to the reviewers of the next pass (5.3). A round with only disputes still runs the
+     tester and all reviewers.
+
    - `NEXT: ask`: go to "Stop and ask".
    - `NEXT: report`: go to step 6.
+
 6. "Should fix" items and nits go in the report. They never start a round.
 
 ### Stop and ask
@@ -189,6 +220,9 @@ Stop and ask the user what to do in these cases:
 
 - A `wc.mjs` command prints `NEXT: ask`: the run has no more rounds, or the same blocking finding is in the last
   three review passes.
+- A reviewer confirms a dispute: `state review` prints `NEXT: ask` and names the disputed finding. Show
+  the finding, the evidence of the implementer and the new evidence of the reviewer.
+- `state cause refuted` prints `NEXT: ask`: the hypothesis of the plan is wrong.
 - An implementer reports that the correct fix changes the plan.
 - `repro` prints `NEXT: ask`.
 

@@ -88,6 +88,9 @@ When the user confirms the answers, write a plan with these parts:
     after it.
   - `Expect: <text>`: what the failure shows.
   - When no test can show the bug, write `Manual: <steps>` instead of `Command:`.
+- **Root cause** (bug fix only), as a `## Root cause` part. When the code shows the cause, write
+  `Cause: <text>` and `Evidence: <path>:<line>`. Otherwise write `Hypothesis: <text>`. The implementer
+  checks a hypothesis before the fix.
 - **Reuse map:** for each step, the existing code that it must use, as `path` — `name` — what it does in
   this step. Write "none found" when you searched and found nothing. A step that adds a helper must say
   why no existing helper fits.

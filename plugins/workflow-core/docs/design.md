@@ -218,13 +218,25 @@ lines say.
    blocking findings. Later review rounds go to it with `SendMessage`.
 9. **Loop.** `caused` or `unsure` failures go to the implementer, then the tester runs again. A
    `BLOCKING` review goes to the implementer, then the tester and the reviewers run again. Before each
-   round, `state round` counts it. The skill stops and asks the user in three cases:
+   round, `state round` counts it. The skill stops and asks the user in these cases:
    - `state round` exits 1: the run has no more rounds;
    - `state review` prints `NEXT: ask`: the run has no more rounds, or the same blocking finding is in the last
-     three passes;
+     three passes, or the reviewer confirms a dispute or lists a disputed finding again without
+     `confirms` (see Disputes below);
+   - `state cause refuted` prints `NEXT: ask`;
    - the implementer reports that the correct fix changes the plan.
 
    After the user decides, the skill records the decision with `state note -`.
+
+   **Disputes.** The implementer may dispute a blocking finding instead of a fix, with evidence that it
+   verified (`path:line`, a test or the output of a command). The skill records it with
+   `state dispute -`: each ID must be a blocking finding of the last pass. The reviewers of the next
+   pass get the disputed findings with the evidence. A reviewer withdraws a finding (does not list
+   it), or confirms it with new evidence and `(confirms <id>)`. The skill gives `"confirms": "<id>"`
+   to `state review -`, which prints `NEXT: ask`, and the user decides. A disputed finding does not
+   count for the rule of the three passes. A disputed finding that the reviewer lists again without
+   `confirms` also prints `NEXT: ask`. The ledger shows each dispute as open, confirmed, unanswered
+   or withdrawn.
 
 10. **Report.** The report gives the files per repo and the dependency and lockfile changes. It gives
     the diffstat against the size estimate, the files outside the plan, and the last `RESULT:` and
@@ -287,6 +299,12 @@ The script keeps the hash of each touched file at that time. After each tester P
 again, and the command must pass. When those files changed after the failure, the script prints
 `NEXT: ask`. Thus a fix cannot pass by a weaker test. When no test can show the bug, the plan has a
 `Manual:` line, and the user checks the bug before and after the fix.
+
+The plan also has a `## Root cause` part: `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`.
+`plan check` needs the part in a bug plan. With a hypothesis, the implementer checks it in the code
+after S1 fails and before the fix. The skill records the result with `state cause confirmed|refuted -`.
+A refuted hypothesis prints `NEXT: ask`. The reviewer checks that the fix changes the code of the
+root cause, not only the symptom.
 
 ### 5.5 Acceptance criteria coverage
 
