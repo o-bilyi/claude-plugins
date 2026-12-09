@@ -306,6 +306,27 @@ after S1 fails and before the fix. The skill records the result with `state caus
 A refuted hypothesis prints `NEXT: ask`. The reviewer checks that the fix changes the code of the
 root cause, not only the symptom.
 
+The first call of `repro` also checks the `Expect:` text and rejects a load error. A test that fails
+for the wrong reason prints `REPRO: wrong-failure` and `NEXT: fix`. The script hashes the test files
+only. After the user accepts a changed test, `repro --accept` records the new hashes. It does not run
+the test.
+
+### 5.4.1 Tests first
+
+A feature in full mode is tests-first when `process.testsFirst` is `full` (default) or `always`. The
+plan has a `## Tests first` part with `Unit:` and a `Command:` that has the placeholder `{id}`. It has a
+line for each automatic criterion: `A1 Expect: <text>`, or `A5 (holds)` for a criterion that is true
+before the change. The plan also has a `## Tasks` part. T1 has only the steps that write the tests and
+the empty stubs (new exports with their signatures and no logic).
+
+After T1, the skill runs `red` instead of the tester. The first call needs each `Expect:` test to fail
+with its text and no load error, and each `(holds)` test to pass. The script keeps the hash of each
+touched test file, and lists the other touched files, which the reviewer checks as stubs.
+
+After the final tester PASS, `red` runs again: each test must pass, and no test file may change. A changed test
+prints `NEXT: ask`. The implementer reports the evidence, the user decides, and `red --accept`
+records the new hashes. `red` and `repro` share `scripts/lib/repro.mjs`.
+
 ### 5.5 Acceptance criteria coverage
 
 After `state task final`, when the tester passes before a review pass, `coverage` lists the acceptance criteria of the plan that no touched test names.
@@ -384,7 +405,7 @@ baseline/<unit>/<check>.errors     error lines at preflight, with counts
 checked/<unit>.fp                  fingerprint of the last passing state (Stop hook and tester)
 sessions/<session_id>              repo-relative paths the session edited (Stop hook scope)
 tsbuildinfo/<unit>/<check>         incremental tsc state
-run.json                           the open workflow run: mode, kind, phase, round, roundsTotal, task, steps, events, pass, plan, branches, findings, phase times, repro
+run.json                           the open workflow run: mode, kind, phase, round, roundsTotal, task, steps, events, pass, plan, branches, findings, phase times, repro, red
 progress.md                        the progress ledger of the open run
 plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
@@ -406,7 +427,7 @@ for several clones, but nobody used more clones, so we removed it.
   cannot break the command.
 - **Progress ledger.** `run.json` has the finished `steps`, the current `task`, the `events` and
   `roundsTotal`. An event is `{at, type, text}`. `state start`, `preflight`, `state round`,
-  `state review`, `state step`, `state task`, `state note`, `repro` and `metrics record` each add one.
+  `state review`, `state step`, `state task`, `state note`, `repro`, `red` and `metrics record` each add one.
   Each write of the run also writes `progress.md` from the run and the plan copy. `state clear` removes
   it, and `metrics record` keeps it. A new session reads it with `state progress`.
 - **Rounds per task.** `state task` adds `round` to `roundsTotal` and sets `round` to 0, unless the task is already the current task (a resumed run). Thus

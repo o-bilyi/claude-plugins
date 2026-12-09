@@ -251,6 +251,20 @@ describe('contracts', () => {
 		}
 	});
 
+	test('the prompts and skills describe tests first', () => {
+		const planner = read('agents/planner.md');
+		assert.ok(planner.includes('## Tests first') && planner.includes('{id}'));
+		assert.ok(read('agents/implementer.md').includes('## Tests first'));
+		assert.ok(read('agents/reviewer.md').includes('stubs only'));
+		const workflow = read('skills/feature-workflow/SKILL.md').replace(/\s+/g, ' ');
+		for (const part of ['node "<wc>" red', 'node "<wc>" red --accept', '## Tests first']) {
+			assert.ok(workflow.includes(part), part);
+		}
+		const bugfix = read('skills/bugfix/SKILL.md').replace(/\s+/g, ' ');
+		assert.ok(bugfix.includes('node "<wc>" repro --accept'));
+		assert.ok(bugfix.includes('REPRO: wrong-failure'));
+	});
+
 	test('user-only skills disable model invocation', () => {
 		for (const name of ['pr', 'commit', 'learn']) {
 			const fm = frontmatter(read(`skills/${name}/SKILL.md`));
@@ -282,7 +296,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.17.1', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.17.1');
+	test('plugin.json is version 0.18.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.18.0');
 	});
 });

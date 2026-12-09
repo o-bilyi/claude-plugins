@@ -19,9 +19,9 @@ import { checkDocs, renderDocs } from './lib/docs.mjs';
 import { refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
 import { preflight, renderBaselineSave, renderPreflight } from './lib/preflight.mjs';
-import { checkPlan, planKind, renderPlanCheck } from './lib/plan.mjs';
+import { checkPlan, needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
 import { lintProse, renderProse } from './lib/prose.mjs';
-import { renderRepro, runRepro } from './lib/repro.mjs';
+import { renderRed, renderRepro, runRed, runRepro } from './lib/repro.mjs';
 import {
 	addNote,
 	advancePhase,
@@ -57,7 +57,8 @@ const USAGE = `usage: wc.mjs <command> [--json]
   touched [--since-base] | reviewers [--since-base] | diffstat [--since-base]
   check [unit...] [--stop] [--since-base] [--kind <kind>] [--retry]
   scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
-  plan check [--plan <file|->] | repro | coverage [--plan <file|->]   (without --plan: the plan of the run)
+  plan check [--plan <file|->] | coverage [--plan <file|->]   (without --plan: the plan of the run)
+  repro [--accept] | red [--accept]   (--accept: the user agreed to a changed test file)
   docs [--staged]
   preflight [unit...] [--force]
   baseline save [unit...] [--force] | baseline status | baseline clear [unit...]
@@ -67,7 +68,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   state dispute -   (JSON on stdin) | state cause confirmed|refuted -   (evidence on stdin)
   metrics | metrics record -   (JSON on stdin)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
-exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows; state round: no round left; prose --strict: writing issues), 2 invalid config or usage (state step and state task: an ID that is not in the plan; state dispute: an ID that is not a blocking finding of the last pass; state review: a confirms ID that nobody disputed; state cause: not a bug run), 3 no config or unsupported config version`;
+exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows or the test fails for the wrong reason; red: a test fails for the wrong reason or does not pass after the code; state round: no round left; prose --strict: writing issues), 2 invalid config or usage (state step and state task: an ID that is not in the plan; state dispute: an ID that is not a blocking finding of the last pass; state review: a confirms ID that nobody disputed; state cause: not a bug run; red: the run is not tests-first, or the plan has no Tests first part; repro and red --accept: no changed test file to accept), 3 no config or unsupported config version`;
 const FLAGS = new Set([
 	'--json',
 	'--since-base',
@@ -77,6 +78,7 @@ const FLAGS = new Set([
 	'--strict',
 	'--rules',
 	'--retry',
+	'--accept',
 ]);
 const VALUE_FLAGS = new Set(['--kind', '--plan']);
 const RULES_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'ste100.md');
@@ -266,6 +268,7 @@ export async function main(rawArgv) {
 	const force = argv.includes('--force');
 	const stop = argv.includes('--stop');
 	const staged = argv.includes('--staged');
+	const accept = argv.includes('--accept');
 	const [command, ...args] = argv.filter(a => !a.startsWith('--'));
 	const unknown = argv.filter(a => a.startsWith('--') && !FLAGS.has(a));
 	if (unknown.length) {
@@ -396,7 +399,10 @@ export async function main(rawArgv) {
 				console.error(`plan check needs --plan <file|->: the run has no plan\n${USAGE}`);
 				return 2;
 			}
-			const result = checkPlan(model, text, { mode: readRun(projectState(model)).mode });
+			const result = checkPlan(model, text, {
+				mode: readRun(projectState(model)).mode,
+				config,
+			});
 			print(result, json, () => renderPlanCheck(result));
 			return result.ok ? 0 : 1;
 		},
@@ -407,8 +413,26 @@ export async function main(rawArgv) {
 				console.error(`repro needs a run with a plan: run state start --plan first\n${USAGE}`);
 				return 2;
 			}
-			const result = await runRepro(model, dir, text);
+			const result = await runRepro(model, dir, text, { accept });
 			print(result, json, () => renderRepro(result));
+			return result.ok ? 0 : 1;
+		},
+		red: async model => {
+			const dir = projectState(model);
+			const text = readPlan(dir);
+			if (text === null) {
+				console.error(`red needs a run with a plan: run state start --plan first\n${USAGE}`);
+				return 2;
+			}
+			const run = readRun(dir);
+			if (!needsTestsFirst(config, run.mode, run.kind ?? 'feature')) {
+				console.error(
+					'red needs a tests-first run: a feature run in full mode, with process.testsFirst not off'
+				);
+				return 2;
+			}
+			const result = await runRed(model, dir, text, { accept });
+			print(result, json, () => renderRed(result));
 			return result.ok ? 0 : 1;
 		},
 		coverage: model => {
@@ -454,7 +478,7 @@ export async function main(rawArgv) {
 				const planText = values.plan ? readInput(values.plan) : undefined;
 				const plan = values.plan && values.plan !== '-' ? values.plan : null;
 				if (planText !== undefined) {
-					const result = checkPlan(model, planText, { mode: rest[0] });
+					const result = checkPlan(model, planText, { mode: rest[0], config });
 					if (!result.ok) {
 						print(result, json, () => renderPlanCheck(result));
 						return 1;

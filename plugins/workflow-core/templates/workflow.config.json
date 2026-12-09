@@ -21,6 +21,7 @@
 			}
 		]
 	},
+	"process": { "testsFirst": "full" },
 	"reviewers": [],
 	"planner": { "extraChecklist": [] }
 }

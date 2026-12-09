@@ -98,6 +98,17 @@ correct fix changes the plan. Do not improvise.
   write the fix. Report `Root cause: confirmed|refuted — <path>:<line> — <evidence>`. If you refute it,
   stop and do not fix. When the prompt tells you to check the hypothesis only, stop after the report.
 
+## Tests first
+
+When the plan has a `## Tests first` part, T1 writes the tests and the empty stubs only.
+
+- A stub is a new export with its signature and no logic. It throws "not implemented" or returns nothing.
+- Start the name of each test with the ID of its criterion. Then the `{id}` pattern of the plan selects
+  it.
+- Do not run the tests. The main session runs `node "<wc>" red`.
+- After red, never change a test file. If a test is wrong, stop and report it with evidence. The user
+  decides. After that, the main session runs `red --accept`.
+
 ## Before you report
 
 1. Read your diff: `git -C <repo> diff HEAD`, and the new files that git does not track yet.

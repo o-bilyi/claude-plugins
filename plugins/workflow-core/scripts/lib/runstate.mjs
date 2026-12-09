@@ -279,6 +279,9 @@ export function renderProgress(run, planText) {
 		'',
 		header,
 		...(run.cause ? ['', `root cause: ${run.cause.status} - ${run.cause.evidence}`] : []),
+		...(run.red
+			? ['', `tests first: ${run.red.status} - ${run.red.files.length} test file(s) hashed`]
+			: []),
 		'',
 		'## Steps',
 		'',
@@ -480,6 +483,7 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 		seconds: run.startedAt ? Math.round((now - Date.parse(run.startedAt)) / 1000) : null,
 		times: run.times ?? {},
 		repro: run.repro ? { status: run.repro.status, changed: run.repro.changed ?? [] } : null,
+		red: run.red ? { status: run.red.status, changed: run.red.changed ?? [] } : null,
 		cause: run.cause ? { status: run.cause.status, evidence: run.cause.evidence } : null,
 		findings: run.findings ?? [],
 	};
