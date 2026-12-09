@@ -23,9 +23,12 @@ import { checkPlan, planKind, renderPlanCheck } from './lib/plan.mjs';
 import { lintProse, renderProse } from './lib/prose.mjs';
 import { renderRepro, runRepro } from './lib/repro.mjs';
 import {
+	addNote,
 	advancePhase,
 	clearRun,
+	markStep,
 	nextRound,
+	progress,
 	projectState,
 	metricsFile,
 	readMetrics,
@@ -34,10 +37,12 @@ import {
 	recordMetrics,
 	recordReview,
 	renderMetrics,
+	renderProgress,
 	renderReview,
 	setRun,
 	startRun,
 	summarizeMetrics,
+	startTask,
 	switchMode,
 } from './lib/runstate.mjs';
 import { diffstat, renderDiffstat, renderScope, scope } from './lib/scope.mjs';
@@ -56,9 +61,10 @@ const USAGE = `usage: wc.mjs <command> [--json]
   baseline save [unit...] [--force] | baseline status | baseline clear [unit...]
   state | state get <key> | state set <key=value...> | state clear
   state start [quick|full] [--plan <file|->] | state round | state review -   (JSON on stdin)
+  state step <Sn> done | state task <Tn|final> | state note -   (text on stdin) | state progress
   metrics | metrics record -   (JSON on stdin)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
-exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows; state round: no round left; prose --strict: writing issues), 2 invalid config or usage, 3 no config or unsupported config version`;
+exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows; state round: no round left; prose --strict: writing issues), 2 invalid config or usage (state step and state task: an ID that is not in the plan), 3 no config or unsupported config version`;
 const FLAGS = new Set([
 	'--json',
 	'--since-base',
@@ -476,6 +482,31 @@ export async function main(rawArgv) {
 					config.process.maxRounds
 				);
 				print(result, json, () => renderReview(result));
+				return 0;
+			}
+			if (action === 'step') {
+				if (!rest[0] || rest[1] !== 'done') throw new UsageError('usage: state step <Sn> done');
+				const result = markStep(dir, rest[0]);
+				print(result, json, () =>
+					result.taskNext ? `NEXT: ${result.taskNext}` : 'NEXT: all steps of the task are done'
+				);
+				return 0;
+			}
+			if (action === 'task') {
+				if (!rest[0]) throw new UsageError('usage: state task <Tn|final>');
+				const run = startTask(dir, rest[0]);
+				print(run, json, () => `Task ${run.task} started: phase=${run.phase}, round=0.`);
+				return 0;
+			}
+			if (action === 'note') {
+				const run = addNote(dir, readStdin(rest[0], 'state note'));
+				print(run, json, () => 'Noted.');
+				return 0;
+			}
+			if (action === 'progress') {
+				const run = readRun(dir);
+				const planText = readPlan(dir);
+				print(progress(run, planText), json, () => renderProgress(run, planText));
 				return 0;
 			}
 			console.error(USAGE);

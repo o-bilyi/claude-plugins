@@ -199,6 +199,7 @@ describe('contracts', () => {
 			'**Diff trace**',
 			'**Reused**',
 			'**Duplication found**',
+			'node "<wc>" state step <Sn> done',
 		]) {
 			assert.ok(text.includes(part), part);
 		}
@@ -210,6 +211,11 @@ describe('contracts', () => {
 			'node "<wc>" state start --plan',
 			'node "<wc>" state round',
 			'node "<wc>" state review -',
+			'node "<wc>" state step <Sn> done',
+			'node "<wc>" state task <Tn>',
+			'node "<wc>" state task final',
+			'node "<wc>" state progress',
+			'node "<wc>" state note -',
 			'node "<wc>" scope',
 			'node "<wc>" diffstat',
 			'node "<wc>" metrics record -',
@@ -255,7 +261,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.15.1', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.15.1');
+	test('plugin.json is version 0.16.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.16.0');
 	});
 });

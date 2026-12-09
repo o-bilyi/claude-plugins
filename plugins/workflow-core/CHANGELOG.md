@@ -4,6 +4,33 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.16.0 - 2026-12-09
+
+### Added
+
+- **Progress ledger.** The run has `steps`, `task`, `roundsTotal` and a list of `events`. The scripts
+  write `progress.md` next to `run.json` on each write of a run. It lists the steps by task, the next
+  step, the open blocking findings of the last review pass and the events with their times.
+  `state clear` removes it, and `metrics record` keeps it.
+- **New `state` subcommands.** `state step <Sn> done` records a step and prints `NEXT:`. `state task
+<Tn|final>` starts a task or the final review. `state note -` records a note (text on stdin).
+  `state progress [--json]` shows the ledger. An ID that is not in the plan exits 2.
+- **Tasks in a plan.** In full mode, a plan with more than five steps has a `## Tasks` part
+  (`T1: S1, S2, S3`). `plan check` reports a step in no task and a step in two tasks. It also reports
+  a task with an unknown step and a task ID that you use two times. A plan without the part is one task.
+- SessionStart shows `steps=<done>/<all> next=<Sn> task=<Tn>` and the path of the ledger for an open run.
+
+### Changed
+
+- **An implementer for each task.** `feature-workflow` starts a fresh `implementer-Tn` for each task,
+  with the tester loop of that task. After the last task, `state task final` starts coverage, scope and
+  the review. A fresh `implementer-fix` gets the review findings.
+- `process.maxRounds` applies to each task and to the final review. `metrics` counts all rounds.
+- The implementer runs `state step <Sn> done` after each step. A new session continues at the first
+  step that the ledger does not show as done.
+- The README test command is `node --test tests/*.test.mjs`, because a directory argument fails on
+  current Node.
+
 ## 0.15.1 - 2026-12-07
 
 ### Fixed

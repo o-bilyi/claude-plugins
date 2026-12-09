@@ -74,14 +74,17 @@ You can also ask in plain words: "fix this bug", "make a quick change", "verify"
 
 1. Run `/workflow-core:init` once, and commit the config.
 2. Describe the task, or start plan mode. Answer the questions of the interview, and approve the plan.
-3. The workflow implements, tests and reviews the change. It stops and asks you when the run has no
-   more rounds, or when the same blocking finding comes back three times.
+3. The workflow implements, tests and reviews the change. A full plan with more than five steps has
+   tasks (`## Tasks`). Each task gets a fresh implementer and a tester run. The review comes after the
+   last task. The workflow stops and asks you when the run has no more rounds, or when the same
+   blocking finding comes back three times.
 4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
    and `REVIEW:` lines, and the open questions.
 5. Run `/workflow-core:commit`, then `/workflow-core:pr`.
 
 To continue an open run in a new session, start `feature-workflow` again. It finds the run in
-`state`, and asks you to continue it or start again.
+`state`, and asks you to continue it or start again. To continue, it reads the progress ledger
+(`state progress`), and starts a fresh implementer at the first step that is open.
 
 Outside the workflow, the hooks still work. The Stop hook checks the files that the session edited at
 the end of each reply, also the files that a Bash command changed.
@@ -242,6 +245,7 @@ baseline/<unit>/<check>.errors  "<count>\t<error line>" per distinct error
 checked/<unit>.fp               fingerprint of the last passing check (HEAD, touched entries, unit config, baseline)
 tsbuildinfo/<unit>/<check>      incremental tsc state
 run.json                        the open workflow run (project-wide; see below)
+progress.md                     the progress ledger of the open run: steps, tasks, open findings, events
 plan.md                         a copy of the plan of the open run, for `scope`
 metrics.jsonl                   one line per finished run (project-wide)
 ```
@@ -281,6 +285,13 @@ The scripts make the decisions of the loop, and the workflow does what they prin
 - `state review -` records the findings of one review pass. It prints `NEXT: fix`, `NEXT: report` or
   `NEXT: ask`. It asks when the same blocking finding (the same reviewer, file and category) is in the
   last three passes.
+- `progress.md` is the ledger of the run. The scripts write it on each write of a run (not of `state set` without a run), and
+  `state clear` removes it. It stays after `metrics record` until the next `state start` or
+  `state clear`. It lists the steps by task, the next step, the open blocking findings of the last review
+  pass and the events with their times. A new session reads it with `state progress`.
+- `state step <Sn> done` records a step. The implementer runs it after each step. `state task <Tn|final>`
+  starts a task, or the final review, and counts the rounds again. `state note -` records a decision
+  of the user (text on stdin). Each of these commands adds an event.
 - `scope` also reads the touched `package.json`, `go.mod` and `requirements.txt`. It lists each
   dependency change that the plan does not name in backticks (`date-fns`), or that its out-of-scope
   part names. It changes a quick run to full mode when it touches more than one unit or three files, or
@@ -289,7 +300,7 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   (`NEXT: fix`), and the script keeps the hash of each touched file. Later runs must pass
   (`REPRO: fixed`), and those files must not change (`NEXT: ask`). A command that passes before the fix
   and a `Manual:` reproduction also print `NEXT: ask`.
-- `coverage` runs after each tester PASS. It lists the acceptance criteria that no touched test names by
+- `coverage` runs after `state task final`, when the tester passes before a review pass. It lists the acceptance criteria that no touched test names by
   ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
   listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
 - `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the reproduction and the findings. `metrics`
@@ -362,7 +373,7 @@ The tests of the plugin use `node:test` and need only Node built-ins. They creat
 with stub executables in `node_modules/.bin`:
 
 ```
-node --test tests/
+node --test tests/*.test.mjs
 ```
 
 The tests also run `wc.mjs prose --strict` on the prompts and docs of the plugin. The agent evals are in
@@ -394,13 +405,17 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `state start [quick\|full] [--plan <file\|->]`                         | starts a run after the approval of the plan                                                                                                             |
 | `state round`                                                          | counts one more round; exit 1 when the run has no more rounds                                                                                           |
 | `state review -`                                                       | records the findings of a review pass (JSON on stdin), prints `NEXT:`                                                                                   |
+| `state step <Sn> done`                                                 | records a step of the plan as done, prints `NEXT:` with the next step of the task (exit 2: not a step of the plan)                                      |
+| `state task <Tn\|final>`                                               | starts a task or the final review: `round` goes to 0 (exit 2: not a task of the plan)                                                                   |
+| `state note -`                                                         | records a note, for example a decision of the user (text on stdin)                                                                                      |
+| `state progress [--json]`                                              | the ledger: done steps, next step, current task, open blocking findings                                                                                 |
 | `metrics` / `metrics record -`                                         | summary of finished runs / record the run (JSON on stdin)                                                                                               |
 | `writing`                                                              | the writing rules for the prompts: STE rules and the project guide (no config needed)                                                                   |
 | `prose <file\|-…> [--strict]` / `prose --rules`                        | STE-lite writing check (no config needed) / print the rules                                                                                             |
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind); 3 no config, or a config without `"version": 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` or `state task` with an ID that is not in the plan); 3 no config, or a config without `"version": 1`.
 
 To run it without permission prompts, add this allow rule to the settings of the project:
 `Bash(node *workflow-core*/scripts/wc.mjs *)`.

@@ -186,8 +186,11 @@ lines say.
    a `ticketPattern`, the branch must contain the ticket. The workflow never switches or creates
    branches. The user tells if the dirty files are part of the task. The skill saves the baseline one
    time for each task.
-4. **Implement.** The skill starts `implementer` one time, with a name. In each fix round, it continues
-   the same agent with `SendMessage`.
+4. **Implement.** A full plan with more than five steps has a `## Tasks` part (`T1: S1, S2`). For each
+   task, the skill runs `state task Tn` and starts a fresh `implementer-Tn`, which does only the steps of
+   its task. The implementer runs `state step <Sn> done` after each step. In the fix rounds of the task,
+   the skill continues the same agent with `SendMessage`. Then the tester runs for that task. A plan
+   without tasks is one task, with one `implementer`. A bug fix does S1 and `repro` in the first task.
 5. **Test.** `tester` runs `wc.mjs check` for the touched units and tags each failure:
 
    | Tag            | Parser check, with a baseline | Parser check, without a baseline                                 | Tests and parser-less checks                   |
@@ -203,14 +206,16 @@ lines say.
    `## Flaky` section. It is not a failure, and the skill does not send it to the implementer. A
    `caused` failure stays `caused`, because the change can make a test fail only sometimes.
 
-6. **Scope.** After PASS, the skill runs `scope` against the plan of the run.
+6. **Scope.** After the last task passes, the skill runs `state task final`. Then it runs `coverage` and
+   `scope` against the plan of the run.
 7. **Review.** The skill starts all reviewers in one message, so that they run in parallel. These are the
    generic `reviewer` and each agent in `reviewers[]` whose paths match. Each reviewer gets the plan and
    the scope report. The reply ends with `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.
 8. **Findings.** Each blocking finding has an ID, `B1`, `B2` and so on. A "should fix" finding has an ID
    `F1`, `F2` and so on. Each one also has a category. The skill adds the name of the reviewer, for
    example `reviewer B1`. Then `state review -` records all findings of the pass and prints `NEXT:`.
-   "Should fix" findings go in the report and never start a round.
+   "Should fix" findings go in the report and never start a round. A fresh `implementer-fix` gets the
+   blocking findings. Later review rounds go to it with `SendMessage`.
 9. **Loop.** `caused` or `unsure` failures go to the implementer, then the tester runs again. A
    `BLOCKING` review goes to the implementer, then the tester and the reviewers run again. Before each
    round, `state round` counts it. The skill stops and asks the user in three cases:
@@ -218,6 +223,9 @@ lines say.
    - `state review` prints `NEXT: ask`: the run has no more rounds, or the same blocking finding is in the last
      three passes;
    - the implementer reports that the correct fix changes the plan.
+
+   After the user decides, the skill records the decision with `state note -`.
+
 10. **Report.** The report gives the files per repo and the dependency and lockfile changes. It gives
     the diffstat against the size estimate, the files outside the plan, and the last `RESULT:` and
     `REVIEW:` lines. It also lists the flaky tests, the pre-existing failures, and the **Reused** and
@@ -282,7 +290,7 @@ again, and the command must pass. When those files changed after the failure, th
 
 ### 5.5 Acceptance criteria coverage
 
-After each tester PASS, `coverage` lists the acceptance criteria of the plan that no touched test names.
+After `state task final`, when the tester passes before a review pass, `coverage` lists the acceptance criteria of the plan that no touched test names.
 It reads the touched test files (by path: a test dir, or a name such as `a.test.ts`, `a_test.go` or
 `test_a.py`) and looks for the ID of each criterion, such as `A1`. The implementer puts the ID in the
 name of the test that checks the criterion. A criterion with "(manual)" after its ID needs no test, and
@@ -358,7 +366,8 @@ baseline/<unit>/<check>.errors     error lines at preflight, with counts
 checked/<unit>.fp                  fingerprint of the last passing state (Stop hook and tester)
 sessions/<session_id>              repo-relative paths the session edited (Stop hook scope)
 tsbuildinfo/<unit>/<check>         incremental tsc state
-run.json                           the open workflow run: mode, kind, phase, round, pass, plan, branches, findings, phase times, repro
+run.json                           the open workflow run: mode, kind, phase, round, roundsTotal, task, steps, events, pass, plan, branches, findings, phase times, repro
+progress.md                        the progress ledger of the open run
 plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
 ```
@@ -377,6 +386,14 @@ for several clones, but nobody used more clones, so we removed it.
   counts the rounds, and `state review` records the findings of each pass. `state set key=value…` sets
   values, and `state clear` removes the run. The JSON input comes on stdin, so that quotes in the text
   cannot break the command.
+- **Progress ledger.** `run.json` has the finished `steps`, the current `task`, the `events` and
+  `roundsTotal`. An event is `{at, type, text}`. `state start`, `preflight`, `state round`,
+  `state review`, `state step`, `state task`, `state note`, `repro` and `metrics record` each add one.
+  Each write of the run also writes `progress.md` from the run and the plan copy. `state clear` removes
+  it, and `metrics record` keeps it. A new session reads it with `state progress`.
+- **Rounds per task.** `state task` adds `round` to `roundsTotal` and sets `round` to 0, unless the task is already the current task (a resumed run). Thus
+  `process.maxRounds` applies to each task and to the final review. `metrics record` gives `rounds` as
+  `roundsTotal` plus `round`.
 - **The next step.** `state review` gives a key to each finding: the reviewer, the file without the line
   and the category. When the same blocking key is in the last three passes, the next step is `ask`.
   When the run has no round left, the next step is also `ask`. With no blocking finding, it is

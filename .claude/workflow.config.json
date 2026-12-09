@@ -1,0 +1,42 @@
+{
+	"version": 1,
+	"pr": { "titleFormat": "{summary}" },
+	"process": { "preflight": { "branchTicket": false } },
+	"extensions": {
+		"changed": ["js", "mjs", "json", "md"],
+		"code": ["js", "mjs"]
+	},
+	"format": {
+		"command": "./node_modules/.bin/prettier --write --ignore-unknown",
+		"extensions": ["*"]
+	},
+	"app": {
+		"checks": [
+			{
+				"kind": "lint",
+				"name": "format",
+				"run": "./node_modules/.bin/prettier --check .",
+				"changed": "./node_modules/.bin/prettier --check --ignore-unknown {files}"
+			},
+			{
+				"kind": "test",
+				"run": "node --test plugins/workflow-core/tests/*.test.mjs"
+			},
+			{
+				"kind": "other",
+				"name": "plugin-validate",
+				"run": "claude plugin validate ./plugins/workflow-core"
+			}
+		]
+	},
+	"guards": {
+		"protectedPaths": [
+			{
+				"glob": "plugins/workflow-core/evals/results/**",
+				"message": "Eval results are recorded runs. Run the evals again to change them; do not edit them."
+			}
+		]
+	},
+	"reviewers": [{ "agent": "workflow-core:simplifier", "paths": [""] }],
+	"writing": { "style": "ste100" }
+}

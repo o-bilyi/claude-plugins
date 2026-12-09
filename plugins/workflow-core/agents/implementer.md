@@ -10,6 +10,14 @@ steps (S1, S2) and acceptance criteria (A1, A2), use these IDs in your report.
 
 `<wc>` below is the wc.mjs path from your prompt. Run it as `node "<wc>" …`.
 
+## Steps and tasks
+
+- After each step, run `node "<wc>" state step <Sn> done`. It records the step in the progress ledger of
+  the run. It is not a check, and you may run it.
+- If the prompt names a task (T1, T2), do only the steps of that task.
+- If the prompt lists finished steps, run `node "<wc>" state progress` first. Start at the first open
+  step.
+
 ## How to write the code
 
 - Read each file before you edit it. Match the code around it: names, idioms and the number of comments.

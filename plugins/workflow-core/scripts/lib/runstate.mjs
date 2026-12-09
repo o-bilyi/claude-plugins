@@ -8,9 +8,11 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { commonGitPath, git } from './git.mjs';
+import { stepIds, tasks } from './plan.mjs';
 
 const RUN_FILE = 'run.json';
 const PLAN_FILE = 'plan.md';
+const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
 const REPEAT_PASSES = 3;
@@ -69,6 +71,11 @@ function closePhase(run, now) {
 	run.times = { ...run.times, [run.lastPhase]: (run.times?.[run.lastPhase] ?? 0) + seconds };
 }
 
+// Adds one event to the run: the ledger lists them in order. The caller writes the run.
+export function addEvent(run, type, text) {
+	run.events = [...(run.events ?? []), { at: new Date().toISOString(), type, text }];
+}
+
 export function writeRun(dir, run) {
 	if (!dir) throw new Error('no git state directory for the run state');
 	mkdirSync(dir, { recursive: true });
@@ -80,6 +87,7 @@ export function writeRun(dir, run) {
 	}
 	run.updatedAt = new Date(now).toISOString();
 	writeFileSync(join(dir, RUN_FILE), `${JSON.stringify(run, null, 2)}\n`);
+	if (run.phase) writeFileSync(join(dir, PROGRESS_FILE), renderProgress(run, readPlan(dir)));
 	return run;
 }
 
@@ -92,7 +100,11 @@ export function clearRun(dir) {
 	if (!dir) return;
 	rmSync(join(dir, RUN_FILE), { force: true });
 	rmSync(join(dir, PLAN_FILE), { force: true });
+	rmSync(join(dir, PROGRESS_FILE), { force: true });
 }
+
+// The path of the ledger file of a run.
+export const progressFile = dir => join(dir, PROGRESS_FILE);
 
 // The mode that the `## Execution` part of a plan names (`Mode: quick`), else null.
 export function planMode(text) {
@@ -115,7 +127,7 @@ export function startRun(dir, model, { mode, plan, planText, kind = 'feature' })
 	clearRun(dir);
 	mkdirSync(dir, { recursive: true });
 	if (planText) writeFileSync(join(dir, PLAN_FILE), planText);
-	return writeRun(dir, {
+	const run = {
 		mode: chosen,
 		kind,
 		phase: 'preflight',
@@ -125,7 +137,9 @@ export function startRun(dir, model, { mode, plan, planText, kind = 'feature' })
 		branches: repoBranches(model),
 		findings: [],
 		startedAt: new Date().toISOString(),
-	});
+	};
+	addEvent(run, 'start', `mode=${chosen}, kind=${kind}`);
+	return writeRun(dir, run);
 }
 
 // `key=value` pairs. A value is JSON when it parses, else a string.
@@ -145,6 +159,7 @@ export function advancePhase(dir, phase) {
 	const run = readRun(dir);
 	if (!run.phase || run.phase === 'done') return null;
 	run.phase = phase;
+	addEvent(run, 'phase', phase);
 	return writeRun(dir, run);
 }
 
@@ -161,13 +176,116 @@ export function nextRound(dir, maxRounds) {
 	const round = run.round ?? 0;
 	if (round >= maxRounds) {
 		run.asked = true;
+		addEvent(run, 'round', `no round left (${round} of ${maxRounds})`);
 		writeRun(dir, run);
 		return { ok: false, round, maxRounds };
 	}
 	run.round = round + 1;
 	run.phase = 'fix';
+	addEvent(run, 'round', `round ${run.round} of ${maxRounds}`);
 	writeRun(dir, run);
 	return { ok: true, round: run.round, maxRounds };
+}
+
+// Marks a step of the plan as done. The ID must be a step of the plan copy.
+export function markStep(dir, id) {
+	const run = readRun(dir);
+	const planText = readPlan(dir);
+	if (!run.phase || planText === null) throw new Error('state step needs a run with a plan');
+	if (!stepIds(planText).includes(id))
+		throw new Error(`state step: ${id} is not a step of the plan`);
+	if (!(run.steps ?? []).includes(id)) run.steps = [...(run.steps ?? []), id];
+	addEvent(run, 'step', `${id} done`);
+	writeRun(dir, run);
+	return progress(run, planText);
+}
+
+// Starts a task: a `Tn` of the plan, or `final` for the last review. The rounds of the old task go
+// into `roundsTotal`, and `maxRounds` counts again. The same task again (a resumed run) keeps its rounds.
+export function startTask(dir, id) {
+	const run = readRun(dir);
+	const planText = readPlan(dir);
+	if (!run.phase || planText === null) throw new Error('state task needs a run with a plan');
+	if (id !== 'final' && !tasks(planText).some(t => t.id === id)) {
+		throw new Error(`state task: ${id} is not a task of the plan, and not final`);
+	}
+	if (run.task !== id) {
+		run.roundsTotal = (run.roundsTotal ?? 0) + (run.round ?? 0);
+		run.round = 0;
+	}
+	run.task = id;
+	run.phase = id === 'final' ? 'review' : 'implement';
+	addEvent(run, 'task', id);
+	return writeRun(dir, run);
+}
+
+export function addNote(dir, text) {
+	const note = text.trim().replace(/\n/g, '; ');
+	if (!note) throw new Error('state note needs text on stdin');
+	const run = readRun(dir);
+	if (!run.phase) throw new Error('state note needs a run');
+	addEvent(run, 'note', note);
+	return writeRun(dir, run);
+}
+
+// The progress of a run against the steps of its plan. `next` is the first step that is not done;
+// `taskNext` is the same inside the current task.
+export function progress(run, planText) {
+	const all = stepIds(planText);
+	const groups = tasks(planText);
+	const doneSteps = new Set(run.steps ?? []);
+	const open = list => list.find(id => !doneSteps.has(id)) ?? null;
+	const current = groups.find(t => t.id === run.task);
+	return {
+		task: run.task ?? null,
+		tasks: groups,
+		all,
+		done: all.filter(id => doneSteps.has(id)),
+		next: open(all),
+		taskNext: open(current ? current.steps : all),
+		blocking: (run.findings ?? []).filter(f => f.pass === run.pass && f.severity === 'blocking'),
+	};
+}
+
+// The ledger: the Markdown that a new session reads to continue a run.
+export function renderProgress(run, planText) {
+	const p = progress(run, planText);
+	const mark = id => `- [${p.done.includes(id) ? 'x' : ' '}] ${id}`;
+	const header = [
+		`mode: ${run.mode ?? '?'}`,
+		`kind: ${run.kind ?? 'feature'}`,
+		`phase: ${run.phase ?? '?'}`,
+		`round: ${run.round ?? 0}`,
+		`task: ${run.task ?? '-'}`,
+		`plan: ${run.plan ?? '-'}`,
+	].join(' | ');
+	const steps = p.tasks.length
+		? p.tasks.flatMap(t => [`### ${t.id}`, ...t.steps.map(mark)])
+		: p.all.map(mark);
+	const finding = f =>
+		`- ${f.id} ${f.path}${f.category ? ` (${f.category})` : ''}: ${f.summary ?? ''}`;
+	return [
+		'# Workflow progress',
+		'',
+		header,
+		'',
+		'## Steps',
+		'',
+		...steps,
+		'',
+		'## Next step',
+		'',
+		p.next ?? 'all steps done',
+		'',
+		'## Open blocking findings',
+		'',
+		...(p.blocking.length ? p.blocking.map(finding) : ['none']),
+		'',
+		'## Events',
+		'',
+		...(run.events ?? []).map(e => `- ${e.at} ${e.type}: ${e.text}`),
+		'',
+	].join('\n');
 }
 
 const SEVERITIES = ['blocking', 'should-fix'];
@@ -224,8 +342,7 @@ export function recordReview(dir, text, maxRounds) {
 		phase: next === 'report' ? 'report' : 'review',
 		next,
 	});
-	writeRun(dir, run);
-	return {
+	const result = {
 		pass,
 		blocking: blocking.length,
 		shouldFix: findings.length - blocking.length,
@@ -233,6 +350,9 @@ export function recordReview(dir, text, maxRounds) {
 		next,
 		reason,
 	};
+	addEvent(run, 'review', renderReview(result).replace(/\n/g, '; '));
+	writeRun(dir, run);
+	return result;
 }
 
 export function renderReview(result) {
@@ -267,7 +387,7 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 		at: new Date(now).toISOString(),
 		mode: run.mode ?? null,
 		kind: run.kind ?? 'feature',
-		rounds: run.round ?? 0,
+		rounds: (run.roundsTotal ?? 0) + (run.round ?? 0),
 		passes: run.pass ?? 0,
 		...input,
 		added: size.added,
@@ -285,6 +405,7 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 	if (run.phase) {
 		run.phase = 'done';
 		run.phaseSince = new Date(now).toISOString();
+		addEvent(run, 'metrics', `recorded${input.result ? `: ${input.result}` : ''}`);
 		writeRun(dir, run);
 	}
 	return entry;
