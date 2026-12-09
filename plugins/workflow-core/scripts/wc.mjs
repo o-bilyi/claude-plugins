@@ -21,7 +21,7 @@ import { buildModel } from './lib/model.mjs';
 import { preflight, renderBaselineSave, renderPreflight } from './lib/preflight.mjs';
 import { checkPlan, needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
 import { lintProse, renderProse } from './lib/prose.mjs';
-import { renderRed, renderRepro, runRed, runRepro } from './lib/repro.mjs';
+import { renderRed, runRed } from './lib/red.mjs';
 import {
 	addNote,
 	advancePhase,
@@ -60,7 +60,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
   plan check [--plan <file|->] | coverage [--plan <file|->]   (without --plan: the plan of the run)
   plan draft <file|->   (keeps the plan version that the user sees; prints the plan check result)
-  repro [--accept] | red [--accept]   (--accept: the user agreed to a changed test file)
+  red [--accept]   (--accept: the user agreed to a changed test file)
   docs [--staged]
   preflight [unit...] [--force]
   baseline save [unit...] [--force] | baseline status | baseline clear [unit...]
@@ -70,7 +70,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   state dispute -   (JSON on stdin) | state cause confirmed|refuted -   (evidence on stdin)
   metrics | metrics record -   (JSON on stdin)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
-exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows or the test fails for the wrong reason; red: a test fails for the wrong reason or does not pass after the code; state round: no round left; prose --strict: writing issues), 2 invalid config or usage (state step and state task: an ID that is not in the plan; state dispute: an ID that is not a blocking finding of the last pass; state review: a confirms ID that nobody disputed; state cause: not a bug run; red: the run is not tests-first, or the plan has no Tests first part; repro and red --accept: no changed test file to accept), 3 no config or unsupported config version`;
+exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; red: a test fails for the wrong reason or does not pass after the code; state round: no round left; prose --strict: writing issues), 2 invalid config or usage (state step and state task: an ID that is not in the plan; state dispute: an ID that is not a blocking finding of the last pass; state review: a confirms ID that nobody disputed; state cause: not a bug run; red: the run is not tests-first, or the plan has no Tests first part; red --accept: no changed test file to accept), 3 no config or unsupported config version`;
 const FLAGS = new Set([
 	'--json',
 	'--since-base',
@@ -415,17 +415,6 @@ export async function main(rawArgv) {
 			print(result, json, () => renderPlanCheck(result));
 			return result.ok ? 0 : 1;
 		},
-		repro: async model => {
-			const dir = projectState(model);
-			const text = readPlan(dir);
-			if (text === null) {
-				console.error(`repro needs a run with a plan: run state start --plan first\n${USAGE}`);
-				return 2;
-			}
-			const result = await runRepro(model, dir, text, { accept });
-			print(result, json, () => renderRepro(result));
-			return result.ok ? 0 : 1;
-		},
 		red: async model => {
 			const dir = projectState(model);
 			const text = readPlan(dir);
@@ -436,7 +425,7 @@ export async function main(rawArgv) {
 			const run = readRun(dir);
 			if (!needsTestsFirst(config, run.mode, run.kind ?? 'feature')) {
 				console.error(
-					'red needs a tests-first run: a feature run in full mode, with process.testsFirst not off'
+					'red needs a tests-first run: a bug run, or a feature run in full mode with process.testsFirst not off'
 				);
 				return 2;
 			}

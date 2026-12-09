@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { snapshotTree, withCopy } from '../scripts/lib/replay.mjs';
-import { testCount } from '../scripts/lib/repro.mjs';
+import { testCount } from '../scripts/lib/red.mjs';
 import { cleanup, createProject, git, runScript, writeFile } from './helpers.mjs';
 
 after(cleanup);
@@ -56,33 +56,6 @@ const featurePlan = (criteria = ['A1 Expect: boom']) =>
 		'Kind: feature',
 		'',
 	].join('\n');
-
-const bugPlan = [
-	'## Interview',
-	'Why: the bug',
-	'Approach: the smallest change',
-	'- Q: Which files? — A: src/sum.mjs',
-	'## Steps',
-	'- S1 write the test',
-	'- S2 edit `src/sum.mjs`',
-	'## Reuse map',
-	'- none found',
-	'## Acceptance criteria',
-	'- A1 one',
-	'## Reproduction',
-	`Command: \`${COMMAND.replace('{id}', 'A1')}\``,
-	'Expect: boom',
-	'## Root cause',
-	'Hypothesis: the sum',
-	'## Out of scope',
-	'- nothing',
-	'## Size estimate',
-	'10 lines',
-	'## Execution',
-	'Mode: full',
-	'Kind: bug',
-	'',
-].join('\n');
 
 // The child `node --test` must print a readable report, not the format for a parent runner.
 const wc = (p, args, input) =>
@@ -274,39 +247,11 @@ test('A9: an Expect text only in the test name gives NEXT: fix with the Expect t
 	);
 });
 
-test('A10: repro replays the bug test: weaker asks, unchanged that passes is fixed', () => {
-	const p = start({ text: bugPlan });
-	assert.match(wc(p, ['repro']).stdout, /REPRO: reproduced/);
-	assert.ok(refOf(p, runRef(p, 'repro')), 'REPRO: no snapshot ref of the repro call');
-	writeFile(p.root, 'tests/sum.test.mjs', testFile([weak('A1')]));
-	writeFile(p.root, 'src/sum.mjs', REAL);
-	const out = wc(p, ['repro']).stdout;
-	assert.ok(
-		asked(out) && /passes without the code/.test(out),
-		`REPRO: a weaker test must ask, it passes without the code: ${out}`
-	);
-
-	const q = start({ text: bugPlan });
-	wc(q, ['repro']);
-	writeFile(q.root, 'src/sum.mjs', REAL);
-	assert.match(wc(q, ['repro']).stdout, /REPRO: fixed/);
-});
-
 test('A11: testCount reads vitest, jest and node --test summaries, else null', () => {
 	assert.equal(testCount(' Tests  1 failed | 2 passed (3)\n'), 3, 'testCount: vitest');
 	assert.equal(testCount('Tests:       1 failed, 2 passed, 3 total\n'), 3, 'testCount: jest');
 	assert.equal(testCount('# tests 3\n# pass 2\n# fail 1\n'), 3, 'testCount: node --test');
 	assert.equal(testCount('hello\n'), null, 'testCount: another output');
-});
-
-test('A10: repro does not take the Expect text from the test name', () => {
-	const named = testFile(["test('A1: boom adds', () => { assert.equal(sum(1, 2), 3); });"]);
-	const p = start({ text: bugPlan, tests: named });
-	const out = wc(p, ['repro']).stdout;
-	assert.ok(
-		/NEXT: fix/.test(out) && /Expect text/.test(out),
-		`Expect text: expected NEXT: fix with the reason: ${out}`
-	);
 });
 
 test('A11: testCount does not count skipped and todo tests', () => {

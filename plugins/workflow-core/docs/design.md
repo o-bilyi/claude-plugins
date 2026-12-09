@@ -196,7 +196,7 @@ lines say.
    task, the skill runs `state task Tn` and starts a fresh `implementer-Tn`, which does only the steps of
    its task. The implementer runs `state step <Sn> done` after each step. In the fix rounds of the task,
    the skill continues the same agent with `SendMessage`. Then the tester runs for that task. A plan
-   without tasks is one task, with one `implementer`. A bug fix does S1 and `repro` in the first task.
+   without tasks is one task, with one `implementer`. A bug fix is a tests-first run: T1 writes the test, and `red` runs after it.
 5. **Test.** `tester` runs `wc.mjs check` for the touched units and tags each failure:
 
    | Tag            | Parser check, with a baseline | Parser check, without a baseline                                 | Tests and parser-less checks                   |
@@ -294,32 +294,22 @@ history or project rules, so the model must not start them by itself.
 ### 5.4 Bug fix
 
 A bug fix has `Kind: bug` in the `## Execution` section, in quick or full mode. The user starts it with
-`/workflow-core:bugfix`, or the skill selects it. The plan has a `## Reproduction` part: the unit, the
-command that runs the test of S1, and the expected failure. S1 adds that test and changes no product
-code.
-
-The implementer does only S1 first. Then `repro` runs the command. It must fail, because a test that
-passes before the fix does not show the bug.
-
-At that time the script saves a snapshot of the work tree (see 5.4.1). After each tester PASS, `repro`
-runs again, and the command must pass. The script replays the current test files against the snapshot.
-When a test passes there, the script prints `NEXT: ask`. Thus a fix cannot pass by a weaker test, and
-a test can change when it still fails without the code. When no test can show the bug, the plan has a
-`Manual:` line, and the user checks the bug before and after the fix.
+`/workflow-core:bugfix`, or the skill selects it. A bug run is always tests-first (see 5.4.1), in quick
+and full mode, and `process.testsFirst` does not change it. The plan has a `## Tests first` part with
+the criteria of the bug, each with `Expect:`, and a `## Tasks` part. T1 has only the test: it changes no
+product code. A criterion that only a person can check has "(manual)". A bug plan with only manual
+criteria has no Tests first part. Then `red` prints `RED: manual` and `NEXT: ask`. The user does the
+steps before the fix and after it.
 
 The plan also has a `## Root cause` part: `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`.
 `plan check` needs the part in a bug plan. With a hypothesis, the implementer checks it in the code
-after S1 fails and before the fix. The skill records the result with `state cause confirmed|refuted -`.
-A refuted hypothesis prints `NEXT: ask`. The reviewer checks that the fix changes the code of the
-root cause, not only the symptom.
-
-The first call of `repro` also checks the `Expect:` text and rejects a load error. A test that fails
-for the wrong reason prints `REPRO: wrong-failure` and `NEXT: fix`. After the user accepts a changed
-test, `repro --accept` records the new hashes. It does not run the test.
+after T1, when `red` prints `NEXT: continue` and before the fix. The skill records the result with
+`state cause confirmed|refuted -`. A refuted hypothesis prints `NEXT: ask`. The reviewer checks that
+the fix changes the code of the root cause, not only the symptom.
 
 ### 5.4.1 Tests first
 
-A feature in full mode is tests-first when `process.testsFirst` is `full` (default) or `always`. The
+A bug run is always tests-first. A feature in full mode is tests-first when `process.testsFirst` is `full` (default) or `always`. The
 plan has a `## Tests first` part with `Unit:` and a `Command:` that has the placeholder `{id}`. It has a
 line for each automatic criterion: `A1 Expect: <text>`, or `A5 (holds)` for a criterion that is true
 before the change. The plan also has a `## Tasks` part. T1 has only the steps that write the tests and
@@ -334,7 +324,7 @@ prints `NEXT: fix`. For another runner, the script prints a warning.
 
 A hash cannot tell a weaker test from a fixture fix, and it does not see a deleted test. Thus the
 script replays the tests. At the first call, it saves a snapshot commit of the work tree in
-`refs/workflow-core/<runId>/red` (`.../repro` for `repro`). The run ID is in `run.json`, so the worktrees of one repo do not share refs. It uses a temporary index file, so
+`refs/workflow-core/<runId>/red`. The run ID is in `run.json`, so the worktrees of one repo do not share refs. It uses a temporary index file, so
 the work tree, the index, `HEAD` and the branches do not change. The script also keeps the hash of
 each touched test file, and lists the other touched files, which the reviewer checks as stubs.
 
@@ -365,7 +355,7 @@ not a test file. An example is a vitest or jest config with `passWithNoTests` or
 reviewer sees these files in the list of other touched files. The replay does not see a weaker test
 that still fails in the copy with its Expect text. An example is one assertion removed of two.
 Skipped and todo tests do not count as run.
-`red` and `repro` share `scripts/lib/repro.mjs`. `scripts/lib/replay.mjs` makes and removes the copy.
+`red` is in `scripts/lib/red.mjs`. `scripts/lib/replay.mjs` makes and removes the copy.
 
 ### 5.5 Acceptance criteria coverage
 
@@ -445,7 +435,7 @@ baseline/<unit>/<check>.errors     error lines at preflight, with counts
 checked/<unit>.fp                  fingerprint of the last passing state (Stop hook and tester)
 sessions/<session_id>              repo-relative paths the session edited (Stop hook scope)
 tsbuildinfo/<unit>/<check>         incremental tsc state
-run.json                           the open workflow run: mode, kind, phase, round, roundsTotal, task, steps, events, pass, plan, branches, findings, phase times, repro, red
+run.json                           the open workflow run: mode, kind, phase, round, roundsTotal, task, steps, events, pass, plan, branches, findings, phase times, red, cause
 progress.md                        the progress ledger of the open run
 plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
@@ -467,7 +457,7 @@ for several clones, but nobody used more clones, so we removed it.
   cannot break the command.
 - **Progress ledger.** `run.json` has the finished `steps`, the current `task`, the `events` and
   `roundsTotal`. An event is `{at, type, text}`. `state start`, `preflight`, `state round`,
-  `state review`, `state step`, `state task`, `state note`, `repro`, `red` and `metrics record` each add one.
+  `state review`, `state step`, `state task`, `state note`, `red` and `metrics record` each add one.
   Each write of the run also writes `progress.md` from the run and the plan copy. `state clear` removes
   it, and `metrics record` keeps it. A new session reads it with `state progress`.
 - **Rounds per task.** `state task` adds `round` to `roundsTotal` and sets `round` to 0, unless the task is already the current task (a resumed run). Thus
@@ -479,7 +469,7 @@ for several clones, but nobody used more clones, so we removed it.
   `report`. In all other cases, it is `fix`.
 - **Phase times.** Each write of the run state that changes the phase adds the time of the last phase to
   its total. Thus the run knows the time of each phase without help from the skill.
-- **Metrics.** `metrics record` adds one line for the run. The script adds the mode, the kind, the rounds, the passes and the diffstat. It also adds the size against the estimate, the time of each phase, the stops to ask, the reproduction, the findings, `planChanges` and `planDiff`. The skill gives only the result, the tester counts and the
+- **Metrics.** `metrics record` adds one line for the run. The script adds the mode, the kind, the rounds, the passes and the diffstat. It also adds the size against the estimate, the time of each phase, the stops to ask, the red state, the findings, `planChanges` and `planDiff`. The skill gives only the result, the tester counts and the
   estimate. `metrics` shows the number of runs per kind, the mean rounds and the stops to ask. It also shows the median size against the estimate, the median of the plan changes before the approval, the mean time per phase, the blocking findings per reviewer and the categories. `/workflow-core:learn` reads them.
 
 ## 8. Agents

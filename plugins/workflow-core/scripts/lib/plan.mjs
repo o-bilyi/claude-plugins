@@ -40,19 +40,6 @@ export function planKind(text) {
 	return valueOf(text ?? '', 'kind')?.toLowerCase() ?? 'feature';
 }
 
-// The `Reproduction` part of a bug plan: the unit and the command that shows the bug, or the manual
-// steps. Null when the plan has no such part.
-export function reproduction(text) {
-	const part = findPart(parts(text ?? ''), /\breproduction\b/i);
-	if (!part) return null;
-	return {
-		unit: valueOf(part.body, 'unit'),
-		command: valueOf(part.body, 'command'),
-		manual: valueOf(part.body, 'manual'),
-		expect: valueOf(part.body, 'expect'),
-	};
-}
-
 // The `Root cause` part of a bug plan: the cause with its evidence, or a hypothesis. Null when the plan
 // has no such part.
 export function rootCause(text) {
@@ -104,15 +91,16 @@ export function tasks(text) {
 
 const TESTS_FIRST = /\btests first\b/i;
 
-// The acceptance criteria of a plan. A criterion with "(manual)" on its line needs no test. The lines
-// of the `Tests first` part are not criteria.
+// The acceptance criteria of a plan. A criterion with the word "(manual)" on its line needs no test; a
+// quoted "(manual)" in the text of the criterion does not count. The lines of the `Tests first` part are
+// not criteria.
 export function criteria(text) {
 	return parts(text ?? '')
 		.filter(p => !TESTS_FIRST.test(p.title))
 		.flatMap(p => p.body.split('\n'))
 		.flatMap(line => {
 			const m = line.match(CRITERION_LINE);
-			return m ? [{ id: m[1], manual: /\(manual\)/i.test(m[2]) }] : [];
+			return m ? [{ id: m[1], manual: /(?:^|\s)\(manual\)/i.test(m[2]) }] : [];
 		});
 }
 
@@ -138,10 +126,11 @@ export function testsFirst(text) {
 	};
 }
 
-// A feature run is tests-first with `process.testsFirst` "always", or "full" in full mode.
+// A bug run is always tests-first. A feature run is tests-first with `process.testsFirst` "always", or
+// "full" in full mode.
 export function needsTestsFirst(config, mode, kind) {
 	const setting = config?.process?.testsFirst;
-	return kind === 'feature' && (setting === 'always' || (setting === 'full' && mode === 'full'));
+	return kind === 'bug' || setting === 'always' || (setting === 'full' && mode === 'full');
 }
 
 function duplicates(list) {
@@ -159,7 +148,7 @@ function pathExists(model, path) {
 }
 
 // Checks that a plan has the parts that the workflow uses. Quick plans need fewer parts. A bug plan also
-// needs a reproduction and a root cause.
+// needs a root cause.
 export function checkPlan(model, text, { mode, kind, config } = {}) {
 	const list = parts(text);
 	const all = list
@@ -217,14 +206,8 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 	}
 
 	if (chosenKind === 'bug') {
-		const repro = reproduction(text);
-		if (!repro) add('a bug plan needs a `## Reproduction` part');
-		else if (!repro.command && !repro.manual) {
-			add('the Reproduction part needs a `Command:` line, or a `Manual:` line');
-		} else if (repro.command && repro.unit && !model.units[repro.unit]) {
-			add(`the Reproduction unit ${repro.unit} is not a unit of the config`);
-		} else if (repro.command && !repro.unit && Object.keys(model.units).length > 1) {
-			add('the Reproduction part needs a `Unit:` line: the config has more than one unit');
+		if (/\breproduction\b/i.test(list.map(p => p.title).join('\n'))) {
+			add('a bug plan has no `## Reproduction` part: `## Tests first` replaces it');
 		}
 	}
 

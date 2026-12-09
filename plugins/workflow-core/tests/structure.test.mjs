@@ -243,9 +243,7 @@ describe('contracts', () => {
 			'NEXT:',
 			'in one message, so that they run in parallel',
 			'**Quick mode**',
-			'node "<wc>" repro',
 			'(`plan check`)',
-			'### 4.1 Bug fix: show the bug first',
 		]) {
 			assert.ok(text.includes(part), part);
 		}
@@ -260,9 +258,6 @@ describe('contracts', () => {
 		for (const part of ['node "<wc>" red', 'node "<wc>" red --accept', '## Tests first']) {
 			assert.ok(workflow.includes(part), part);
 		}
-		const bugfix = read('skills/bugfix/SKILL.md').replace(/\s+/g, ' ');
-		assert.ok(bugfix.includes('node "<wc>" repro --accept'));
-		assert.ok(bugfix.includes('REPRO: wrong-failure'));
 	});
 
 	test('user-only skills disable model invocation', () => {
@@ -276,7 +271,6 @@ describe('contracts', () => {
 		const text = read('agents/planner.md');
 		assert.ok(text.includes('Mode: <quick|full>'));
 		assert.ok(text.includes('Kind: <feature|bug>'));
-		assert.ok(text.includes('## Reproduction'));
 		assert.ok(text.includes('Plan file: <path>'));
 		assert.ok(text.includes('step 0, then step 2 (start the run)'));
 		const workflow = read('skills/feature-workflow/SKILL.md');
@@ -296,7 +290,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.19.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.19.0');
+	test('plugin.json is version 0.20.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.20.0');
 	});
 });

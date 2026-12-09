@@ -54,17 +54,17 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
 Type these commands in a Claude Code session. A text after the command goes to the skill as its
 arguments.
 
-| Command                           | When to use it                                                     | What it does                                                                                                                                                                                                                                  |
-| --------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/workflow-core:init`             | One time per project, before the first task.                       | Examines the project: its shape (one app, monorepo or workspace), the checks of each unit, the formatter and the PR title style. Asks about guards, the writing style and the simplifier reviewer, and writes `.claude/workflow.config.json`. |
-| `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, tests first (`red`), implementer, tester, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.           |
-| `/workflow-core:quick <task>`     | A small change: one unit, three files or fewer, no new dependency. | The same loop with a short plan, at most two questions and only the generic reviewer. `scope` changes the run to full mode when the change becomes larger.                                                                                    |
-| `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug`, a `## Reproduction` part and a `## Root cause` part. The implementer writes the test that shows the bug first. `repro` checks that it fails before the fix and passes after it, and that the test does not change. |
-| `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Starts the tester on the units that the branch touches (or on the units that you name). It shows one line per check and tags each failure `caused`, `unsure` or `pre-existing`. An error from before the change does not fail a check.        |
-| `/workflow-core:docs`             | Before a commit or a PR, in a project with a `docs` section.       | Finds the area docs that the change makes old, and runs the `documenter` agent to fix them.                                                                                                                                                   |
-| `/workflow-core:commit`           | When the change is ready.                                          | One commit per touched repo, after the checks and the docs check. The message follows the style of the repo history. It never pushes. Only you can start it.                                                                                  |
-| `/workflow-core:pr [ticket]`      | When the commits are ready.                                        | Pushes and opens one GitHub PR per touched repo, with the title format and the body of the config. It finds the ticket in the arguments, the branch name or the log. Only you can start it.                                                   |
-| `/workflow-core:learn`            | After some runs, for example once a week.                          | Reads the metrics of the finished runs, and finds review findings that come back. It proposes rules for `.claude/rules/`, and writes only the rules that you approve. Only you can start it.                                                  |
+| Command                           | When to use it                                                     | What it does                                                                                                                                                                                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/workflow-core:init`             | One time per project, before the first task.                       | Examines the project: its shape (one app, monorepo or workspace), the checks of each unit, the formatter and the PR title style. Asks about guards, the writing style and the simplifier reviewer, and writes `.claude/workflow.config.json`.                        |
+| `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, tests first (`red`), implementer, tester, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.                                  |
+| `/workflow-core:quick <task>`     | A small change: one unit, three files or fewer, no new dependency. | The same loop with a short plan, at most two questions and only the generic reviewer. `scope` changes the run to full mode when the change becomes larger.                                                                                                           |
+| `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug`, a `## Tests first` part, a `## Tasks` part and a `## Root cause` part. The implementer writes the test that shows the bug first. `red` checks that it fails before the fix and passes after it, and that the test does not become weaker. |
+| `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Starts the tester on the units that the branch touches (or on the units that you name). It shows one line per check and tags each failure `caused`, `unsure` or `pre-existing`. An error from before the change does not fail a check.                               |
+| `/workflow-core:docs`             | Before a commit or a PR, in a project with a `docs` section.       | Finds the area docs that the change makes old, and runs the `documenter` agent to fix them.                                                                                                                                                                          |
+| `/workflow-core:commit`           | When the change is ready.                                          | One commit per touched repo, after the checks and the docs check. The message follows the style of the repo history. It never pushes. Only you can start it.                                                                                                         |
+| `/workflow-core:pr [ticket]`      | When the commits are ready.                                        | Pushes and opens one GitHub PR per touched repo, with the title format and the body of the config. It finds the ticket in the arguments, the branch name or the log. Only you can start it.                                                                          |
+| `/workflow-core:learn`            | After some runs, for example once a week.                          | Reads the metrics of the finished runs, and finds review findings that come back. It proposes rules for `.claude/rules/`, and writes only the rules that you approve. Only you can start it.                                                                         |
 
 You can also ask in plain words: "fix this bug", "make a quick change", "verify". The model then starts
 `bugfix`, `quick`, `verify`, `docs` or `feature-workflow` itself. It never starts `commit`, `pr` or
@@ -96,7 +96,7 @@ You can also ask in plain words: "fix this bug", "make a quick change", "verify"
    - a reviewer confirms a dispute of the implementer;
    - a check shows that the hypothesis of a bug plan is wrong (refuted);
    - an implementer says that the correct fix changes the plan;
-   - a test passes without the code, or no test runs for a criterion, after `red` or the reproduction;
+   - a test passes without the code, or no test runs for a criterion, after `red`;
    - the replay cannot run and a test file changed;
    - an implementer says that a test is wrong.
 4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
@@ -300,7 +300,7 @@ with no metrics.
 The scripts make the decisions of the loop, and the workflow does what they print:
 
 - `state start` first checks the parts of the plan (`plan check`). A plan must have steps (`S1`…), acceptance criteria (`A1`…), a reuse map, an out-of-scope part and an `## Execution` part with `Mode:`. In full mode, it also needs a size estimate. A plan without these parts does not start a run. A path that does not exist needs "(new)" on its
-  line. A path with a slash exists when a tracked file ends with it. The script does not check a name without a slash. A plan also needs an `## Interview` part: a full plan has `Why:`, `Approach:` and one or more `Q: … — A: …` lines, and a quick plan has `Why:`. A bug plan (`Kind: bug`) also needs a `## Reproduction` part.
+  line. A path with a slash exists when a tracked file ends with it. The script does not check a name without a slash. A plan also needs an `## Interview` part: a full plan has `Why:`, `Approach:` and one or more `Q: … — A: …` lines, and a quick plan has `Why:`. A bug plan (`Kind: bug`) also needs a `## Tests first` part, a `## Tasks` part and a `## Root cause` part. A bug plan with only "(manual)" criteria needs no Tests first part.
 - `plan draft` saves each version of the plan that the user sees in `<git dir>/workflow-core/drafts`.
   `state start` counts the drafts of the same plan file. It keeps `planChanges` (the drafts minus one)
   in the run. It also keeps `planDiff` (the changed lines between the first draft and the approved
@@ -333,19 +333,10 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   dependency change that the plan does not name in backticks (`date-fns`), or that its out-of-scope
   part names. It changes a quick run to full mode when it touches more than one unit or three files, or
   changes a dependency.
-- `repro` runs the `Command:` of the `## Reproduction` part in its unit. The first run must fail
-  (`NEXT: fix`), and the script keeps the hash of each touched file. Later runs must pass
-  (`REPRO: fixed`). A command that passes before the fix and a `Manual:` reproduction also print
-  `NEXT: ask`. The first run also checks the `Expect:` text and rejects a load error
-  (`REPRO: wrong-failure`, `NEXT: fix`). The Expect text must be in the failure text, not only in the
-  test name, a stack frame or a code frame. The first run saves a snapshot commit in
-  `refs/workflow-core/<runId>/repro` through a temporary index. The work tree, the index, `HEAD` and the
-  branches do not change. Later runs replay the current test files (see `red`). A weaker test prints
-  `NEXT: ask` with the diff of the test files.
-  `repro --accept` after a `NEXT: ask` records the new hashes. It does not run the test. After it, the
-  script skips the replay, and only the hashes guard the files.
 - `red` runs the `Command:` of the `## Tests first` part for each criterion. A full feature run is
-  tests-first when `process.testsFirst` is not `off`. T1 writes the tests and empty stubs. The first run
+  tests-first when `process.testsFirst` is not `off`. A bug run is always tests-first, in quick and in
+  full mode: the criteria of the bug have `Expect:` lines. A bug plan with only "(manual)" criteria prints
+  `RED: manual` and `NEXT: ask`: you do the steps before the fix and after it. T1 writes the tests and empty stubs. The first run
   (`RED: red`, `NEXT: continue`) needs each `Expect:` test to fail with its text and no load error, and
   each `(holds)` test to pass. It saves a snapshot commit in `refs/workflow-core/<runId>/red` through a
   temporary index, so the work tree, the index, `HEAD` and the branches do not change. It also keeps
@@ -379,7 +370,7 @@ The scripts make the decisions of the loop, and the workflow does what they prin
 - `coverage` runs after `state task final`, when the tester passes before a review pass. It lists the acceptance criteria that no touched test names by
   ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
   listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
-- `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the reproduction, the findings, `planChanges` and `planDiff`. `metrics`
+- `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the red state, the findings, `planChanges` and `planDiff`. `metrics`
   shows the means, the median size against the estimate and the median of the plan changes before the approval.
 
 **Flaky tests.** `check --retry` runs a failed test check one more time and puts the result in `retry`.
@@ -471,7 +462,6 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                                                  |
 | `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                        |
 | `plan draft <file\|->`                                                 | keeps a version of the plan that the user sees, and prints the `plan check` result; exit 1 when there are problems                                      |
-| `repro [--accept]`                                                     | runs the reproduction command of a bug run; prints `REPRO:` and `NEXT:`; exit 1 when the bug still shows or the test fails for the wrong reason         |
 | `red [--accept]`                                                       | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                             |
 | `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                            |
 | `scope [--plan <file\|->] [--since-base]`                              | touched files and dependency changes that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run |
@@ -495,7 +485,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows or that the test fails for the wrong reason, `red` found a test that fails for the wrong reason or does not pass after the code, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` or `state task` with an ID that is not in the plan; `state dispute` with an ID that is not a blocking finding of the last pass; `state review` with a `confirms` ID that nobody disputed; `state cause` in a run that is not a bug run; `red` in a run that is not tests-first; `repro --accept` or `red --accept` with no changed test file to accept); 3 no config, or a config without `"version": 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `red` found a test that fails for the wrong reason or does not pass after the code, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` or `state task` with an ID that is not in the plan; `state dispute` with an ID that is not a blocking finding of the last pass; `state review` with a `confirms` ID that nobody disputed; `state cause` in a run that is not a bug run; `red` in a run that is not tests-first; `red --accept` with no changed test file to accept); 3 no config, or a config without `"version": 1`.
 
 To run it without permission prompts, add this allow rule to the settings of the project:
 `Bash(node *workflow-core*/scripts/wc.mjs *)`.

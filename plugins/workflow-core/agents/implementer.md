@@ -93,9 +93,9 @@ correct fix changes the plan. Do not improvise.
 
 - When the prompt tells you to do only S1, write only the test that shows the bug. Do not change the
   product code. Run the test, and report that it fails and why. Then stop.
-- After the reproduction test fails, you can change it only when it still fails without the code. The
-  main session replays it against the code of the first run. A weaker test stops the run. If the test
-  is wrong, stop and report.
+- T1 of a bug plan writes only the test that shows the bug (see "Tests first"). After `red`, you can
+  change a test only when it still fails without the code. The main session replays it against the code
+  of the first run. A weaker test stops the run. If the test is wrong, stop and report.
 - When the Root cause part of the plan has `Hypothesis:`, check the hypothesis in the code before you
   write the fix. Report `Root cause: confirmed|refuted — <path>:<line> — <evidence>`. If you refute it,
   stop and do not fix. When the prompt tells you to check the hypothesis only, stop after the report.

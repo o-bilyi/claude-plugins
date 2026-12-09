@@ -4,6 +4,33 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.20.0 - 2026-12-09
+
+### Changed (breaking for bug plans)
+
+- **A bug fix is a tests-first run.** A bug plan has a `## Tests first` part (the criteria of the bug,
+  each with `Expect:`), a `## Tasks` part (T1 is the test only) and a `## Root cause` part. `red`
+  does the work that `repro` did. The test must fail before the fix and pass after it. The replay
+  checks that the test does not become weaker. A bug run is tests-first in quick and in full
+  mode, and `process.testsFirst` does not change it. A manual check is a criterion with "(manual)". A
+  bug plan with only manual criteria needs no Tests first part. Then `red` prints `RED: manual` and
+  `NEXT: ask`. The `state cause` flow does not change. It runs after `red` of T1.
+- The `bugfix` skill is shorter, and the bug flow is in the feature workflow only once.
+
+### Removed
+
+- The `repro` command and `repro --accept`, the `REPRO:` output, the `## Reproduction` part of a plan,
+  the `repro` snapshot ref and the `repro` key of the metrics. `plan check` reports a
+  `## Reproduction` part as replaced by `## Tests first`.
+- Migration: change the `## Reproduction` part of a bug plan to `## Tests first`. Write a `Command:`
+  with `{id}` and an `A<n> Expect:` line for each criterion. Add a `## Tasks` part. Start the name of
+  each test with its criterion ID.
+
+### Fixed
+
+- `coverage` and `plan check` read a criterion as manual only when "(manual)" is a word on its line.
+  A quoted "(manual)" in the text of the criterion does not make it manual.
+
 ## 0.19.0 - 2026-12-09
 
 ### Added
