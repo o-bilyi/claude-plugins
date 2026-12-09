@@ -59,7 +59,7 @@ arguments.
 | `/workflow-core:init`             | One time per project, before the first task.                       | Examines the project: its shape (one app, monorepo or workspace), the checks of each unit, the formatter and the PR title style. Asks about guards, the writing style and the simplifier reviewer, and writes `.claude/workflow.config.json`. |
 | `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, implementer, tester, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.                                |
 | `/workflow-core:quick <task>`     | A small change: one unit, three files or fewer, no new dependency. | The same loop with a short plan, at most two questions and only the generic reviewer. `scope` changes the run to full mode when the change becomes larger.                                                                                    |
-| `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug` and a `## Reproduction` part. The implementer writes the test that shows the bug first. `repro` checks that it fails before the fix and passes after it, and that the test does not change.                         |
+| `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug`, a `## Reproduction` part and a `## Root cause` part. The implementer writes the test that shows the bug first. `repro` checks that it fails before the fix and passes after it, and that the test does not change. |
 | `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Starts the tester on the units that the branch touches (or on the units that you name). It shows one line per check and tags each failure `caused`, `unsure` or `pre-existing`. An error from before the change does not fail a check.        |
 | `/workflow-core:docs`             | Before a commit or a PR, in a project with a `docs` section.       | Finds the area docs that the change makes old, and runs the `documenter` agent to fix them.                                                                                                                                                   |
 | `/workflow-core:commit`           | When the change is ready.                                          | One commit per touched repo, after the checks and the docs check. The message follows the style of the repo history. It never pushes. Only you can start it.                                                                                  |
@@ -284,7 +284,17 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   has no more rounds.
 - `state review -` records the findings of one review pass. It prints `NEXT: fix`, `NEXT: report` or
   `NEXT: ask`. It asks when the same blocking finding (the same reviewer, file and category) is in the
-  last three passes.
+  last three passes. A finding with `confirms` (the reviewer confirms a dispute) also asks, and so does
+  a disputed finding that the reviewer lists again without `confirms`.
+- `state dispute -` records the disputes of the implementer (JSON on stdin: `[{"id","evidence"}]`). Each
+  ID must be a blocking finding of the last pass. In the next pass, the reviewer withdraws the finding,
+  or confirms it with new evidence. The skill then gives `"confirms": "<id>"` to `state review -`. A
+  disputed finding does not count for the rule of the three passes. The ledger shows each dispute as
+  open, confirmed, unanswered or withdrawn.
+- `state cause confirmed|refuted -` records the check of a `Hypothesis:` of a bug plan (evidence on
+  stdin). `refuted` prints `NEXT: ask`, and `confirmed` prints `NEXT: fix`. The last call counts: after
+  the user decides to continue, record `state cause confirmed -` with the evidence of the user. A `## Root cause` part has
+  `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`. `plan check` needs the part in a bug plan.
 - `progress.md` is the ledger of the run. The scripts write it on each write of a run (not of `state set` without a run), and
   `state clear` removes it. It stays after `metrics record` until the next `state start` or
   `state clear`. It lists the steps by task, the next step, the open blocking findings of the last review
@@ -407,6 +417,8 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `state review -`                                                       | records the findings of a review pass (JSON on stdin), prints `NEXT:`                                                                                   |
 | `state step <Sn> done`                                                 | records a step of the plan as done, prints `NEXT:` with the next step of the task (exit 2: not a step of the plan)                                      |
 | `state task <Tn\|final>`                                               | starts a task or the final review: `round` goes to 0 (exit 2: not a task of the plan)                                                                   |
+| `state dispute -`                                                      | records the disputes of the implementer (JSON `[{"id","evidence"}]` on stdin); exit 2: an ID that is not a blocking finding of the last pass            |
+| `state cause confirmed\|refuted -`                                     | records the check of the root cause of a bug run (evidence on stdin), prints `NEXT:`; exit 2: not a bug run                                             |
 | `state note -`                                                         | records a note, for example a decision of the user (text on stdin)                                                                                      |
 | `state progress [--json]`                                              | the ledger: done steps, next step, current task, open blocking findings                                                                                 |
 | `metrics` / `metrics record -`                                         | summary of finished runs / record the run (JSON on stdin)                                                                                               |
@@ -415,7 +427,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` or `state task` with an ID that is not in the plan); 3 no config, or a config without `"version": 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `repro` found that the bug still shows, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` or `state task` with an ID that is not in the plan; `state dispute` with an ID that is not a blocking finding of the last pass; `state review` with a `confirms` ID that nobody disputed; `state cause` in a run that is not a bug run); 3 no config, or a config without `"version": 1`.
 
 To run it without permission prompts, add this allow rule to the settings of the project:
 `Bash(node *workflow-core*/scripts/wc.mjs *)`.

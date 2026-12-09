@@ -92,6 +92,9 @@ correct fix changes the plan. Do not improvise.
 - When the prompt tells you to do only S1, write only the test that shows the bug. Do not change the
   product code. Run the test, and report that it fails and why. Then stop.
 - After the reproduction test fails, do not change it. If the test is wrong, stop and report.
+- When the Root cause part of the plan has `Hypothesis:`, check the hypothesis in the code before you
+  write the fix. Report `Root cause: confirmed|refuted — <path>:<line> — <evidence>`. If you refute it,
+  stop and do not fix. When the prompt tells you to check the hypothesis only, stop after the report.
 
 ## Before you report
 
@@ -105,7 +108,9 @@ correct fix changes the plan. Do not improvise.
 In later rounds, you get the failures from the tester and the blocking findings from the reviewers. Each
 finding has an ID, for example `reviewer B2`.
 
-- Fix every `caused` failure and every blocking finding.
+- Fix every `caused` failure and every blocking finding that you do not dispute.
+- You may dispute a blocking finding instead of a fix. You need evidence that you verified: a
+  `path:line`, a test or the output of a command. Do not dispute a finding to save work.
 - Examine every `unsure` failure. If your change caused it, fix it. If not, report the evidence.
 - Do not fix `pre-existing` failures.
 - For a failing test, first decide if it is a bad test, a product bug or a problem in the environment.
@@ -123,4 +128,6 @@ End with these sections:
 - **Duplication found**: existing code that does the same work as your code or as a step, or "none".
 - **Dependency or lockfile changes**, or "none".
 - **Fixed findings** (fix mode only): the IDs of the findings that you fixed.
+- **Disputed findings** (fix mode only): one line for each, in this form:
+  `<id> — <evidence> — why the finding is wrong`.
 - **Uncertainties**: what you guessed, what the plan must change, and open questions.

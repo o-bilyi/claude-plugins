@@ -4,6 +4,33 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.17.0 - 2026-12-09
+
+### Added
+
+- **Disputed findings.** In a fix round, the implementer can dispute a blocking finding with evidence
+  that it verified, in a **Disputed findings** report section. `state dispute -` (JSON
+  `[{"id","evidence"}]` on stdin) records it. In the next pass, the reviewer withdraws the finding, or
+  confirms it with new evidence and `(confirms <id>)`. `state review` takes `"confirms": "<id>"`, and a
+  confirmation prints `NEXT: ask`. An ID that nobody disputed exits 2.
+- **Root cause of a bug.** A bug plan has a `## Root cause` part: `Cause:` with `Evidence: <path>:<line>`,
+  or `Hypothesis:`. `plan check` needs it. `state cause confirmed|refuted -` records the check of a
+  hypothesis. `refuted` prints `NEXT: ask`. The run keeps the cause, and `metrics record` stores it.
+- The ledger has a Disputes part (open, confirmed or withdrawn). `metrics` counts the disputes and the
+  confirmed disputes.
+
+### Changed (breaking for bug plans)
+
+- A bug plan from 0.16.0 without a `## Root cause` part now fails `plan check` and `state start`. Old
+  bug plans need a `## Root cause` part.
+
+### Changed
+
+- A reviewer that lists a disputed finding again without `confirms` prints `NEXT: ask`. The ledger shows
+  that dispute as `unanswered`.
+- A disputed finding does not count for the rule "the same blocking finding in three passes".
+- The reviewer checks that a bug fix changes the code of the root cause, not only the symptom.
+
 ## 0.16.0 - 2026-12-09
 
 ### Added

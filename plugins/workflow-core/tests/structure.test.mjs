@@ -205,6 +205,11 @@ describe('contracts', () => {
 		}
 	});
 
+	test('the implementer disputes findings and the reviewer confirms or withdraws them', () => {
+		assert.ok(read('agents/implementer.md').includes('**Disputed findings**'));
+		assert.ok(read('agents/reviewer.md').includes('confirms'));
+	});
+
 	test('the workflow keeps run state, checks scope, reviews in parallel and records metrics', () => {
 		const text = read('skills/feature-workflow/SKILL.md').replace(/\s+/g, ' ');
 		for (const part of [
@@ -216,6 +221,8 @@ describe('contracts', () => {
 			'node "<wc>" state task final',
 			'node "<wc>" state progress',
 			'node "<wc>" state note -',
+			'node "<wc>" state dispute -',
+			'node "<wc>" state cause confirmed|refuted -',
 			'node "<wc>" scope',
 			'node "<wc>" diffstat',
 			'node "<wc>" metrics record -',
@@ -261,7 +268,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.16.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.16.0');
+	test('plugin.json is version 0.17.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.17.0');
 	});
 });

@@ -12,10 +12,16 @@ mode or full mode by the rules of step 0.
 
 1. **Plan.** Find the steps that show the bug, the expected and the actual result, and the unit. The plan
    has `Kind: bug` in the `## Execution` section, and a `## Reproduction` part with the unit and the
-   command that runs the test of S1. S1 adds that test and changes no product code.
+   command that runs the test of S1. S1 adds that test and changes no product code. It also has a
+   `## Root cause` part: `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`.
 2. **Show the bug.** After preflight, the implementer does only S1. `node "<wc>" repro` must print
-   `NEXT: fix`. When it prints `NEXT: ask`, the test does not show the bug: ask the user.
-3. **Fix.** The implementer does the other steps. After each tester `RESULT: PASS`, `node "<wc>" repro`
+   `NEXT: fix`. When it prints `NEXT: ask`, the test does not show the bug: ask the user. With a
+   hypothesis, send the implementer a prompt to check the hypothesis only and to change no code, and
+   record the result with `node "<wc>" state cause confirmed|refuted -`. `refuted` prints
+   `NEXT: ask`: ask the user. When the user decides to continue, record the decision with
+   `state note -`. Then run `state cause confirmed -` with the evidence that the user gave, and send
+   the prompt for the other steps. The last `state cause` is the one that counts.
+3. **Fix.** After `state cause confirmed`, send the prompt for the other steps. After each tester `RESULT: PASS`, `node "<wc>" repro`
    must print `REPRO: fixed`.
 4. **Do not change the test.** When the files of S1 change after the test failed, `repro` prints
    `NEXT: ask`. Ask the user if the change is correct.

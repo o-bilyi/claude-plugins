@@ -34,6 +34,8 @@ import {
 	readMetrics,
 	readPlan,
 	readRun,
+	recordCause,
+	recordDisputes,
 	recordMetrics,
 	recordReview,
 	renderMetrics,
@@ -62,9 +64,10 @@ const USAGE = `usage: wc.mjs <command> [--json]
   state | state get <key> | state set <key=value...> | state clear
   state start [quick|full] [--plan <file|->] | state round | state review -   (JSON on stdin)
   state step <Sn> done | state task <Tn|final> | state note -   (text on stdin) | state progress
+  state dispute -   (JSON on stdin) | state cause confirmed|refuted -   (evidence on stdin)
   metrics | metrics record -   (JSON on stdin)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
-exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows; state round: no round left; prose --strict: writing issues), 2 invalid config or usage (state step and state task: an ID that is not in the plan), 3 no config or unsupported config version`;
+exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; repro: the bug still shows; state round: no round left; prose --strict: writing issues), 2 invalid config or usage (state step and state task: an ID that is not in the plan; state dispute: an ID that is not a blocking finding of the last pass; state review: a confirms ID that nobody disputed; state cause: not a bug run), 3 no config or unsupported config version`;
 const FLAGS = new Set([
 	'--json',
 	'--since-base',
@@ -501,6 +504,16 @@ export async function main(rawArgv) {
 			if (action === 'note') {
 				const run = addNote(dir, readStdin(rest[0], 'state note'));
 				print(run, json, () => 'Noted.');
+				return 0;
+			}
+			if (action === 'dispute') {
+				const ids = recordDisputes(dir, readStdin(rest[0], 'state dispute'));
+				print({ disputed: ids }, json, () => `Disputed: ${ids.join(', ')}.`);
+				return 0;
+			}
+			if (action === 'cause') {
+				const result = recordCause(dir, rest[0], readStdin(rest[1], 'state cause'));
+				print(result, json, () => `NEXT: ${result.next} (root cause ${result.status})`);
 				return 0;
 			}
 			if (action === 'progress') {
