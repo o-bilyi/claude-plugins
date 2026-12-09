@@ -28,10 +28,14 @@ mode or full mode by the rules of step 0.
    the prompt for the other steps. The last `state cause` is the one that counts.
 3. **Fix.** After `state cause confirmed`, send the prompt for the other steps. After each tester `RESULT: PASS`, `node "<wc>" repro`
    must print `REPRO: fixed`.
-4. **Do not change the test.** When the files of S1 change after the test failed, `repro` prints
-   `NEXT: ask`. Ask the user if the change is correct. After the user accepts it, record the decision
+4. **Do not weaken the test.** When the test fails, `repro` saves a snapshot of the work tree in
+   `refs/workflow-core/repro`. After the fix, `repro` runs the current test on a temporary copy of the
+   snapshot. The test must still fail there, and then pass on the real tree. The test can change when
+   it still fails without the code. When it passes without the code, `repro` prints `NEXT: ask` with
+   the diff of the test files. It also prints `NEXT: ask` when the copy cannot run and a test file
+   changed. Ask the user if the change is correct. After the user accepts it, record the decision
    with `state note -`, and run `node "<wc>" repro --accept`. It records the new hashes and does not
-   run the test. Then run `repro` again.
+   run the test. Then run `repro` again. After `--accept`, only the hashes guard the files.
 
 When no test can show the bug, the plan has a `Manual:` line. Then ask the user to do the steps before
 the fix and after it.

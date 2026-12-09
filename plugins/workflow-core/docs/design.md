@@ -301,9 +301,10 @@ code.
 The implementer does only S1 first. Then `repro` runs the command. It must fail, because a test that
 passes before the fix does not show the bug.
 
-The script keeps the hash of each touched file at that time. After each tester PASS, `repro` runs
-again, and the command must pass. When those files changed after the failure, the script prints
-`NEXT: ask`. Thus a fix cannot pass by a weaker test. When no test can show the bug, the plan has a
+At that time the script saves a snapshot of the work tree (see 5.4.1). After each tester PASS, `repro`
+runs again, and the command must pass. The script replays the current test files against the snapshot.
+When a test passes there, the script prints `NEXT: ask`. Thus a fix cannot pass by a weaker test, and
+a test can change when it still fails without the code. When no test can show the bug, the plan has a
 `Manual:` line, and the user checks the bug before and after the fix.
 
 The plan also has a `## Root cause` part: `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`.
@@ -313,9 +314,8 @@ A refuted hypothesis prints `NEXT: ask`. The reviewer checks that the fix change
 root cause, not only the symptom.
 
 The first call of `repro` also checks the `Expect:` text and rejects a load error. A test that fails
-for the wrong reason prints `REPRO: wrong-failure` and `NEXT: fix`. The script hashes the test files
-only. After the user accepts a changed test, `repro --accept` records the new hashes. It does not run
-the test.
+for the wrong reason prints `REPRO: wrong-failure` and `NEXT: fix`. After the user accepts a changed
+test, `repro --accept` records the new hashes. It does not run the test.
 
 ### 5.4.1 Tests first
 
@@ -326,12 +326,46 @@ before the change. The plan also has a `## Tasks` part. T1 has only the steps th
 the empty stubs (new exports with their signatures and no logic).
 
 After T1, the skill runs `red` instead of the tester. The first call needs each `Expect:` test to fail
-with its text and no load error, and each `(holds)` test to pass. The script keeps the hash of each
-touched test file, and lists the other touched files, which the reviewer checks as stubs.
+with its text and no load error, and each `(holds)` test to pass. The Expect text must be in the
+failure text, not only in the test name, a stack frame or a code frame.
 
-After the final tester PASS, `red` runs again: each test must pass, and no test file may change. A changed test
-prints `NEXT: ask`. The implementer reports the evidence, the user decides, and `red --accept`
-records the new hashes. `red` and `repro` share `scripts/lib/repro.mjs`.
+Each criterion must run one or more tests. The script reads the count from the summary of vitest, jest and `node --test`. Zero tests
+prints `NEXT: fix`. For another runner, the script prints a warning.
+
+A hash cannot tell a weaker test from a fixture fix, and it does not see a deleted test. Thus the
+script replays the tests. At the first call, it saves a snapshot commit of the work tree in
+`refs/workflow-core/<runId>/red` (`.../repro` for `repro`). The run ID is in `run.json`, so the worktrees of one repo do not share refs. It uses a temporary index file, so
+the work tree, the index, `HEAD` and the branches do not change. The script also keeps the hash of
+each touched test file, and lists the other touched files, which the reviewer checks as stubs.
+
+After the final tester PASS, `red` runs again. It makes a temporary git worktree of the snapshot, copies
+the current test files into it, and removes the test files that are now deleted. It links the ignored
+dependency dirs (`node_modules`, `.venv`, `venv`, `.pnp.cjs`, `.pnp.loader.mjs`) at any depth. It does
+not link `dist`, `build` or `.next`.
+
+In the copy, each `Expect:` criterion must still fail with its
+text and no load error, and each `(holds)` criterion must pass. On the real tree, each criterion must
+pass. A test can change when it still fails without the code.
+
+A criterion that passes in the copy prints `NEXT: ask` with the reason `<id> passes without the code`
+and the diff of the test files. A criterion with no test after the first call prints `NEXT: ask`.
+The implementer reports the evidence, the user decides, and `red --accept` keeps the current hashes.
+After that, the script skips the replay, and only the hashes guard the test files.
+
+The copy has no build. A test that imports a package from `dist` fails to load in the copy. Then the
+copy cannot run, and the script uses the hashes. With no changed test file, it prints a warning
+("cannot run the copy"), and the real tree decides. With a changed test file, it prints `NEXT: ask`
+with the diff. The same fall back applies when there is no snapshot or the worktree fails. The script
+always removes the worktree, also after a failed command. `clearRun` removes the snapshot refs.
+
+The replay has limits. The linked dependency dirs point to the real ones. A test that imports a
+sibling workspace package thus runs against the current code of that package, which can give a false
+`passes without the code` ask. The replay does not see a weaker config, setup or fixture file that is
+not a test file. An example is a vitest or jest config with `passWithNoTests` or an `exclude`. The
+reviewer sees these files in the list of other touched files. The replay does not see a weaker test
+that still fails in the copy with its Expect text. An example is one assertion removed of two.
+Skipped and todo tests do not count as run.
+`red` and `repro` share `scripts/lib/repro.mjs`. `scripts/lib/replay.mjs` makes and removes the copy.
 
 ### 5.5 Acceptance criteria coverage
 

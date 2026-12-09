@@ -1,7 +1,9 @@
+import { join, relative } from 'node:path';
 import { isTestFile } from './coverage.mjs';
 import { reproduction, testsFirst } from './plan.mjs';
+import { diffSince, snapshotTree, withCopy } from './replay.mjs';
 import { excerpt, runCommand } from './run.mjs';
-import { addEvent, readRun, writeRun } from './runstate.mjs';
+import { addEvent, readRun, snapshotRef, writeRun } from './runstate.mjs';
 import { touched } from './touched.mjs';
 
 // Output of a test run that fails because the test did not load or compile: Node, TypeScript, Python,
@@ -14,6 +16,39 @@ const LOAD_ERRORS = [
 	/error\[E\d+\]/,
 	/Failed to resolve import|Failed to load url/,
 ];
+
+// The number of tests that ran, from the summary of vitest, jest or `node --test`; null for other output.
+// Skipped and todo tests did not run: a name filter that matches nothing skips every test and exits 0.
+// `node --test` counts a test file as a test when no test of the file ran or the file failed to load.
+export function testCount(output) {
+	const line =
+		output.match(/^\s*Tests\s+.*\((\d+)\)\s*$/m) ??
+		output.match(/^Tests:\s.*?(\d+) total/m) ??
+		output.match(/^(?:#|ℹ) tests (\d+)/m);
+	if (!line) return null;
+	const notRun = [
+		...line[0].matchAll(/(\d+) (?:skipped|todo)\b/g),
+		...output.matchAll(/^(?:#|ℹ) (?:skipped|todo) (\d+)/gm),
+	];
+	const files = output.match(/^[✔✖﹣]\s+\S+\.[cm]?[jt]sx?\s+\(/gm)?.length ?? 0;
+	return notRun.reduce((count, m) => count - Number(m[1]), Number(line[1]) - files);
+}
+
+// The result title lines of node --test, vitest and jest: they hold the test name.
+const TITLE = /^\s*(?:[✔✖✓×✕●]|(?:not )?ok \d+ -|# Subtest:|FAIL\b.*>)/;
+
+// The output of a failing run without the test name lines, the stack frames and the code frames: the
+// Expect text must be in the failure itself. The name lines are those of the criterion `id`, else all
+// the result title lines.
+export function failureText(output, id) {
+	const name = id ? new RegExp(`\\b${id}\\b`) : TITLE;
+	return output
+		.split('\n')
+		.filter(
+			line => !name.test(line) && !/^\s*at\s/.test(line) && !/^\s*(>\s*)?(\d+\s*)?\|/.test(line)
+		)
+		.join('\n');
+}
 
 const pathOf = entry => entry.slice(entry.indexOf(' ') + 1);
 
@@ -36,13 +71,16 @@ function changedFiles(recorded, now) {
 }
 
 // Runs a test command in a unit. `expectMet` compares without case: the Expect text of a plan names
-// the assertion, not the exact case of the runner.
-async function runTest(command, unit, expect) {
+// the assertion, not the exact case of the runner. For a known runner it looks only in the failure text.
+async function runTest(command, unit, expect, id) {
 	const result = await runCommand(command, unit.path);
+	const count = testCount(result.output);
+	const searched = count === null ? result.output : failureText(result.output, id);
 	return {
 		passed: result.code === 0,
 		loadError: LOAD_ERRORS.some(re => re.test(result.output)),
-		expectMet: !expect || result.output.toLowerCase().includes(expect.toLowerCase()),
+		expectMet: !expect || searched.toLowerCase().includes(expect.toLowerCase()),
+		count,
 		output: excerpt(result.output, 'tail'),
 	};
 }
@@ -69,12 +107,115 @@ function record(dir, run, type, status) {
 	writeRun(dir, run);
 }
 
+const NO_TEST = 'no test ran: the filter of the command matches no test';
+const noTest = result => (result.count === 0 ? NO_TEST : null);
+
 // The reason that a failing test run does not show the missing code or the bug, or null.
 function wrongFailure(result, expect) {
 	if (result.loadError)
 		return 'the test fails with a load error: it does not reach the code under test';
 	if (!result.expectMet) return `the output does not contain the Expect text: ${expect}`;
-	return null;
+	return noTest(result);
+}
+
+const warnings = (...texts) => texts.filter(Boolean).join('; ') || undefined;
+
+const countWarning = results =>
+	results.some(r => r.count === null)
+		? 'the test runner is not known: the script cannot count the tests'
+		: undefined;
+
+async function runAll(items, unit) {
+	const results = [];
+	for (const item of items) results.push(await runTest(item.command, unit, item.expect, item.id));
+	return results;
+}
+
+const label = item => item.id ?? 'the reproduction test';
+const noTestProblem = (item, result) => noTest(result) && `${label(item)}: ${NO_TEST}`;
+
+// What is wrong with a test run in the copy of the red state, or null.
+function copyProblem(item, result) {
+	const none = noTestProblem(item, result);
+	if (none) return none;
+	if (item.holds)
+		return result.passed ? null : `${label(item)} is a (holds) test and fails on the red code`;
+	if (result.passed) return `${label(item)} passes without the code`;
+	return result.expectMet ? null : `${label(item)} fails on the red code without the Expect text`;
+}
+
+// The snapshot commit of the unit repo, or null when git cannot make it.
+const snapshotOf = (model, unit, run, name) =>
+	snapshotTree(model.repos[unit.repo].path, snapshotRef(run, name));
+
+// Runs the items in a copy of the red state, with the current test files. `{ results }` or `{ error }`.
+async function runCopy(model, unit, commit, files, items) {
+	const repo = model.repos[unit.repo];
+	try {
+		const results = await withCopy(repo.path, commit, files, dir =>
+			runAll(items, { ...unit, path: join(dir, relative(repo.path, unit.path)) })
+		);
+		return { results };
+	} catch (error) {
+		return { error: error.message };
+	}
+}
+
+// The green check of a red state (`state`: the kept hashes and snapshot commit of the red call). The
+// tests of `items` run in a copy of the red state first: each must still fail there, with its Expect
+// text, and each (holds) test must pass. Then they run in the real tree. When the copy cannot run, the
+// hashes decide: a changed test file asks, else the real tree decides. After `--accept` only the hashes
+// decide. Each test must run one or more tests. Returns `{ asked }` for a call that needs the user, else
+// `{ results, warning }`.
+async function replayCheck(model, unit, state, items, nowTests, ask) {
+	const repo = model.repos[unit.repo];
+	const changed = changedFiles(state.files, nowTests);
+	const files = [
+		...new Set(
+			[...state.files, ...nowTests].map(e => relative(repo.path, join(model.root, pathOf(e))))
+		),
+	].filter(f => !f.startsWith('..'));
+	const stop = reason => {
+		state.changed = changed.length ? changed : state.files.map(pathOf);
+		const diff =
+			state.commit && files.length
+				? excerpt(diffSince(repo.path, state.commit, files), 'head')
+				: '';
+		const why = changed.length ? `${reason}; changed test files: ${changed.join(', ')}` : reason;
+		return { asked: ask('test-changed', why, { diff }) };
+	};
+
+	let cannot = null;
+	let inCopy = null;
+	if (!state.accepted) {
+		const copy = state.commit
+			? await runCopy(model, unit, state.commit, files, items)
+			: { error: 'there is no snapshot of the red state' };
+		if (copy.error) cannot = copy.error;
+		else if (copy.results.some(r => !r.passed && r.loadError)) {
+			cannot = 'a test fails with a load error in the copy';
+		} else inCopy = copy.results;
+	}
+	if (inCopy) {
+		for (const [n, result] of inCopy.entries()) {
+			const problem = copyProblem(items[n], result);
+			if (problem) return stop(problem);
+		}
+	} else if (changed.length) {
+		return stop(
+			cannot ? `cannot run the copy (${cannot})` : 'the test files changed after you accepted'
+		);
+	}
+
+	const results = await runAll(items, unit);
+	for (const [n, result] of results.entries()) {
+		const none = noTestProblem(items[n], result);
+		if (none) return stop(none);
+	}
+	return {
+		results: results.map((result, n) => ({ item: items[n], result })),
+		warning: cannot && `cannot run the copy (${cannot}); the real tree decides`,
+	};
 }
 
 // Warns when no touched test file exists: the later check that the test files did not change has nothing to guard.
@@ -82,11 +223,13 @@ function guardWarning(tests) {
 	return tests.length ? undefined : 'no touched test file to guard; the test-change check is off';
 }
 
-// Keeps the hashes of the test files now, after the user agreed to the change of a test.
+// Keeps the hashes of the test files now, after the user agreed to the change of a test. The replay
+// stops: the new hashes guard the files from now on.
 function acceptChanges(model, dir, run, state, type) {
 	if (!state?.changed?.length)
 		throw new Error(`${type} --accept needs a changed test file: none to accept`);
 	state.files = snapshot(model).tests;
+	state.accepted = true;
 	addEvent(run, type, `accepted: ${state.changed.join(', ')}`);
 	delete state.changed;
 	writeRun(dir, run);
@@ -104,15 +247,12 @@ export async function runRepro(model, dir, planText, { accept = false } = {}) {
 	if (accept) return acceptChanges(model, dir, run, run.repro, 'repro');
 	if (!repro.command) return ask('manual', `manual reproduction: ${repro.manual}`);
 
-	const result = await runTest(
-		repro.command,
-		unitOf(model, repro.unit, 'Reproduction'),
-		repro.expect
-	);
-	const { output } = result;
+	const unit = unitOf(model, repro.unit, 'Reproduction');
 	const now = snapshot(model).tests;
 
 	if (!run.repro) {
+		const result = await runTest(repro.command, unit, repro.expect);
+		const { output } = result;
 		if (result.passed) {
 			return ask('not-reproduced', 'the command passes before the fix: the bug is not reproduced', {
 				output,
@@ -120,36 +260,63 @@ export async function runRepro(model, dir, planText, { accept = false } = {}) {
 		}
 		const wrong = wrongFailure(result, repro.expect);
 		if (wrong) return { status: 'wrong-failure', next: 'fix', ok: false, reason: wrong, output };
-		run.repro = { status: 'reproduced', at: new Date().toISOString(), files: now };
+		run.repro = {
+			status: 'reproduced',
+			at: new Date().toISOString(),
+			files: now,
+			commit: snapshotOf(model, unit, run, 'repro'),
+		};
 		record(dir, run, 'repro', 'reproduced');
-		return { status: 'reproduced', next: 'fix', ok: true, output, warning: guardWarning(now) };
+		return {
+			status: 'reproduced',
+			next: 'fix',
+			ok: true,
+			output,
+			warning: warnings(guardWarning(now), countWarning([result])),
+		};
 	}
 
-	const changed = changedFiles(run.repro.files, now);
-	if (changed.length) {
-		run.repro.changed = changed;
-		return ask(
-			'test-changed',
-			`the reproduction files changed after they failed: ${changed.join(', ')}`
-		);
-	}
+	const check = await replayCheck(
+		model,
+		unit,
+		run.repro,
+		[{ command: repro.command, expect: repro.expect }],
+		now,
+		ask
+	);
+	if (check.asked) return check.asked;
+	const { result } = check.results[0];
 	run.repro.status = result.passed ? 'fixed' : 'still-failing';
 	record(dir, run, 'repro', run.repro.status);
-	if (result.passed) return { status: 'fixed', next: 'continue', ok: true };
-	return { status: 'still-failing', next: 'fix', ok: false, output };
+	if (result.passed) return { status: 'fixed', next: 'continue', ok: true, warning: check.warning };
+	return {
+		status: 'still-failing',
+		next: 'fix',
+		ok: false,
+		output: result.output,
+		warning: check.warning,
+	};
 }
 
 export function renderRepro(result) {
 	const lines = [`REPRO: ${result.status}`];
 	if (result.output) lines.push(result.output);
 	if (result.warning) lines.push(`warning: ${result.warning}`);
-	lines.push(`NEXT: ${result.next}${result.reason ? ` (${result.reason})` : ''}`);
+	lines.push(...nextLines(result));
 	return lines.join('\n');
+}
+
+// The NEXT line, then the diff of the test files since the red call after an ask.
+function nextLines(result) {
+	const next = `NEXT: ${result.next}${result.reason ? ` (${result.reason})` : ''}`;
+	return result.diff ? [next, 'Diff of the test files since the red call:', result.diff] : [next];
 }
 
 // What is wrong with a criterion at the red call, or null. An `Expect:` test must fail with its text; a
 // `(holds)` test must pass.
 function redProblem(criterion, result) {
+	const none = noTest(result);
+	if (none) return none;
 	if (criterion.holds) return result.passed ? null : 'a (holds) test fails before the code';
 	if (result.passed) return 'the test passes before the code: it must fail';
 	return wrongFailure(result, criterion.expect);
@@ -157,8 +324,9 @@ function redProblem(criterion, result) {
 
 // Runs the Tests first command once for each criterion of the plan. The first call (red): each `Expect:`
 // test fails with its text and no load error, each `(holds)` test passes. The script keeps the hash of
-// each touched test file and lists the other touched files for the reviewer. A later call (green): each
-// test passes and no test file changed. A bad red call keeps nothing, so `red` can run again.
+// each touched test file, makes a snapshot commit of the work tree and lists the other touched files for
+// the reviewer. A later call (green): the replay check, then each test passes. A bad red call keeps
+// nothing, so `red` can run again.
 export async function runRed(model, dir, planText, { accept = false } = {}) {
 	const first = testsFirst(planText);
 	if (!first) throw new Error('red: the plan of the run has no Tests first part');
@@ -167,56 +335,63 @@ export async function runRed(model, dir, planText, { accept = false } = {}) {
 
 	const ask = asker(dir, run, 'red');
 	const now = snapshot(model);
-	if (run.red) {
-		const changed = changedFiles(run.red.files, now.tests);
-		if (changed.length) {
-			run.red.changed = changed;
-			return ask('test-changed', `the test files changed after red: ${changed.join(', ')}`);
-		}
-	}
-
 	const unit = unitOf(model, first.unit, 'Tests first');
-	const criteria = [];
-	for (const c of first.criteria.filter(c => c.expect || c.holds)) {
-		const result = await runTest(first.command.replaceAll('{id}', c.id), unit, c.expect);
-		if (run.red) {
-			criteria.push({
-				id: c.id,
-				ok: result.passed,
-				note: result.passed ? 'passes' : 'the test fails',
-				output: result.passed ? '' : result.output,
-			});
-		} else {
-			const problem = redProblem(c, result);
-			const note = problem ?? (c.holds ? 'holds' : 'fails with the Expect text');
-			criteria.push({ id: c.id, ok: !problem, note, output: problem ? result.output : '' });
-		}
-	}
-	const ok = criteria.every(c => c.ok);
+	const items = first.criteria
+		.filter(c => c.expect || c.holds)
+		.map(c => ({
+			id: c.id,
+			command: first.command.replaceAll('{id}', c.id),
+			expect: c.expect,
+			holds: c.holds,
+		}));
 
-	if (!run.red) {
-		if (!ok) return { status: 'not-red', next: 'fix', ok: false, criteria, other: now.other };
-		run.red = {
-			status: 'red',
-			at: new Date().toISOString(),
-			files: now.tests,
-			other: now.other,
-			criteria: criteria.map(({ id, note }) => ({ id, note })),
-		};
-		record(dir, run, 'red', 'red');
+	if (run.red) {
+		const check = await replayCheck(model, unit, run.red, items, now.tests, ask);
+		if (check.asked) return check.asked;
+		const criteria = check.results.map(({ item, result }) => ({
+			id: item.id,
+			ok: result.passed,
+			note: result.passed ? 'passes' : 'the test fails',
+			output: result.passed ? '' : result.output,
+		}));
+		const ok = criteria.every(c => c.ok);
+		run.red.status = ok ? 'green' : 'still-failing';
+		record(dir, run, 'red', run.red.status);
 		return {
-			status: 'red',
-			next: 'continue',
-			ok: true,
+			status: run.red.status,
+			next: ok ? 'continue' : 'fix',
+			ok,
 			criteria,
-			other: now.other,
-			warning: guardWarning(now.tests),
+			warning: check.warning,
 		};
 	}
 
-	run.red.status = ok ? 'green' : 'still-failing';
-	record(dir, run, 'red', run.red.status);
-	return { status: run.red.status, next: ok ? 'continue' : 'fix', ok, criteria };
+	const results = await runAll(items, unit);
+	const criteria = items.map((item, n) => {
+		const problem = redProblem(item, results[n]);
+		const note = problem ?? (item.holds ? 'holds' : 'fails with the Expect text');
+		return { id: item.id, ok: !problem, note, output: problem ? results[n].output : '' };
+	});
+	if (!criteria.every(c => c.ok)) {
+		return { status: 'not-red', next: 'fix', ok: false, criteria, other: now.other };
+	}
+	run.red = {
+		status: 'red',
+		at: new Date().toISOString(),
+		files: now.tests,
+		commit: snapshotOf(model, unit, run, 'red'),
+		other: now.other,
+		criteria: criteria.map(({ id, note }) => ({ id, note })),
+	};
+	record(dir, run, 'red', 'red');
+	return {
+		status: 'red',
+		next: 'continue',
+		ok: true,
+		criteria,
+		other: now.other,
+		warning: warnings(guardWarning(now.tests), countWarning(results)),
+	};
 }
 
 export function renderRed(result) {
@@ -231,6 +406,6 @@ export function renderRed(result) {
 		);
 	}
 	if (result.warning) lines.push(`warning: ${result.warning}`);
-	lines.push(`NEXT: ${result.next}${result.reason ? ` (${result.reason})` : ''}`);
+	lines.push(...nextLines(result));
 	return lines.join('\n');
 }

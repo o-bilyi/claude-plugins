@@ -88,14 +88,16 @@ You can also ask in plain words: "fix this bug", "make a quick change", "verify"
 3. The workflow implements, tests and reviews the change. A full plan with more than five steps has
    tasks (`## Tasks`). Each task gets a fresh implementer and a tester run. The review comes after the
    last task. In a tests-first run, T1 writes the tests and the empty stubs, and `red` proves that the
-   tests fail. Later `red` runs check that the tests pass and did not change. The workflow stops and
+   tests fail. Later `red` runs replay the tests against the code of the first run. They must still fail
+   there. Then `red` runs them on the real code, where they must pass. The workflow stops and
    asks you in these cases:
    - the run has no more rounds;
    - the same blocking finding comes back three times;
    - a reviewer confirms a dispute of the implementer;
    - a check shows that the hypothesis of a bug plan is wrong (refuted);
    - an implementer says that the correct fix changes the plan;
-   - a test file changed after `red` or the reproduction;
+   - a test passes without the code, or no test runs for a criterion, after `red` or the reproduction;
+   - the replay cannot run and a test file changed;
    - an implementer says that a test is wrong.
 4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
    and `REVIEW:` lines, and the open questions.
@@ -333,16 +335,47 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   changes a dependency.
 - `repro` runs the `Command:` of the `## Reproduction` part in its unit. The first run must fail
   (`NEXT: fix`), and the script keeps the hash of each touched file. Later runs must pass
-  (`REPRO: fixed`), and those files must not change (`NEXT: ask`). A command that passes before the fix
-  and a `Manual:` reproduction also print `NEXT: ask`. The first run also checks the `Expect:` text and
-  rejects a load error (`REPRO: wrong-failure`, `NEXT: fix`). It hashes the test files only.
-  `repro --accept` after a `NEXT: ask` for a changed test records the new hashes. It does not run the test.
+  (`REPRO: fixed`). A command that passes before the fix and a `Manual:` reproduction also print
+  `NEXT: ask`. The first run also checks the `Expect:` text and rejects a load error
+  (`REPRO: wrong-failure`, `NEXT: fix`). The Expect text must be in the failure text, not only in the
+  test name, a stack frame or a code frame. The first run saves a snapshot commit in
+  `refs/workflow-core/<runId>/repro` through a temporary index. The work tree, the index, `HEAD` and the
+  branches do not change. Later runs replay the current test files (see `red`). A weaker test prints
+  `NEXT: ask` with the diff of the test files.
+  `repro --accept` after a `NEXT: ask` records the new hashes. It does not run the test. After it, the
+  script skips the replay, and only the hashes guard the files.
 - `red` runs the `Command:` of the `## Tests first` part for each criterion. A full feature run is
   tests-first when `process.testsFirst` is not `off`. T1 writes the tests and empty stubs. The first run
   (`RED: red`, `NEXT: continue`) needs each `Expect:` test to fail with its text and no load error, and
-  each `(holds)` test to pass. It keeps the hash of each test file, and lists the other touched files
-  for the reviewer. Later runs must pass (`RED: green`), and no test file may change (`NEXT: ask`).
-  After the user agrees to a change, `red --accept` records the new hashes.
+  each `(holds)` test to pass. It saves a snapshot commit in `refs/workflow-core/<runId>/red` through a
+  temporary index, so the work tree, the index, `HEAD` and the branches do not change. It also keeps
+  the hash of each test file, and lists the other touched files for the reviewer.
+  Later runs replay the current test files on a temporary git worktree of the snapshot. The copy links
+  `node_modules`, `.venv`, `venv`, `.pnp.cjs` and `.pnp.loader.mjs` at any depth. It does not link
+  `dist`, `build` or `.next`. In the copy, each `Expect:` criterion must fail with its text and no load
+  error, and each `(holds)` criterion must pass. On the real tree, each criterion must pass
+  (`RED: green`). A test can change when it still fails without the code.
+  A criterion that passes in the copy prints `NEXT: ask`. The reason is
+  `<id> passes without the code`, and the output has the diff of the test files since the first run.
+  Each criterion must run one or more tests. The script reads the count from the summary of vitest,
+  jest and `node --test`. At the first run, 0 tests prints `NEXT: fix`. Later, 0 tests prints
+  `NEXT: ask`. For another runner, the script has no count and prints a warning.
+  When the copy cannot run (a load error of a criterion, no snapshot or a worktree failure), the
+  script uses the hashes. With no changed test file, it prints the warning "cannot run the copy", and
+  the real tree decides. With a changed test file, it prints `NEXT: ask` with the diff.
+  The copy has no build. A test that imports a package from `dist` cannot load in the copy, so the
+  script uses the hashes for it. The script always removes the worktree.
+  Limits of the replay: the dependency dirs in the copy are links to the real ones. A test that imports
+  a sibling workspace package thus runs against the current code of that package. This can give a
+  false `passes without the code` ask. The replay does not see a weaker config, setup or fixture file
+  that is not a test file. An example is a vitest or jest config with `passWithNoTests` or an
+  `exclude`. The reviewer sees these files in the list of other touched files. The replay also does
+  not see a weaker test that still fails in the copy with its Expect text. An example is one assertion
+  removed of two, or one skipped test of a criterion that runs several tests. Skipped and todo tests
+  do not count as run.
+  After the user agrees to a change, `red --accept` keeps the current hashes. After it, the replay is
+  skips the replay, and only the hashes guard the test files. `state clear` and `state start` remove the
+  snapshot refs.
 - `coverage` runs after `state task final`, when the tester passes before a review pass. It lists the acceptance criteria that no touched test names by
   ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
   listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user.

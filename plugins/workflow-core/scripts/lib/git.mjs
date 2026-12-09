@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-export function git(cwd, args, { input } = {}) {
+export function git(cwd, args, { input, env } = {}) {
 	try {
 		return execFileSync('git', args, {
 			cwd,
 			input,
+			env: env && { ...process.env, ...env },
 			encoding: 'utf8',
 			maxBuffer: 256 * 1024 * 1024,
 			stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'],

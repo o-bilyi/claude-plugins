@@ -18,6 +18,28 @@ All notable changes to workflow-core. The format follows
   result. `state start` counts the drafts of the plan file into `planChanges` and `planDiff`, and
   removes them. `metrics record` keeps both, and `metrics` prints the median of `planChanges`.
 
+- **Replay of the final tests.** `red` (and `repro` after a reproduced failure) saves a snapshot commit in
+  `refs/workflow-core/<runId>/red` (or `/repro`) through a temporary index. `state start` adds a run ID
+  to `run.json`, and `state clear` removes only the refs of its own run. The work tree, the index, `HEAD` and
+  the branches do not change. A later call replays the current test files on a temporary git worktree
+  of the snapshot. The copy links `node_modules`, `.venv`, `venv`, `.pnp.cjs` and `.pnp.loader.mjs`, but
+  not `dist`. In the copy, each `Expect:` criterion must still fail, and in the real tree each
+  criterion must pass. A test can change when it still fails without the code. A criterion that passes
+  without the code prints `NEXT: ask` with the reason `<id> passes without the code` and the diff of the
+  test files. This replaces the stop on a changed test file.
+- **Test count.** Each criterion must run one or more tests. The script reads the count from vitest,
+  jest and `node --test`. Skipped and todo tests do not count. 0 tests at the first call prints
+  `NEXT: fix`, and later it prints `NEXT: ask`. For another runner, the script prints a warning.
+- **Expect text in the failure text.** The text must be in the failure, not only in the test name, a
+  stack frame or a code frame. The reproduction test has no ID, so `repro` drops all result title lines
+  of the runner.
+- **Fall back to the hashes.** When the copy cannot run (a load error, no snapshot or a worktree
+  failure), a changed test file prints `NEXT: ask` with the diff. With no changed file, the script
+  warns, and the real tree decides. A test that imports a package from `dist` cannot load in the copy,
+  because the copy has no build.
+- `red --accept` and `repro --accept` keep the current hashes, and the script skips the replay after them.
+  `state clear` and `state start` remove the snapshot refs.
+
 ### Fixed
 
 - `plan check` does not report a path with a slash when a tracked file of a repo ends with it, and it

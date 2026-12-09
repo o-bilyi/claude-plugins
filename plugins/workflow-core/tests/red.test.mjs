@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { cleanup, createProject, runScript, stubOutput, writeFile } from './helpers.mjs';
@@ -8,9 +8,13 @@ after(cleanup);
 
 const APP = { version: 1, app: { checks: [{ kind: 'test', run: 'true' }] } };
 
-// The stub test runner: prints out/<id>.out and exits with out/<id>.code (0 when there is none).
-const RUNNER = `[ -f "$STUB_DIR/$1.out" ] && cat "$STUB_DIR/$1.out"
-exit "$(cat "$STUB_DIR/$1.code" 2>/dev/null || echo 0)"
+// The stub test runner: prints out/<id>.out and exits with out/<id>.code (0 when there is none). In the
+// copy of the red state (a linked worktree, where .git is a file) it uses out/<id>.red.* instead, unless
+// the test file was changed: that changed test is a weaker one, and it gets the current results.
+const RUNNER = `f="$STUB_DIR/$1"
+[ -f .git ] && grep -qx 'the tests' tests/a.test.mjs && f="$f.red"
+[ -f "$f.out" ] && cat "$f.out"
+exit "$(cat "$f.code" 2>/dev/null || echo 0)"
 `;
 
 const plan = ({ mode = 'full', kind = 'feature', extra = '' } = {}) =>
@@ -53,8 +57,12 @@ const GREEN = { A1: ['ok', 0], A2: ['ok', 0], A3: ['ok', 0] };
 const env = p => ({ STUB_DIR: join(p.sandbox, 'out') });
 const wc = (p, args, input) => runScript('wc.mjs', args, { root: p.root, input, env: env(p) });
 const json = r => JSON.parse(r.stdout);
+// The first results of a project are the ones of the red state: the copy of the red code gets them too.
 const results = (p, map) => {
-	for (const [id, [out, code]] of Object.entries(map)) stubOutput(p, id, out, code);
+	for (const [id, [out, code]] of Object.entries(map)) {
+		if (!existsSync(join(p.sandbox, 'out', `${id}.red.out`))) stubOutput(p, `${id}.red`, out, code);
+		stubOutput(p, id, out, code);
+	}
 };
 
 // A run with a plan, and the test files that T1 wrote.

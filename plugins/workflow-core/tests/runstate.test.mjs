@@ -395,7 +395,11 @@ describe('wc.mjs repro', () => {
 	test('fails first, then passes after the fix; a changed test stops the run', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		assert.equal(wc(p, ['repro']).status, 2);
-		assert.equal(wc(p, ['state', 'start', '--plan', '-'], bug('test -f fixed.txt')).status, 0);
+		assert.equal(
+			wc(p, ['state', 'start', '--plan', '-'], bug('grep -q weaker a.test.ts || test -f fixed.txt'))
+				.status,
+			0
+		);
 		writeFile(p.root, 'a.test.ts', 'the test\n');
 		const first = wc(p, ['repro']);
 		assert.equal(first.status, 0);

@@ -130,9 +130,12 @@ task in order. Without a `## Tasks` part, the plan is one task, and you start on
 
    In a tests-first run (the plan has a `## Tests first` part), T1 writes the tests and the empty
    stubs. After the T1 implementer, run `node "<wc>" red` instead of the tester:
-   - `NEXT: continue`: the tests fail for the right reason. Go to the next task.
+   - `NEXT: continue`: the tests fail for the right reason. Go to the next task. The script saves a
+     snapshot of the work tree in `refs/workflow-core/red`. It does not change the work tree, the index,
+     `HEAD` or the branches.
    - `NEXT: fix`: run `state round`, and send the output of `red` to `implementer-T1`. Then run `red`
-     again.
+     again. The reasons include a test that fails for the wrong reason, and a criterion that runs no
+     test.
 
 After the last task passes, run `node "<wc>" state task final`. Run the tester once more (5.1), and
 `repro` in a bug fix, or `red` in a tests-first run. Then do the rest of step 5: scope, coverage and
@@ -179,10 +182,12 @@ and the first review are free. `state task` counts the rounds again: each task, 
      means that the bug is gone. On exit 1, run `state round`, and send its output to the implementer of the task.
      `NEXT: ask` means that the reproduction files changed after they failed: go to "Stop and ask".
    - In a tests-first run, after `state task final` and `RESULT: PASS`, run `node "<wc>" red` before the
-     scope check. `RED: green` with `NEXT: continue` means that the tests pass and did not change. On
-     exit 1, run `state round`, and send its output to the implementer of the task. `NEXT: ask` means
-     that a test file changed after red: go to "Stop and ask". After the user agrees, run
-     `state note -`, then `node "<wc>" red --accept`, then `red` again.
+     scope check. The script runs the current test files on a temporary copy of the snapshot, and then
+     on the real tree. `RED: green` with `NEXT: continue` means that each test still fails on the copy
+     and passes on the real tree. On exit 1, run `state round`, and send its output to the implementer
+     of the task. `NEXT: ask` means that a test is weaker, or that the copy cannot show it: go to "Stop
+     and ask". After the user agrees, run `state note -`, then `node "<wc>" red --accept`, then `red`
+     again.
 2. **Scope.** After `state task final` and a passing tester run (5.1), run `node "<wc>" coverage` (in a
    bug fix, after `repro`; in a tests-first run, after `red`). It lists the acceptance criteria that no touched test names by ID. It does
    not cost a round. Then run `node "<wc>" scope`. Give both reports to the reviewers.
@@ -245,7 +250,12 @@ Stop and ask the user what to do in these cases:
   the finding, the evidence of the implementer and the new evidence of the reviewer.
 - `state cause refuted` prints `NEXT: ask`: the hypothesis of the plan is wrong.
 - An implementer reports that the correct fix changes the plan.
-- `repro` or `red` prints `NEXT: ask`: a test file changed after it failed.
+- `repro` or `red` prints `NEXT: ask`. The reason is one of these:
+  - `<id> passes without the code`: a test is weaker. The output has the diff of the test files since
+    the first call.
+  - No test ran for a criterion after the first call, for example a deleted or renamed test.
+  - The copy cannot run (a load error, no snapshot or a worktree failure) and a test file changed. The
+    output has the diff.
 - An implementer of a tests-first run reports that a test is wrong.
 
 The user can fix it in the main session, change the plan, or accept the change as it is. After the user
@@ -258,7 +268,8 @@ EOF
 ```
 
 When the user accepts a changed test file, run `node "<wc>" red --accept` (`repro --accept` in a bug
-fix) after the note. It records the new hashes and does not run the tests.
+fix) after the note. It records the new hashes and does not run the tests. After it, the script
+skips the replay for the rest of the run, and only the hashes guard the test files.
 
 ## 6. Report
 

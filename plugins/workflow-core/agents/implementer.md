@@ -93,7 +93,9 @@ correct fix changes the plan. Do not improvise.
 
 - When the prompt tells you to do only S1, write only the test that shows the bug. Do not change the
   product code. Run the test, and report that it fails and why. Then stop.
-- After the reproduction test fails, do not change it. If the test is wrong, stop and report.
+- After the reproduction test fails, you can change it only when it still fails without the code. The
+  main session replays it against the code of the first run. A weaker test stops the run. If the test
+  is wrong, stop and report.
 - When the Root cause part of the plan has `Hypothesis:`, check the hypothesis in the code before you
   write the fix. Report `Root cause: confirmed|refuted — <path>:<line> — <evidence>`. If you refute it,
   stop and do not fix. When the prompt tells you to check the hypothesis only, stop after the report.
@@ -106,7 +108,9 @@ When the plan has a `## Tests first` part, T1 writes the tests and the empty stu
 - Start the name of each test with the ID of its criterion. Then the `{id}` pattern of the plan selects
   it.
 - Do not run the tests. The main session runs `node "<wc>" red`.
-- After red, never change a test file. If a test is wrong, stop and report it with evidence. The user
+- After red, you can change a test file only when the test still fails without the code. The main
+  session replays the tests against the code of the red call. A test that passes there, or a test that
+  no longer runs, stops the run. If a test is wrong, stop and report it with evidence. The user
   decides. After that, the main session runs `red --accept`.
 
 ## Before you report

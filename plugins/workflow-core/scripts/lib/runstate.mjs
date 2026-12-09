@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
 	appendFileSync,
 	existsSync,
@@ -19,6 +19,10 @@ const METRICS_FILE = 'metrics.jsonl';
 const DRAFTS_DIR = 'drafts';
 const MODES = ['quick', 'full'];
 const REPEAT_PASSES = 3;
+const SNAPSHOT_REFS = ['red', 'repro'];
+
+// The ref of a snapshot of the run. Each run has its own refs: the worktrees of a repo share them.
+export const snapshotRef = (run, name) => `refs/workflow-core/${run.id}/${name}`;
 
 // The metrics file: `metrics.jsonl` in the state directory that all worktrees of the project's repo
 // share, so the runs of a worktree stay when the worktree goes away.
@@ -101,9 +105,13 @@ export function readPlan(dir) {
 
 export function clearRun(dir) {
 	if (!dir) return;
+	const run = readRun(dir);
 	rmSync(join(dir, RUN_FILE), { force: true });
 	rmSync(join(dir, PLAN_FILE), { force: true });
 	rmSync(join(dir, PROGRESS_FILE), { force: true });
+	// git finds the repo from inside its git dir; a missing ref or no git changes nothing
+	if (run.id)
+		for (const name of SNAPSHOT_REFS) git(dir, ['update-ref', '-d', snapshotRef(run, name)]);
 }
 
 // The path of the ledger file of a run.
@@ -174,6 +182,7 @@ export function startRun(dir, model, { mode, plan, planText, kind = 'feature' })
 	mkdirSync(dir, { recursive: true });
 	if (planText) writeFileSync(join(dir, PLAN_FILE), planText);
 	const run = {
+		id: randomBytes(4).toString('hex'),
 		mode: chosen,
 		kind,
 		phase: 'preflight',
