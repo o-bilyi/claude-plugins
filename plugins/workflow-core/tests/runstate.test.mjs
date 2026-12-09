@@ -300,26 +300,14 @@ describe('wc.mjs plan check', () => {
 		assert.equal(check(p, added).status, 0);
 	});
 
-	test('a bug plan needs a reproduction with a command of a known unit', () => {
+	test('a plan with an unknown kind is reported', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		assert.match(check(p, plan({ kind: 'bug' })).stdout, /needs a `## Reproduction` part/);
-		const repro = cmd => `## Reproduction\n${cmd}`;
-		assert.equal(
-			check(p, plan({ kind: 'bug', extra: repro('Unit: app\nCommand: `false`') })).status,
-			0
-		);
-		assert.equal(check(p, plan({ kind: 'bug', extra: repro('Command: `false`') })).status, 0);
-		assert.match(
-			check(p, plan({ kind: 'bug', extra: repro('Unit: web\nCommand: `false`') })).stdout,
-			/unit web is not a unit/
-		);
-		assert.equal(check(p, plan({ kind: 'bug', extra: repro('Manual: open the page') })).status, 0);
 		assert.match(check(p, plan({ kind: 'chore' })).stdout, /Kind must be one of feature, bug/);
 	});
 
 	test('A1: a bug plan needs a Root cause part', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		const text = plan({ kind: 'bug', cause: '', extra: '## Reproduction\nManual: open the page' });
+		const text = plan({ kind: 'bug', cause: '' });
 		const r = check(p, text);
 		assert.equal(r.status, 1);
 		assert.match(r.stdout, /needs a `## Root cause` part/);
@@ -327,8 +315,7 @@ describe('wc.mjs plan check', () => {
 
 	test('A2: a cause needs evidence with a path and a line; a hypothesis needs none', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		const bug = cause =>
-			check(p, plan({ kind: 'bug', cause, extra: '## Reproduction\nManual: open the page' }));
+		const bug = cause => check(p, plan({ kind: 'bug', cause }));
 		assert.match(
 			bug('## Root cause\nCause: the loop').stdout,
 			/needs an `Evidence: <path>:<line>`/
@@ -361,8 +348,7 @@ describe('wc.mjs plan check', () => {
 		assert.equal(check(p, withTasks(auto({ extra: FIRST }))).status, 0);
 		assert.equal(check(p, auto({ mode: 'quick' })).status, 0);
 		assert.equal(check(p, plan()).status, 0);
-		const bug = auto({ kind: 'bug', extra: '## Reproduction\nManual: open the page' });
-		assert.doesNotMatch(check(p, bug).stdout, /Tests first/);
+		assert.doesNotMatch(check(p, plan({ kind: 'bug' })).stdout, /Tests first/);
 	});
 
 	test('A3: plan check reports a command with no {id}, a criterion with no line, no Tasks', () => {
@@ -388,57 +374,6 @@ describe('wc.mjs plan check', () => {
 	});
 });
 
-describe('wc.mjs repro', () => {
-	const bug = command =>
-		plan({ kind: 'bug', extra: `## Reproduction\nUnit: app\nCommand: \`${command}\`` });
-
-	test('fails first, then passes after the fix; a changed test stops the run', () => {
-		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		assert.equal(wc(p, ['repro']).status, 2);
-		assert.equal(
-			wc(p, ['state', 'start', '--plan', '-'], bug('grep -q weaker a.test.ts || test -f fixed.txt'))
-				.status,
-			0
-		);
-		writeFile(p.root, 'a.test.ts', 'the test\n');
-		const first = wc(p, ['repro']);
-		assert.equal(first.status, 0);
-		assert.match(first.stdout, /REPRO: reproduced[\s\S]*NEXT: fix/);
-		writeFile(p.root, 'fixed.txt', 'yes\n');
-		assert.match(wc(p, ['repro']).stdout, /REPRO: fixed\nNEXT: continue/);
-		writeFile(p.root, 'a.test.ts', 'a weaker test\n');
-		const changed = wc(p, ['repro']);
-		assert.match(changed.stdout, /REPRO: test-changed\nNEXT: ask \(.*a\.test\.ts/);
-		const entry = json(wc(p, ['metrics', 'record', '-', '--json'], '{"result":"FAIL"}'));
-		assert.equal(entry.kind, 'bug');
-		assert.equal(entry.asked, true);
-		assert.deepEqual(entry.repro, { status: 'fixed', changed: ['a.test.ts'] });
-	});
-
-	test('a command that passes before the fix does not reproduce the bug', () => {
-		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		wc(p, ['state', 'start', '--plan', '-'], bug('true'));
-		assert.match(wc(p, ['repro']).stdout, /REPRO: not-reproduced\nNEXT: ask/);
-		assert.equal(wc(p, ['state', 'get', 'asked']).stdout, 'true\n');
-	});
-
-	test('a fix that does not work exits 1 with the output', () => {
-		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		wc(p, ['state', 'start', '--plan', '-'], bug('echo still broken; false'));
-		wc(p, ['repro']);
-		const r = wc(p, ['repro']);
-		assert.equal(r.status, 1);
-		assert.match(r.stdout, /REPRO: still-failing\nstill broken\nNEXT: fix/);
-	});
-
-	test('a manual reproduction asks the user', () => {
-		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		const text = plan({ kind: 'bug', extra: '## Reproduction\nManual: open the page' });
-		wc(p, ['state', 'start', '--plan', '-'], text);
-		assert.match(wc(p, ['repro']).stdout, /NEXT: ask \(manual reproduction: open the page\)/);
-	});
-});
-
 describe('wc.mjs coverage', () => {
 	const criteria = list => plan().replace('- A1 it works (manual)', list);
 
@@ -460,6 +395,9 @@ describe('wc.mjs coverage', () => {
 		assert.match(r.stdout, /The reviewer checks/);
 		assert.doesNotMatch(r.stdout, /NEXT:/);
 		writeFile(p.root, 'a_test.go', '// A2 and A10\n');
+		const quoted = criteria('- A1 a plan with only "(manual)" criteria asks\n- A2 `(manual)` too');
+		const q = json(wc(p, ['coverage', '--plan', '-', '--json'], quoted));
+		assert.deepEqual(q.manual, [], 'a quoted "(manual)" makes a criterion manual');
 		const ok = json(wc(p, ['coverage', '--json']));
 		assert.equal(ok.ok, true);
 		assert.deepEqual(ok.missing, []);
@@ -776,17 +714,17 @@ describe('wc.mjs progress ledger', () => {
 
 	test('A3: the commands add one event each, and the ledger lists them in order', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		const text = plan({ kind: 'bug', extra: '## Reproduction\nManual: open the page' });
+		const text = plan({ kind: 'bug' });
 		wc(p, ['state', 'start', '--plan', '-'], text);
 		wc(p, ['preflight']);
 		wc(p, ['state', 'round']);
 		review(p, [finding()]);
-		wc(p, ['repro']);
+		wc(p, ['red']);
 		wc(p, ['state', 'note', '-'], 'the user chose B');
 		const events = json(wc(p, ['state', '--json'])).events;
 		assert.deepEqual(
 			events.map(e => e.type),
-			['start', 'phase', 'round', 'review', 'repro', 'note']
+			['start', 'phase', 'round', 'review', 'red', 'note']
 		);
 		assert.equal(events[5].text, 'the user chose B');
 		const lines = readFileSync(ledger(p), 'utf8')
@@ -794,7 +732,7 @@ describe('wc.mjs progress ledger', () => {
 			.filter(l => /^- \d{4}-\d\d-\d\dT[\d:.]+Z /.test(l));
 		assert.deepEqual(
 			lines.map(l => l.match(/Z (\w+):/)[1]),
-			['start', 'phase', 'round', 'review', 'repro', 'note']
+			['start', 'phase', 'round', 'review', 'red', 'note']
 		);
 		assert.equal(wc(p, ['state', 'note', '-'], '  \n').status, 2);
 	});
@@ -914,8 +852,7 @@ describe('wc.mjs progress ledger', () => {
 describe('wc.mjs disputes and root cause', () => {
 	const start = (config = APP, kind = 'feature') => {
 		const p = createProject({ config, files: { 'a.ts': '' } });
-		const extra = kind === 'bug' ? '## Reproduction\nManual: open the page' : '';
-		assert.equal(wc(p, ['state', 'start', '--plan', '-'], plan({ kind, extra })).status, 0);
+		assert.equal(wc(p, ['state', 'start', '--plan', '-'], plan({ kind })).status, 0);
 		return p;
 	};
 	const dispute = (p, list) => wc(p, ['state', 'dispute', '-', '--json'], JSON.stringify(list));

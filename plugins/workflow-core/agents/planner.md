@@ -99,26 +99,25 @@ When the user confirms the answers, write a plan with these parts:
 - **Steps** with the IDs S1, S2 and so on, in order. Make each step small, so that a person can review it
   alone. Name the project skill for each step where one applies. In a bug fix, S1 adds the test that
   shows the bug, and changes no product code.
-- **Tasks** (full mode only, when the plan has more than five steps or a Tests first part): a `## Tasks` part that groups
+- **Tasks** (full mode only, when the plan has more than five steps or a Tests first part). A bug plan
+  with an automatic criterion always has it, also in quick mode. It is a `## Tasks` part that groups
   the steps. Write one line for each task, for example `T1: S1, S2, S3`.
   - Each task ends with a result that a tester can check.
   - Each step is in exactly one task. `wc.mjs plan check` reports a step in no task and a step in two
     tasks. It also reports a task with an unknown step and a task ID that you use two times.
-  - Quick plans and plans with five steps or fewer have no `## Tasks` part. The plan is then one task.
-- **Reproduction** (bug fix only), as a `## Reproduction` part with these lines:
-  - `Unit: <unit>`: the unit to run the command in. It is optional when the config has one unit.
-  - `Command: <command>`: the command that runs the test of S1. It must fail before the fix and pass
-    after it.
-  - `Expect: <text>`: what the failure shows.
-  - When no test can show the bug, write `Manual: <steps>` instead of `Command:`.
-- **Tests first** (a feature in full mode, when `process.testsFirst` is not `off`), as a `## Tests first`
-  part with these lines. `wc.mjs plan check` reports a missing part:
+  - Other quick plans and plans with five steps or fewer have no `## Tasks` part. The plan is then one
+    task.
+- **Tests first** (each bug plan, in any mode; a feature in full mode,
+  when `process.testsFirst` is not `off`), as a `## Tests first` part with these lines.
+  `wc.mjs plan check` reports a missing part:
   - `Unit: <unit>`: the unit to run the command in. It is optional when the config has one unit.
   - `Command: <command>`: the command that runs the test of one criterion. It has the placeholder
     `{id}`, for example `node --test --test-name-pattern '^{id}\b' tests/a.test.mjs`. The name of each
     test starts with the criterion ID, so that the pattern selects one test.
   - A line for each automatic criterion: `A1 Expect: <text in the failure>`. For a criterion that is
     already true before the change, write `A5 (holds)`.
+  - A manual check of a bug is a criterion with "(manual)". A bug plan with only manual criteria has no
+    Tests first part.
   - Always write a `## Tasks` part in a tests-first plan. T1 has only the steps that write the tests
     and the empty stubs.
 - **Root cause** (bug fix only), as a `## Root cause` part. When the code shows the cause, write

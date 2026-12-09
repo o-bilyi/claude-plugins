@@ -46,7 +46,11 @@ test('A5: a relative draft path and an absolute start path count the same drafts
 	const p = project();
 	const file = join(p.sandbox, 'plan.md');
 	writeFile(p.sandbox, 'plan.md', plan());
-	wc(p, ['plan', 'draft', relative(p.realRoot, file)]);
+	// The relative path is relative to the project root, the cwd of the session.
+	runScript('wc.mjs', ['plan', 'draft', relative(p.realRoot, file)], {
+		root: p.root,
+		cwd: p.realRoot,
+	});
 	wc(p, ['plan', 'draft', file]);
 	assert.equal(json(wc(p, ['state', 'start', '--plan', file, '--json'])).planChanges, 1);
 });

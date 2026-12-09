@@ -1,6 +1,7 @@
 ---
 name: docs
-description: Bring the project docs in line with the finished change before it is committed or opened as a PR - checks which area docs the change makes stale and runs the documenter to fix them. Use when the user types /workflow-core:docs, and before every commit or PR in a project whose .claude/workflow.config.json has a docs section.
+description: 'Bring the project docs in line with the finished change before it is committed or opened as a PR - checks which area docs the change makes stale and runs the documenter to fix them. Use only when the user types /workflow-core:docs. The commit and pr skills follow it in a project whose .claude/workflow.config.json has a docs section.'
+disable-model-invocation: true
 ---
 
 # Update the docs

@@ -19,7 +19,7 @@ const METRICS_FILE = 'metrics.jsonl';
 const DRAFTS_DIR = 'drafts';
 const MODES = ['quick', 'full'];
 const REPEAT_PASSES = 3;
-const SNAPSHOT_REFS = ['red', 'repro'];
+const SNAPSHOT_REFS = ['red'];
 
 // The ref of a snapshot of the run. Each run has its own refs: the worktrees of a repo share them.
 export const snapshotRef = (run, name) => `refs/workflow-core/${run.id}/${name}`;
@@ -541,7 +541,6 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 		asked: Boolean(run.asked),
 		seconds: run.startedAt ? Math.round((now - Date.parse(run.startedAt)) / 1000) : null,
 		times: run.times ?? {},
-		repro: run.repro ? { status: run.repro.status, changed: run.repro.changed ?? [] } : null,
 		red: run.red ? { status: run.red.status, changed: run.red.changed ?? [] } : null,
 		cause: run.cause ? { status: run.cause.status, evidence: run.cause.evidence } : null,
 		findings: run.findings ?? [],

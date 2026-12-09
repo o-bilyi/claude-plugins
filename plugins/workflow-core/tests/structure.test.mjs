@@ -25,9 +25,9 @@ const agents = readdirSync(join(PLUGIN, 'agents')).map(f => `agents/${f}`);
 const skills = readdirSync(join(PLUGIN, 'skills')).map(d => `skills/${d}/SKILL.md`);
 const commands = readdirSync(join(PLUGIN, 'commands')).map(f => `commands/${f}`);
 const prompts = [...agents, ...skills, ...commands];
-const docs = [...prompts, 'README.md'];
+const docs = [...prompts, 'README.md', 'docs/reference.md', 'docs/extras.md'];
 // docs/design.md is the plugin's own design record: it is written in plain English, not checked.
-const steFiles = [...prompts, 'README.md', 'docs/ste100.md'];
+const steFiles = [...prompts, 'README.md', 'docs/reference.md', 'docs/extras.md', 'docs/ste100.md'];
 
 function wcSubcommands() {
 	const source = read('scripts/wc.mjs');
@@ -243,9 +243,7 @@ describe('contracts', () => {
 			'NEXT:',
 			'in one message, so that they run in parallel',
 			'**Quick mode**',
-			'node "<wc>" repro',
 			'(`plan check`)',
-			'### 4.1 Bug fix: show the bug first',
 		]) {
 			assert.ok(text.includes(part), part);
 		}
@@ -260,13 +258,10 @@ describe('contracts', () => {
 		for (const part of ['node "<wc>" red', 'node "<wc>" red --accept', '## Tests first']) {
 			assert.ok(workflow.includes(part), part);
 		}
-		const bugfix = read('skills/bugfix/SKILL.md').replace(/\s+/g, ' ');
-		assert.ok(bugfix.includes('node "<wc>" repro --accept'));
-		assert.ok(bugfix.includes('REPRO: wrong-failure'));
 	});
 
 	test('user-only skills disable model invocation', () => {
-		for (const name of ['pr', 'commit', 'learn']) {
+		for (const name of ['pr', 'commit', 'learn', 'docs']) {
 			const fm = frontmatter(read(`skills/${name}/SKILL.md`));
 			assert.equal(fm['disable-model-invocation'], 'true', name);
 		}
@@ -276,7 +271,6 @@ describe('contracts', () => {
 		const text = read('agents/planner.md');
 		assert.ok(text.includes('Mode: <quick|full>'));
 		assert.ok(text.includes('Kind: <feature|bug>'));
-		assert.ok(text.includes('## Reproduction'));
 		assert.ok(text.includes('Plan file: <path>'));
 		assert.ok(text.includes('step 0, then step 2 (start the run)'));
 		const workflow = read('skills/feature-workflow/SKILL.md');
@@ -296,7 +290,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.19.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.19.0');
+	test('plugin.json is version 0.20.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.20.0');
 	});
 });

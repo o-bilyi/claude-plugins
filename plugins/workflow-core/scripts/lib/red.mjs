@@ -1,6 +1,6 @@
 import { join, relative } from 'node:path';
 import { isTestFile } from './coverage.mjs';
-import { reproduction, testsFirst } from './plan.mjs';
+import { criteria as planCriteria, testsFirst } from './plan.mjs';
 import { diffSince, snapshotTree, withCopy } from './replay.mjs';
 import { excerpt, runCommand } from './run.mjs';
 import { addEvent, readRun, snapshotRef, writeRun } from './runstate.mjs';
@@ -40,7 +40,7 @@ const TITLE = /^\s*(?:[✔✖✓×✕●]|(?:not )?ok \d+ -|# Subtest:|FAIL\b.*>
 // The output of a failing run without the test name lines, the stack frames and the code frames: the
 // Expect text must be in the failure itself. The name lines are those of the criterion `id`, else all
 // the result title lines.
-export function failureText(output, id) {
+function failureText(output, id) {
 	const name = id ? new RegExp(`\\b${id}\\b`) : TITLE;
 	return output
 		.split('\n')
@@ -85,38 +85,25 @@ async function runTest(command, unit, expect, id) {
 	};
 }
 
-function unitOf(model, name, part) {
+function unitOf(model, name) {
 	const names = Object.keys(model.units);
 	const unit = model.units[name ?? (names.length === 1 ? names[0] : '')];
-	if (!unit) throw new Error(`the ${part} part needs a \`Unit:\` line with a unit`);
+	if (!unit) throw new Error('the Tests first part needs a `Unit:` line with a unit');
 	return unit;
 }
 
 // A call that needs the user: the run keeps the reason in its ledger.
-function asker(dir, run, type) {
+function asker(dir, run) {
 	return (status, reason, extra = {}) => {
 		run.asked = true;
-		addEvent(run, type, `${status}: ${reason}`);
+		addEvent(run, 'red', `${status}: ${reason}`);
 		writeRun(dir, run);
 		return { status, next: 'ask', reason, ok: true, ...extra };
 	};
 }
 
-function record(dir, run, type, status) {
-	addEvent(run, type, status);
-	writeRun(dir, run);
-}
-
 const NO_TEST = 'no test ran: the filter of the command matches no test';
 const noTest = result => (result.count === 0 ? NO_TEST : null);
-
-// The reason that a failing test run does not show the missing code or the bug, or null.
-function wrongFailure(result, expect) {
-	if (result.loadError)
-		return 'the test fails with a load error: it does not reach the code under test';
-	if (!result.expectMet) return `the output does not contain the Expect text: ${expect}`;
-	return noTest(result);
-}
 
 const warnings = (...texts) => texts.filter(Boolean).join('; ') || undefined;
 
@@ -131,22 +118,17 @@ async function runAll(items, unit) {
 	return results;
 }
 
-const label = item => item.id ?? 'the reproduction test';
-const noTestProblem = (item, result) => noTest(result) && `${label(item)}: ${NO_TEST}`;
+const noTestProblem = (item, result) => noTest(result) && `${item.id}: ${NO_TEST}`;
 
 // What is wrong with a test run in the copy of the red state, or null.
 function copyProblem(item, result) {
 	const none = noTestProblem(item, result);
 	if (none) return none;
 	if (item.holds)
-		return result.passed ? null : `${label(item)} is a (holds) test and fails on the red code`;
-	if (result.passed) return `${label(item)} passes without the code`;
-	return result.expectMet ? null : `${label(item)} fails on the red code without the Expect text`;
+		return result.passed ? null : `${item.id} is a (holds) test and fails on the red code`;
+	if (result.passed) return `${item.id} passes without the code`;
+	return result.expectMet ? null : `${item.id} fails on the red code without the Expect text`;
 }
-
-// The snapshot commit of the unit repo, or null when git cannot make it.
-const snapshotOf = (model, unit, run, name) =>
-	snapshotTree(model.repos[unit.repo].path, snapshotRef(run, name));
 
 // Runs the items in a copy of the red state, with the current test files. `{ results }` or `{ error }`.
 async function runCopy(model, unit, commit, files, items) {
@@ -225,117 +207,47 @@ function guardWarning(tests) {
 
 // Keeps the hashes of the test files now, after the user agreed to the change of a test. The replay
 // stops: the new hashes guard the files from now on.
-function acceptChanges(model, dir, run, state, type) {
+function acceptChanges(model, dir, run, state) {
 	if (!state?.changed?.length)
-		throw new Error(`${type} --accept needs a changed test file: none to accept`);
+		throw new Error('red --accept needs a changed test file: none to accept');
 	state.files = snapshot(model).tests;
 	state.accepted = true;
-	addEvent(run, type, `accepted: ${state.changed.join(', ')}`);
+	addEvent(run, 'red', `accepted: ${state.changed.join(', ')}`);
 	delete state.changed;
 	writeRun(dir, run);
 	return { status: 'accepted', next: 'continue', ok: true };
 }
 
-// Runs the reproduction command of a bug plan. The first run must fail with the Expect text, if the plan
-// has one, and not with a load error: that shows the bug. The script then keeps the hash of each touched
-// test file. A later run must pass, and those files must not change: a fix must not make the test weaker.
-export async function runRepro(model, dir, planText, { accept = false } = {}) {
-	const repro = reproduction(planText);
-	if (!repro) throw new Error('repro: the plan of the run has no Reproduction part');
-	const run = readRun(dir);
-	const ask = asker(dir, run, 'repro');
-	if (accept) return acceptChanges(model, dir, run, run.repro, 'repro');
-	if (!repro.command) return ask('manual', `manual reproduction: ${repro.manual}`);
-
-	const unit = unitOf(model, repro.unit, 'Reproduction');
-	const now = snapshot(model).tests;
-
-	if (!run.repro) {
-		const result = await runTest(repro.command, unit, repro.expect);
-		const { output } = result;
-		if (result.passed) {
-			return ask('not-reproduced', 'the command passes before the fix: the bug is not reproduced', {
-				output,
-			});
-		}
-		const wrong = wrongFailure(result, repro.expect);
-		if (wrong) return { status: 'wrong-failure', next: 'fix', ok: false, reason: wrong, output };
-		run.repro = {
-			status: 'reproduced',
-			at: new Date().toISOString(),
-			files: now,
-			commit: snapshotOf(model, unit, run, 'repro'),
-		};
-		record(dir, run, 'repro', 'reproduced');
-		return {
-			status: 'reproduced',
-			next: 'fix',
-			ok: true,
-			output,
-			warning: warnings(guardWarning(now), countWarning([result])),
-		};
-	}
-
-	const check = await replayCheck(
-		model,
-		unit,
-		run.repro,
-		[{ command: repro.command, expect: repro.expect }],
-		now,
-		ask
-	);
-	if (check.asked) return check.asked;
-	const { result } = check.results[0];
-	run.repro.status = result.passed ? 'fixed' : 'still-failing';
-	record(dir, run, 'repro', run.repro.status);
-	if (result.passed) return { status: 'fixed', next: 'continue', ok: true, warning: check.warning };
-	return {
-		status: 'still-failing',
-		next: 'fix',
-		ok: false,
-		output: result.output,
-		warning: check.warning,
-	};
-}
-
-export function renderRepro(result) {
-	const lines = [`REPRO: ${result.status}`];
-	if (result.output) lines.push(result.output);
-	if (result.warning) lines.push(`warning: ${result.warning}`);
-	lines.push(...nextLines(result));
-	return lines.join('\n');
-}
-
-// The NEXT line, then the diff of the test files since the red call after an ask.
-function nextLines(result) {
-	const next = `NEXT: ${result.next}${result.reason ? ` (${result.reason})` : ''}`;
-	return result.diff ? [next, 'Diff of the test files since the red call:', result.diff] : [next];
-}
-
-// What is wrong with a criterion at the red call, or null. An `Expect:` test must fail with its text; a
-// `(holds)` test must pass.
+// What is wrong with a criterion at the red call, or null. An `Expect:` test must fail with its text and
+// no load error; a `(holds)` test must pass.
 function redProblem(criterion, result) {
 	const none = noTest(result);
 	if (none) return none;
 	if (criterion.holds) return result.passed ? null : 'a (holds) test fails before the code';
 	if (result.passed) return 'the test passes before the code: it must fail';
-	return wrongFailure(result, criterion.expect);
+	if (result.loadError)
+		return 'the test fails with a load error: it does not reach the code under test';
+	if (!result.expectMet) return `the output does not contain the Expect text: ${criterion.expect}`;
+	return null;
 }
 
 // Runs the Tests first command once for each criterion of the plan. The first call (red): each `Expect:`
 // test fails with its text and no load error, each `(holds)` test passes. The script keeps the hash of
 // each touched test file, makes a snapshot commit of the work tree and lists the other touched files for
 // the reviewer. A later call (green): the replay check, then each test passes. A bad red call keeps
-// nothing, so `red` can run again.
+// nothing, so `red` can run again. A bug plan with no automatic criterion has no test: `red` asks the user.
 export async function runRed(model, dir, planText, { accept = false } = {}) {
+	const run = readRun(dir);
+	if (accept) return acceptChanges(model, dir, run, run.red);
+
+	const ask = asker(dir, run);
+	if (run.kind === 'bug' && planCriteria(planText).every(c => c.manual)) {
+		return ask('manual', 'every criterion is manual: the user checks the bug');
+	}
 	const first = testsFirst(planText);
 	if (!first) throw new Error('red: the plan of the run has no Tests first part');
-	const run = readRun(dir);
-	if (accept) return acceptChanges(model, dir, run, run.red, 'red');
-
-	const ask = asker(dir, run, 'red');
 	const now = snapshot(model);
-	const unit = unitOf(model, first.unit, 'Tests first');
+	const unit = unitOf(model, first.unit);
 	const items = first.criteria
 		.filter(c => c.expect || c.holds)
 		.map(c => ({
@@ -356,7 +268,8 @@ export async function runRed(model, dir, planText, { accept = false } = {}) {
 		}));
 		const ok = criteria.every(c => c.ok);
 		run.red.status = ok ? 'green' : 'still-failing';
-		record(dir, run, 'red', run.red.status);
+		addEvent(run, 'red', run.red.status);
+		writeRun(dir, run);
 		return {
 			status: run.red.status,
 			next: ok ? 'continue' : 'fix',
@@ -379,11 +292,13 @@ export async function runRed(model, dir, planText, { accept = false } = {}) {
 		status: 'red',
 		at: new Date().toISOString(),
 		files: now.tests,
-		commit: snapshotOf(model, unit, run, 'red'),
+		// The snapshot commit of the unit repo, or null when git cannot make it.
+		commit: snapshotTree(model.repos[unit.repo].path, snapshotRef(run, 'red')),
 		other: now.other,
 		criteria: criteria.map(({ id, note }) => ({ id, note })),
 	};
-	record(dir, run, 'red', 'red');
+	addEvent(run, 'red', 'red');
+	writeRun(dir, run);
 	return {
 		status: 'red',
 		next: 'continue',
@@ -406,6 +321,8 @@ export function renderRed(result) {
 		);
 	}
 	if (result.warning) lines.push(`warning: ${result.warning}`);
-	lines.push(...nextLines(result));
+	lines.push(`NEXT: ${result.next}${result.reason ? ` (${result.reason})` : ''}`);
+	// After an ask, the diff of the test files since the red call.
+	if (result.diff) lines.push('Diff of the test files since the red call:', result.diff);
 	return lines.join('\n');
 }

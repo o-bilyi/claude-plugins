@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
 	chmodSync,
@@ -113,8 +114,9 @@ export function readLog(log) {
 }
 
 // Runs one of the real scripts with CLAUDE_PROJECT_DIR set to `root`.
-export function runScript(script, args = [], { root, input = '', env = {} } = {}) {
+export function runScript(script, args = [], { root, input = '', env = {}, cwd } = {}) {
 	return spawnSync(process.execPath, [join(SCRIPTS, script), ...args], {
+		cwd,
 		input,
 		encoding: 'utf8',
 		env: { ...process.env, CLAUDE_PROJECT_DIR: root, STUB_FAIL: '', ...env },
@@ -123,4 +125,82 @@ export function runScript(script, args = [], { root, input = '', env = {} } = {}
 
 export function cleanup() {
 	for (const sandbox of sandboxes.splice(0)) rmSync(sandbox, { recursive: true, force: true });
+}
+
+export const APP = { version: 1, app: { checks: [{ kind: 'test', run: 'true' }] } };
+
+// The stub test runner: prints out/<id>.out and exits with out/<id>.code (0 when there is none). In the
+// copy of the red state (a linked worktree, where .git is a file) it uses out/<id>.red.* instead, unless
+// the test file was changed: that changed test is a weaker one, and it gets the current results.
+export const RUNNER = `f="$STUB_DIR/$1"
+[ -f .git ] && grep -qx 'the tests' tests/a.test.mjs && f="$f.red"
+[ -f "$f.out" ] && cat "$f.out"
+exit "$(cat "$f.code" 2>/dev/null || echo 0)"
+`;
+
+// A plan for the run helpers. `tests` and `tasks` leave out the Tests first and Tasks parts; `manual`
+// makes every criterion manual.
+export const plan = ({
+	mode = 'full',
+	kind = 'feature',
+	extra = '',
+	tests = true,
+	tasks = true,
+	manual = false,
+} = {}) =>
+	[
+		'## Interview',
+		'Why: the task needs it',
+		'Approach: the smallest change',
+		'- Q: Which files? — A: a.ts',
+		'## Steps',
+		'- S1 write the tests',
+		'- S2 edit `a.ts`',
+		...(tasks ? ['## Tasks', '- T1: S1', '- T2: S2'] : []),
+		'## Reuse map',
+		'- none found',
+		'## Acceptance criteria',
+		...['one', 'two', 'three'].map((t, i) => `- A${i + 1} ${t}${manual ? ' (manual)' : ''}`),
+		...(tests
+			? [
+					'## Tests first',
+					'Command: `sh runner.sh {id}`',
+					'- A1 Expect: boom',
+					'- A2 Expect: bang',
+					'- A3 (holds)',
+				]
+			: []),
+		'## Out of scope',
+		'- nothing',
+		'## Size estimate',
+		'10 lines',
+		extra,
+		'## Execution',
+		`Mode: ${mode}`,
+		`Kind: ${kind}`,
+		'',
+	].join('\n');
+
+const env = p => ({ STUB_DIR: join(p.sandbox, 'out') });
+export const wc = (p, args, input) =>
+	runScript('wc.mjs', args, { root: p.root, input, env: env(p) });
+export const json = r => JSON.parse(r.stdout);
+
+// The first results of a project are the ones of the red state: the copy of the red code gets them too.
+export const results = (p, map) => {
+	for (const [id, [out, code]] of Object.entries(map)) {
+		if (!existsSync(join(p.sandbox, 'out', `${id}.red.out`))) stubOutput(p, `${id}.red`, out, code);
+		stubOutput(p, id, out, code);
+	}
+};
+
+// A run with a plan, and the test files that T1 wrote. `message` replaces the output of a failed start
+// in the assertion.
+export function start(text = plan(), { config = APP, tests = true, message } = {}) {
+	const p = createProject({ config, files: { 'a.ts': '', 'runner.sh': RUNNER } });
+	const r = wc(p, ['state', 'start', '--plan', '-'], text);
+	assert.equal(r.status, 0, message ?? r.stdout + r.stderr);
+	if (tests) writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
+	writeFile(p.root, 'a.ts', 'export const stub = 1;\n');
+	return p;
 }

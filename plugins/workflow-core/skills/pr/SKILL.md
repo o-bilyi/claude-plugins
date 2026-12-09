@@ -38,7 +38,7 @@ For each touched repo:
 2. **Verify:** run `node "<wc>" check --since-base <units of this repo>`. If a check fails, tell the user,
    and ask if you can continue.
 3. **Docs:** if `node "<wc>" get docs` prints a docs section, run `node "<wc>" docs`.
-   - If the docs are out of date, follow `/workflow-core:docs`. It runs the `workflow-core:documenter`
+   - If the docs are out of date, read and follow `${CLAUDE_PLUGIN_ROOT}/skills/docs/SKILL.md`. It runs the `workflow-core:documenter`
      agent.
    - Commit the docs with the change before you push.
    - With `docs.mode` `require`, do not open the PR until the check passes. The user can also give a
