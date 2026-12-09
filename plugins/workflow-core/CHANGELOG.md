@@ -4,6 +4,20 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.21.0 - 2026-12-09
+
+### Changed
+
+- **The planner is always a subagent.** It ends each turn with a `SAY:`, `ASK:` or `PLAN:` block. The
+  main session relays the questions with `AskUserQuestion` and `SendMessage`, and writes the plan file.
+- **Short messages.** `wc.mjs say <understand|ask|report> -` checks a message against `writing.limits`
+  (8 points and 20 words for each point, by default) and prints it. The report details go to
+  `report.md` in the state dir.
+
+### Added
+
+- Config fields `models` (agent name → model) and `writing.limits`; the command `wc.mjs model <agent>`.
+
 ## 0.20.0 - 2026-12-09
 
 ### Changed (breaking for bug plans)

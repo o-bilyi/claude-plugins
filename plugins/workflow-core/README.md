@@ -65,8 +65,8 @@ only. See [docs/extras.md](docs/extras.md).
 ### A typical task
 
 1. Run `/workflow-core:init` once, and commit the config.
-2. Describe the task, or start plan mode. The planner does an interview in three phases, and writes no
-   plan before the first phase ends:
+2. Describe the task, or start plan mode. The planner subagent does an interview in three phases, and
+   writes no plan before the first phase ends. The main session relays its questions to you:
    1. Understanding: the planner sends its understanding of the task, and asks why you need it and how
       you will know that it works. You reply.
    2. Approaches (full mode only): two or three approaches with their costs, and the recommended one.

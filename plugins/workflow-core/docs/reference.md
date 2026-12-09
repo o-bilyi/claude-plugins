@@ -8,23 +8,24 @@ The config is `<project>/.claude/workflow.config.json`, v1. [design.md](design.m
 its appendix has one example for each project shape. A file without `"version": 1` is not valid. Run
 `/workflow-core:init` to write a new one.
 
-| Field                          | Default                                  | Meaning                                                                                            |
-| ------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `version`                      | required: `1`                            |                                                                                                    |
-| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`               | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                        |
-| `pr`                           | `{"titleFormat": "{summary}"}`           | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)      |
-| `repos.<dir>`                  | –                                        | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root) |
-| `units.<name>` / `app`         | –                                        | something checked on its own; `app` = a unit named `app` at `.`                                    |
-| `format`                       | –                                        | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`             |
-| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`)           | files that trigger the Stop hook / that `{code}` expands to                                        |
-| `process.maxRounds`            | `3`                                      | tester and review rounds before the workflow stops and asks                                        |
-| `process.testsFirst`           | `"full"`                                 | `full`, `always` or `off`: feature runs in full mode write the tests first                         |
-| `process.preflight`            | `branchTicket: true`, `baseline: "auto"` | check the branch for the ticket; record a baseline at preflight (`"off"` disables)                 |
-| `reviewers`                    | `[]`                                     | `{agent, paths}`: extra reviewer agents when their path prefixes are touched                       |
-| `planner.extraChecklist`       | `[]`                                     | extra interview items                                                                              |
-| `guards`                       | –                                        | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`   |
-| `docs`                         | – (off)                                  | optional docs check; see [Docs](extras.md#docs)                                                    |
-| `writing`                      | `{"style": "plain"}`                     | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules                |
+| Field                          | Default                                  | Meaning                                                                                                                            |
+| ------------------------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `version`                      | required: `1`                            |                                                                                                                                    |
+| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`               | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                                                        |
+| `pr`                           | `{"titleFormat": "{summary}"}`           | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)                                      |
+| `repos.<dir>`                  | –                                        | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root)                                 |
+| `units.<name>` / `app`         | –                                        | something checked on its own; `app` = a unit named `app` at `.`                                                                    |
+| `format`                       | –                                        | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`                                             |
+| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`)           | files that trigger the Stop hook / that `{code}` expands to                                                                        |
+| `process.maxRounds`            | `3`                                      | tester and review rounds before the workflow stops and asks                                                                        |
+| `process.testsFirst`           | `"full"`                                 | `full`, `always` or `off`: feature runs in full mode write the tests first                                                         |
+| `process.preflight`            | `branchTicket: true`, `baseline: "auto"` | check the branch for the ticket; record a baseline at preflight (`"off"` disables)                                                 |
+| `reviewers`                    | `[]`                                     | `{agent, paths}`: extra reviewer agents when their path prefixes are touched                                                       |
+| `planner.extraChecklist`       | `[]`                                     | extra interview items                                                                                                              |
+| `guards`                       | –                                        | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`                                   |
+| `docs`                         | – (off)                                  | optional docs check; see [Docs](extras.md#docs)                                                                                    |
+| `writing`                      | `{"style": "plain"}`                     | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules; `limits`: `{points, words}`, default 8 and 20 |
+| `models`                       | `{}`                                     | agent name → model. `wc.mjs model <agent>` prints it, and the workflow passes it to the Agent call                                 |
 
 **Unit:** these are the fields of a unit.
 
@@ -294,38 +295,40 @@ The tests also run `wc.mjs prose --strict` on the prompts and docs of the plugin
 
 Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUDE_PROJECT_DIR` wins.
 
-| Command                                                                | Does                                                                                                                                                    |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `doctor`                                                               | units outside git, unknown `repos` keys, missing binaries, unresolved bases                                                                             |
-| `units`                                                                | units grouped by repo, with base branch, PR target and state dir                                                                                        |
-| `touched [--since-base]`                                               | touched files per repo and the touched units                                                                                                            |
-| `table`                                                                | the verify table: one row per unit, then notes and `other` checks                                                                                       |
-| `get <dot.path>`                                                       | one normalized config value                                                                                                                             |
-| `config`                                                               | the normalized config as JSON                                                                                                                           |
-| `reviewers [--since-base]`                                             | `reviewers[]` agents whose paths are touched                                                                                                            |
-| `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                                                  |
-| `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                        |
-| `plan draft <file\|->`                                                 | keeps a version of the plan that the user sees, and prints the `plan check` result; exit 1 when there are problems                                      |
-| `red [--accept]`                                                       | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                             |
-| `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                            |
-| `scope [--plan <file\|->] [--since-base]`                              | touched files and dependency changes that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run |
-| `diffstat [--since-base]`                                              | added and deleted lines per repo, untracked files included; a file dirty at the baseline counts from its baseline content                               |
-| `preflight [unit…] [--force]`                                          | branch, ticket match, dirty files, then `baseline save`                                                                                                 |
-| `baseline save [unit…] [--force]` / `status` / `clear [unit…]`         | records, shows or removes the baseline                                                                                                                  |
-| `docs [--staged]`                                                      | docs check for the branch (default) or the staged commit; see [Docs](extras.md#docs)                                                                    |
-| `state` / `state get <key>` / `state set <key=value…>` / `state clear` | the open workflow run: mode, phase, round, pass, plan, branches, findings                                                                               |
-| `state start [quick\|full] [--plan <file\|->]`                         | starts a run after the approval of the plan                                                                                                             |
-| `state round`                                                          | counts one more round; exit 1 when the run has no more rounds                                                                                           |
-| `state review -`                                                       | records the findings of a review pass (JSON on stdin), prints `NEXT:`                                                                                   |
-| `state step <Sn> done`                                                 | records a step of the plan as done, prints `NEXT:` with the next step of the task (exit 2: not a step of the plan)                                      |
-| `state task <Tn\|final>`                                               | starts a task or the final review: `round` goes to 0 (exit 2: not a task of the plan)                                                                   |
-| `state dispute -`                                                      | records the disputes of the implementer (JSON `[{"id","evidence"}]` on stdin); exit 2: an ID that is not a blocking finding of the last pass            |
-| `state cause confirmed\|refuted -`                                     | records the check of the root cause of a bug run (evidence on stdin), prints `NEXT:`; exit 2: not a bug run                                             |
-| `state note -`                                                         | records a note, for example a decision of the user (text on stdin)                                                                                      |
-| `state progress [--json]`                                              | the ledger: done steps, next step, current task, open blocking findings                                                                                 |
-| `metrics` / `metrics record -`                                         | summary of finished runs / record the run (JSON on stdin)                                                                                               |
-| `writing`                                                              | the writing rules for the prompts: STE rules and the project guide (no config needed)                                                                   |
-| `prose <file\|-…> [--strict]` / `prose --rules`                        | STE-lite writing check (no config needed) / print the rules                                                                                             |
+| Command                                                                | Does                                                                                                                                                             |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doctor`                                                               | units outside git, unknown `repos` keys, missing binaries, unresolved bases                                                                                      |
+| `units`                                                                | units grouped by repo, with base branch, PR target and state dir                                                                                                 |
+| `touched [--since-base]`                                               | touched files per repo and the touched units                                                                                                                     |
+| `table`                                                                | the verify table: one row per unit, then notes and `other` checks                                                                                                |
+| `get <dot.path>`                                                       | one normalized config value                                                                                                                                      |
+| `config`                                                               | the normalized config as JSON                                                                                                                                    |
+| `reviewers [--since-base]`                                             | `reviewers[]` agents whose paths are touched                                                                                                                     |
+| `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                                                           |
+| `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                                 |
+| `plan draft <file\|->`                                                 | keeps a version of the plan that the user sees, and prints the `plan check` result; exit 1 when there are problems                                               |
+| `red [--accept]`                                                       | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                                      |
+| `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                                     |
+| `scope [--plan <file\|->] [--since-base]`                              | touched files and dependency changes that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run          |
+| `diffstat [--since-base]`                                              | added and deleted lines per repo, untracked files included; a file dirty at the baseline counts from its baseline content                                        |
+| `preflight [unit…] [--force]`                                          | branch, ticket match, dirty files, then `baseline save`                                                                                                          |
+| `baseline save [unit…] [--force]` / `status` / `clear [unit…]`         | records, shows or removes the baseline                                                                                                                           |
+| `docs [--staged]`                                                      | docs check for the branch (default) or the staged commit; see [Docs](extras.md#docs)                                                                             |
+| `state` / `state get <key>` / `state set <key=value…>` / `state clear` | the open workflow run: mode, phase, round, pass, plan, branches, findings                                                                                        |
+| `state start [quick\|full] [--plan <file\|->]`                         | starts a run after the approval of the plan                                                                                                                      |
+| `state round`                                                          | counts one more round; exit 1 when the run has no more rounds                                                                                                    |
+| `state review -`                                                       | records the findings of a review pass (JSON on stdin), prints `NEXT:`                                                                                            |
+| `state step <Sn> done`                                                 | records a step of the plan as done, prints `NEXT:` with the next step of the task (exit 2: not a step of the plan)                                               |
+| `state task <Tn\|final>`                                               | starts a task or the final review: `round` goes to 0 (exit 2: not a task of the plan)                                                                            |
+| `state dispute -`                                                      | records the disputes of the implementer (JSON `[{"id","evidence"}]` on stdin); exit 2: an ID that is not a blocking finding of the last pass                     |
+| `state cause confirmed\|refuted -`                                     | records the check of the root cause of a bug run (evidence on stdin), prints `NEXT:`; exit 2: not a bug run                                                      |
+| `state note -`                                                         | records a note, for example a decision of the user (text on stdin)                                                                                               |
+| `state progress [--json]`                                              | the ledger: done steps, next step, current task, open blocking findings                                                                                          |
+| `metrics` / `metrics record -`                                         | summary of finished runs / record the run (JSON on stdin)                                                                                                        |
+| `writing`                                                              | the writing rules for the prompts: STE rules and the project guide (no config needed)                                                                            |
+| `say <understand\|ask\|report> -`                                      | check a message (JSON `{points, question?, details?}` on stdin) against `writing.limits` and print it. `report` writes `details` to `report.md` in the state dir |
+| `model <agent>`                                                        | print the model of the agent from `models`, or nothing (exit 0)                                                                                                  |
+| `prose <file\|-…> [--strict]` / `prose --rules`                        | STE-lite writing check (no config needed) / print the rules                                                                                                      |
 
 <!-- prose-ignore -->
 

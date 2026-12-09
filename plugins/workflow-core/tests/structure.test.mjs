@@ -32,7 +32,7 @@ const steFiles = [...prompts, 'README.md', 'docs/reference.md', 'docs/extras.md'
 function wcSubcommands() {
 	const source = read('scripts/wc.mjs');
 	const names = new Set([...source.matchAll(/command === '(\w+)'/g)].map(m => m[1]));
-	for (const m of source.matchAll(/^\t\t(\w+): (?:async )?model =>/gm)) names.add(m[1]);
+	for (const m of source.matchAll(/^\t\t(\w+): (?:async )?(?:model|\(\)) =>/gm)) names.add(m[1]);
 	return names;
 }
 
@@ -290,7 +290,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.20.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.20.0');
+	test('plugin.json is version 0.21.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.21.0');
 	});
 });
