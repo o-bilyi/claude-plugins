@@ -114,8 +114,9 @@ export function readLog(log) {
 }
 
 // Runs one of the real scripts with CLAUDE_PROJECT_DIR set to `root`.
-export function runScript(script, args = [], { root, input = '', env = {} } = {}) {
+export function runScript(script, args = [], { root, input = '', env = {}, cwd } = {}) {
 	return spawnSync(process.execPath, [join(SCRIPTS, script), ...args], {
+		cwd,
 		input,
 		encoding: 'utf8',
 		env: { ...process.env, CLAUDE_PROJECT_DIR: root, STUB_FAIL: '', ...env },
