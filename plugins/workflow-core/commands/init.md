@@ -55,8 +55,15 @@ Git always runs per repo: `git -C <repo> …`.
      `Cargo.toml` → `cargo check`, `cargo clippy`, `cargo test`. Set `extensions` to match.
 
 4. **Format:** add a top-level `format` only when the project has a formatter.
+   - The hook runs `<command> <files>`. Thus the command must accept a list of files.
    - Prettier: `./node_modules/.bin/prettier --write --ignore-unknown`, with `"extensions": ["*"]`.
+   - Python: `ruff format` (or `.venv/bin/ruff format`), or `black -q`. Set `extensions` to `["py"]`.
+   - Go: `gofmt -w`, not `go fmt`. Set `extensions` to `["go"]`.
+   - Rust: `rustfmt --edition <edition>`, with the edition from `Cargo.toml`, not `cargo fmt`. Set
+     `extensions` to `["rs"]`.
    - When each repo of a workspace has its own prettier, add `"runFrom": "repo"`.
+   - When the units use different languages, write a `format` in each unit with `"runFrom": "unit"`.
+     Then do not add a top-level `format`.
 
 5. **Repos and branches:** do not set `baseBranch`. It comes from the `origin/HEAD` of each repo.
    - Look for branches like `develop`, `staging` or `qa` with `git -C <repo> branch -r`.

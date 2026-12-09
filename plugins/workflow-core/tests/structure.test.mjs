@@ -119,9 +119,12 @@ describe('references', () => {
 	});
 
 	test('git runs per repo in every prompt', () => {
+		const forbidden = ['stash', 'checkout', 'reset', 'restore'];
 		for (const file of prompts) {
+			const allowed =
+				file === 'agents/implementer.md' ? ['-C', 'init', ...forbidden] : ['-C', 'init'];
 			for (const m of read(file).matchAll(/`git ([\w-]+)/g)) {
-				assert.ok(['-C', 'init'].includes(m[1]), `${file}: git ${m[1]}`);
+				assert.ok(allowed.includes(m[1]), `${file}: git ${m[1]}`);
 			}
 		}
 	});
@@ -210,6 +213,17 @@ describe('contracts', () => {
 		assert.ok(read('agents/reviewer.md').includes('confirms'));
 	});
 
+	test('A6: the implementer never runs git commands that change the work tree', () => {
+		assert.ok(read('agents/implementer.md').includes('`git stash`'));
+	});
+
+	test('A7: init proposes a formatter for each language and a format in each unit', () => {
+		const text = read('commands/init.md').replace(/\s+/g, ' ');
+		for (const part of ['ruff format', 'black', 'gofmt -w', 'rustfmt', 'a `format` in each unit']) {
+			assert.ok(text.includes(part), part);
+		}
+	});
+
 	test('the workflow keeps run state, checks scope, reviews in parallel and records metrics', () => {
 		const text = read('skills/feature-workflow/SKILL.md').replace(/\s+/g, ' ');
 		for (const part of [
@@ -268,7 +282,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.17.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.17.0');
+	test('plugin.json is version 0.17.1', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.17.1');
 	});
 });

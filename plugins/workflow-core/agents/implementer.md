@@ -83,6 +83,8 @@ style of the project, not these rules.
 - Change the files that were dirty before the task started (the preflight list), unless the plan names
   them.
 - Run git at the project root. Always use `git -C <repo> …`.
+- Run git commands that change the work tree or the index, such as `git stash`, `git checkout`,
+  `git reset` and `git restore`.
 
 If a step is not clear, or it conflicts with the code, stop and report. Also stop and report when the
 correct fix changes the plan. Do not improvise.
