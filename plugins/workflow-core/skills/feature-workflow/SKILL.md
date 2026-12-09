@@ -47,11 +47,19 @@ The tester then reports that it did not run the checks. Tell the user that in th
 | Phase       | Continue at                                                             |
 | ----------- | ----------------------------------------------------------------------- |
 | `preflight` | step 3                                                                  |
-| `implement` | step 4. Tell `implementer` that some steps can be complete.             |
+| `implement` | step 4. Tell the new implementer which steps are finished.              |
 |             | In a bug fix without a `repro` value in `state`, do step 4.1 first.     |
-| `fix`       | step 5.1. Send the last failures or findings again first.               |
+| `fix`       | step 5.1. Give the last failures or findings to the fresh implementer.  |
 | `review`    | the `next` value of the run: `fix` is step 5.5, `ask` is "Stop and ask" |
 | `report`    | step 6                                                                  |
+
+To find the place, run `node "<wc>" state progress`. It shows the current task, the finished steps,
+the first open step and the open blocking findings. Continue at the current task and at the first open
+step. `state task <Tn>` for the current task keeps its rounds.
+
+The agents of the old session are gone. In `implement`, start a fresh implementer (step 4). In `fix` and
+`review`, start a fresh `implementer-fix` (step 5.5). Give it the open blocking findings, or the last
+tester failures.
 
 ## 1. Plan
 
@@ -83,7 +91,7 @@ each repo.
 
 ## 3. Preflight
 
-Run `node "<wc>" preflight <units from the plan>` one time for each task. It saves the baseline, unless
+Run `node "<wc>" preflight <units from the plan>` one time for each run. It saves the baseline, unless
 `process.preflight.baseline` is `off`. It also moves the run to `implement`.
 
 - **Branch:** when it prints `ticket: missing`, or the ticket is not the ticket of the plan, ask the user
@@ -94,42 +102,54 @@ Run `node "<wc>" preflight <units from the plan>` one time for each task. It sav
 
 ## 4. Implement
 
-Do not write the code in the main session. Start the `workflow-core:implementer` agent one time. Give it:
+Do not write the code in the main session. When the plan has a `## Tasks` part, do these steps for each
+task in order. Without a `## Tasks` part, the plan is one task, and you start one implementer.
 
-- `name: "implementer"`;
-- the full plan text and the plan file path;
-- the `<wc>` path;
-- the list of dirty files from preflight.
+1. With a `## Tasks` part, run `node "<wc>" state task <Tn>`. It sets the round count of the task to 0.
+2. Start a fresh `workflow-core:implementer` agent. Give it:
+   - `name: "implementer-<Tn>"` (`name: "implementer"` for a plan without tasks);
+   - the full plan text, the plan file path, the task ID and the steps of the task;
+   - the `<wc>` path;
+   - the list of dirty files from preflight;
+   - when you continue a run, the finished steps.
 
-Always continue that same `implementer` with SendMessage. Never start a second one in the same session.
-If it stops with a question, ask the user. Send the answer with SendMessage to `implementer`.
+   The implementer runs `node "<wc>" state step <Sn> done` after each step. The ledger then shows the
+   steps that it finished.
+
+3. Run step 5.1 (test) for this task. When the tester passes, go to the next task.
+
+After the last task passes, run `node "<wc>" state task final`. Run the tester once more (5.1), and
+`repro` in a bug fix. Then do the rest of step 5: scope, coverage and the review pass.
+
+Continue the same implementer of a task with SendMessage. Never start a second one for the same task.
+If it stops with a question, ask the user. Send the answer with SendMessage to that implementer.
 
 ### 4.1 Bug fix: show the bug first
 
-In a bug fix, tell `implementer` to do only S1: the test that shows the bug. Then run
+In a bug fix, do this in the first task. Tell its implementer to do only S1: the test that shows the bug. Then run
 `node "<wc>" repro`. It runs the command of the `## Reproduction` part.
 
-- `NEXT: fix`: the test fails, so it shows the bug. Tell `implementer` to do the other steps.
+- `NEXT: fix`: the test fails, so it shows the bug. Tell the implementer to do the other steps.
 - `NEXT: ask`: the command passes before the fix, or the reproduction is manual. Go to "Stop and ask".
   For a manual reproduction, ask the user to do the steps before the fix and after it.
 
 ## 5. Test and review loop
 
-A round is one SendMessage of failures or findings to `implementer`. Before each round, run
+A round is one SendMessage of failures or findings to an implementer. Before each round, run
 `node "<wc>" state round`. Exit 1 means that the run has no more rounds: go to "Stop and ask". The first tester run
-and the first review are free.
+and the first review are free. `state task` counts the rounds again: each task, and the final review, has
+`process.maxRounds` rounds.
 
 1. **Test.** Run `workflow-core:tester` with the `<wc>` path.
    - On `RESULT: FAIL`, run `state round`. Then send the `caused` and `unsure` failures, word for word, to
-     `implementer`. Then run the tester again.
-   - Tell the user about the `## Flaky` tests, but do not send them to `implementer`.
+     the implementer of the task. Then run the tester again.
+   - Tell the user about the `## Flaky` tests, but do not send them to the implementer.
    - In a bug fix, on `RESULT: PASS`, run `node "<wc>" repro` before the scope check. `NEXT: continue`
-     means that the bug is gone. On exit 1, run `state round`, and send its output to `implementer`.
+     means that the bug is gone. On exit 1, run `state round`, and send its output to the implementer of the task.
      `NEXT: ask` means that the reproduction files changed after they failed: go to "Stop and ask".
-   - On `RESULT: PASS`, also run `node "<wc>" coverage` (in a bug fix, after `repro`). It lists the
-     acceptance criteria that no touched test names by ID. It does not cost a round. Give its report to
-     the reviewers.
-2. **Scope.** When the tester passes, run `node "<wc>" scope`. Give its report to the reviewers.
+2. **Scope.** After `state task final` and a passing tester run (5.1), run `node "<wc>" coverage` (in a
+   bug fix, after `repro`). It lists the acceptance criteria that no touched test names by ID. It does
+   not cost a round. Then run `node "<wc>" scope`. Give both reports to the reviewers.
    - It lists the touched files that the plan does not name, and the touched files that the plan puts
      out of scope. It also lists the dependency changes in `package.json`, `go.mod` and
      `requirements.txt` that the plan does not name.
@@ -157,7 +177,8 @@ and the first review are free.
 
 5. **Next.**
    - `NEXT: fix`: run `state round`. Then send all blocking findings with their IDs, word for word, to
-     `implementer`. Then go to step 5.1.
+     `implementer-fix`. Then go to step 5.1. For the first findings, start a fresh `implementer-fix`
+     with the prompt of step 4, but with no task ID and no `state step`. Later review rounds go to it with SendMessage.
    - `NEXT: ask`: go to "Stop and ask".
    - `NEXT: report`: go to step 6.
 6. "Should fix" items and nits go in the report. They never start a round.
@@ -168,10 +189,17 @@ Stop and ask the user what to do in these cases:
 
 - A `wc.mjs` command prints `NEXT: ask`: the run has no more rounds, or the same blocking finding is in the last
   three review passes.
-- `implementer` reports that the correct fix changes the plan.
+- An implementer reports that the correct fix changes the plan.
 - `repro` prints `NEXT: ask`.
 
-The user can fix it in the main session, change the plan, or accept the change as it is.
+The user can fix it in the main session, change the plan, or accept the change as it is. After the user
+decides, record the decision. Give the text on stdin:
+
+```bash
+node "<wc>" state note - <<'EOF'
+<the decision of the user>
+EOF
+```
 
 ## 6. Report
 
@@ -186,7 +214,7 @@ Run `node "<wc>" diffstat`. Then report:
 - The last `COVERAGE:` line, and the manual criteria for the user to check.
 - The `REVIEW:` lines and the "should fix" items.
 - The pre-existing failures, in a separate list.
-- The **Reused** and **Duplication found** sections of `implementer`, and what it was not sure about.
+- The **Reused** and **Duplication found** sections of each implementer, and what it was not sure about.
 - The open questions.
 
 Then record the run. The script adds the mode, the kind, the rounds, the time of each phase, the size,

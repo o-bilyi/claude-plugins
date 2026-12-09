@@ -57,6 +57,25 @@ function ids(text, letter) {
 	return text.split('\n').flatMap(line => line.match(re)?.[1] ?? []);
 }
 
+// The step IDs of a plan (S1, S2 and so on), in the order of the plan.
+export const stepIds = text =>
+	ids(
+		parts(text ?? '')
+			.map(p => p.body)
+			.join('\n'),
+		'S'
+	);
+
+// The `## Tasks` part: lines such as `T1: S1, S2`. An empty list when the plan has no such part.
+export function tasks(text) {
+	const part = findPart(parts(text ?? ''), /^tasks$/i);
+	const re = /^\s*(?:[-*]|\d+\.)?\s*\**\s*(T\d+)\b\**\s*:(.*)$/;
+	return (part?.body.split('\n') ?? []).flatMap(line => {
+		const m = line.match(re);
+		return m ? [{ id: m[1], steps: m[2].match(/\bS\d+\b/g) ?? [] }] : [];
+	});
+}
+
 // The acceptance criteria of a plan. A criterion with "(manual)" on its line needs no test.
 export function criteria(text) {
 	const re = /^\s*(?:[-*]|\d+\.)?\s*\**\s*(A\d+)\b(.*)$/;
@@ -98,11 +117,25 @@ export function checkPlan(model, text, { mode, kind } = {}) {
 	else if (!planMode) add('the `## Execution` part has no `Mode: quick|full` line');
 	if (!PLAN_KINDS.includes(chosenKind)) add(`Kind must be one of ${PLAN_KINDS.join(', ')}`);
 
-	const steps = ids(all, 'S');
+	const steps = stepIds(text);
 	const criteria = ids(all, 'A');
 	if (steps.length === 0) add('no steps with the IDs S1, S2 and so on');
 	if (criteria.length === 0) add('no acceptance criteria with the IDs A1, A2 and so on');
 	for (const id of duplicates([...steps, ...criteria])) add(`the ID ${id} is used two times`);
+
+	const taskList = tasks(text);
+	const taskSteps = taskList.flatMap(t => t.steps);
+	for (const id of duplicates(taskList.map(t => t.id))) add(`the task ${id} is used two times`);
+	for (const t of taskList) {
+		for (const id of t.steps.filter(id => !steps.includes(id))) {
+			add(`the task ${t.id} has the unknown step ${id}`);
+		}
+	}
+	if (taskList.length) {
+		for (const id of steps.filter(id => !taskSteps.includes(id)))
+			add(`the step ${id} is in no task`);
+		for (const id of duplicates(taskSteps)) add(`the step ${id} is in two tasks`);
+	}
 
 	if (!findPart(list, /\breuse map\b/i)) add('no Reuse map part');
 	const outOfScope = findPart(list, /\b(out of scope|non-goals?)\b/i);

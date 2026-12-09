@@ -1,6 +1,6 @@
 import { reproduction } from './plan.mjs';
 import { excerpt, runCommand } from './run.mjs';
-import { readRun, writeRun } from './runstate.mjs';
+import { addEvent, readRun, writeRun } from './runstate.mjs';
 import { touched } from './touched.mjs';
 
 // The touched files as `<sha> <path>` entries, by path.
@@ -21,6 +21,7 @@ export async function runRepro(model, dir, planText) {
 	const run = readRun(dir);
 	const ask = (status, reason, extra = {}) => {
 		run.asked = true;
+		addEvent(run, 'repro', `${status}: ${reason}`);
 		writeRun(dir, run);
 		return { status, next: 'ask', reason, ok: true, ...extra };
 	};
@@ -41,6 +42,7 @@ export async function runRepro(model, dir, planText) {
 			});
 		}
 		run.repro = { status: 'reproduced', at: new Date().toISOString(), files: [...now.values()] };
+		addEvent(run, 'repro', 'reproduced');
 		writeRun(dir, run);
 		return { status: 'reproduced', next: 'fix', ok: true, output };
 	}
@@ -56,6 +58,7 @@ export async function runRepro(model, dir, planText) {
 		);
 	}
 	run.repro.status = passed ? 'fixed' : 'still-failing';
+	addEvent(run, 'repro', run.repro.status);
 	writeRun(dir, run);
 	if (passed) return { status: 'fixed', next: 'continue', ok: true };
 	return { status: 'still-failing', next: 'fix', ok: false, output };

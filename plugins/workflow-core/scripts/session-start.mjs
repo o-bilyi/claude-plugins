@@ -3,7 +3,14 @@ import { baselineErrorCount } from './lib/baseline.mjs';
 import { findRoot, loadConfig } from './lib/config.mjs';
 import { git } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
-import { projectState, readRun, repoBranches } from './lib/runstate.mjs';
+import {
+	progress,
+	progressFile,
+	projectState,
+	readPlan,
+	readRun,
+	repoBranches,
+} from './lib/runstate.mjs';
 import { touched } from './lib/touched.mjs';
 
 function main() {
@@ -30,6 +37,12 @@ function main() {
 	if (run.phase && run.phase !== 'done') {
 		const round = run.round === undefined ? '' : ` round=${run.round}`;
 		const plan = run.plan ? ` plan=${run.plan}` : '';
+		const dir = projectState(model);
+		const steps = progress(run, readPlan(dir));
+		const done = steps.all.length
+			? ` steps=${steps.done.length}/${steps.all.length}${steps.next ? ` next=${steps.next}` : ''}`
+			: '';
+		const task = run.task ? ` task=${run.task}` : '';
 		const now = repoBranches(model);
 		const other = Object.entries(run.branches ?? {}).filter(
 			([key, b]) => now[key] && now[key] !== b
@@ -38,7 +51,7 @@ function main() {
 			? ` on another branch (${other.map(([key, b]) => `${key}: ${b}`).join(', ')})`
 			: '';
 		console.log(
-			`workflow run in progress${where}: mode=${run.mode ?? '?'}${run.kind === 'bug' ? ' kind=bug' : ''} phase=${run.phase}${round}${plan} (wc.mjs state shows it; resume or clear it)`
+			`workflow run in progress${where}: mode=${run.mode ?? '?'}${run.kind === 'bug' ? ' kind=bug' : ''} phase=${run.phase}${round}${plan}${done}${task} (wc.mjs state shows it; ledger ${progressFile(dir)}; resume or clear it)`
 		);
 	}
 }

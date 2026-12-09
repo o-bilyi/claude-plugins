@@ -665,3 +665,170 @@ describe('config writing section', () => {
 		assert.match(r.stderr, /writing\.style must be one of plain, ste100/);
 	});
 });
+
+describe('wc.mjs progress ledger', () => {
+	const STEPS = '- S2 two\n- S3 three';
+	const TASKS = `${STEPS}\n## Tasks\n- T1: S1, S2\n- T2: S3`;
+	const startWith = (config, extra) => {
+		const p = createProject({ config, files: { 'a.ts': '' } });
+		assert.equal(wc(p, ['state', 'start', '--plan', '-'], plan({ extra })).status, 0);
+		return p;
+	};
+	const ledger = p => join(p.realRoot, '.git/workflow-core/progress.md');
+	const progress = p => json(wc(p, ['state', 'progress', '--json']));
+
+	test('A1: state step records a step and gives the next step', () => {
+		const p = startWith(APP, STEPS);
+		const r = wc(p, ['state', 'step', 'S2', 'done']);
+		assert.equal(r.status, 0);
+		assert.match(r.stdout, /NEXT: S1/);
+		const result = progress(p);
+		assert.deepEqual(result.done, ['S2']);
+		assert.equal(result.next, 'S1');
+	});
+
+	test('A2: state step with an unknown step exits 2 and keeps the run', () => {
+		const p = startWith(APP, STEPS);
+		const before = wc(p, ['state', '--json']).stdout;
+		const r = wc(p, ['state', 'step', 'S9', 'done']);
+		assert.equal(r.status, 2);
+		assert.match(r.stderr, /S9 is not a step/);
+		assert.equal(wc(p, ['state', '--json']).stdout, before);
+	});
+
+	test('A3: the commands add one event each, and the ledger lists them in order', () => {
+		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		const text = plan({ kind: 'bug', extra: '## Reproduction\nManual: open the page' });
+		wc(p, ['state', 'start', '--plan', '-'], text);
+		wc(p, ['preflight']);
+		wc(p, ['state', 'round']);
+		review(p, [finding()]);
+		wc(p, ['repro']);
+		wc(p, ['state', 'note', '-'], 'the user chose B');
+		const events = json(wc(p, ['state', '--json'])).events;
+		assert.deepEqual(
+			events.map(e => e.type),
+			['start', 'phase', 'round', 'review', 'repro', 'note']
+		);
+		assert.equal(events[5].text, 'the user chose B');
+		const lines = readFileSync(ledger(p), 'utf8')
+			.split('\n')
+			.filter(l => /^- \d{4}-\d\d-\d\dT[\d:.]+Z /.test(l));
+		assert.deepEqual(
+			lines.map(l => l.match(/Z (\w+):/)[1]),
+			['start', 'phase', 'round', 'review', 'repro', 'note']
+		);
+		assert.equal(wc(p, ['state', 'note', '-'], '  \n').status, 2);
+	});
+
+	test('A4: the ledger follows each write; clear removes it; metrics record keeps it', () => {
+		const p = startWith(APP, STEPS);
+		assert.match(readFileSync(ledger(p), 'utf8'), /- \[ \] S1/);
+		wc(p, ['state', 'step', 'S1', 'done']);
+		assert.match(readFileSync(ledger(p), 'utf8'), /- \[x\] S1/);
+		assert.equal(wc(p, ['metrics', 'record', '-'], '{}').status, 0);
+		assert.equal(existsSync(ledger(p)), true);
+		assert.match(readFileSync(ledger(p), 'utf8'), /phase: done/);
+		wc(p, ['state', 'clear']);
+		assert.equal(existsSync(ledger(p)), false);
+	});
+
+	test('A5: plan check reports task problems', () => {
+		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		const extra = `${STEPS}\n## Tasks\n- T1: S1, S2\n- T1: S2, S9`;
+		const r = wc(p, ['plan', 'check', '--plan', '-'], plan({ extra }));
+		assert.equal(r.status, 1);
+		for (const re of [
+			/the task T1 is used two times/,
+			/the task T1 has the unknown step S9/,
+			/the step S3 is in no task/,
+			/the step S2 is in two tasks/,
+		]) {
+			assert.match(r.stdout, re);
+		}
+	});
+
+	test('A6: a plan without tasks, and a plan with good tasks, have no task problem', () => {
+		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		assert.equal(wc(p, ['plan', 'check', '--plan', '-'], plan({ extra: STEPS })).status, 0);
+		assert.equal(wc(p, ['plan', 'check', '--plan', '-'], plan({ extra: TASKS })).status, 0);
+	});
+
+	test('A7: state task resets the round, and metrics counts the rounds of all tasks', () => {
+		const p = startWith({ ...APP, process: { maxRounds: 2 } }, TASKS);
+		wc(p, ['state', 'round']);
+		wc(p, ['state', 'round']);
+		assert.equal(wc(p, ['state', 'round']).status, 1);
+		assert.equal(wc(p, ['state', 'task', 'T2']).status, 0);
+		const run = json(wc(p, ['state', '--json']));
+		assert.equal(run.round, 0);
+		assert.equal(run.task, 'T2');
+		assert.equal(run.phase, 'implement');
+		assert.equal(wc(p, ['state', 'round']).status, 0);
+		assert.equal(wc(p, ['state', 'round']).status, 0);
+		wc(p, ['state', 'task', 'final']);
+		assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'review\n');
+		wc(p, ['state', 'round']);
+		assert.equal(json(wc(p, ['metrics', 'record', '-', '--json'], '{}')).rounds, 5);
+	});
+
+	test('A7: state task for the current task keeps the rounds', () => {
+		const p = startWith({ ...APP, process: { maxRounds: 2 } }, TASKS);
+		wc(p, ['state', 'task', 'T1']);
+		wc(p, ['state', 'round']);
+		assert.equal(wc(p, ['state', 'task', 'T1']).status, 0);
+		assert.equal(wc(p, ['state', 'get', 'round']).stdout, '1\n');
+		assert.equal(json(wc(p, ['state', '--json'])).roundsTotal, 0);
+	});
+
+	test('A3: a multi-line note is one line in the ledger', () => {
+		const p = startWith(APP, STEPS);
+		wc(p, ['state', 'note', '-'], 'one\ntwo');
+		assert.match(readFileSync(ledger(p), 'utf8'), /note: one; two\n/);
+	});
+
+	test('A3: state set without a run writes no ledger', () => {
+		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		wc(p, ['state', 'set', 'k=v']);
+		assert.equal(existsSync(ledger(p)), false);
+	});
+
+	test('A8: state task with an unknown task exits 2', () => {
+		const p = startWith(APP, TASKS);
+		const r = wc(p, ['state', 'task', 'T9']);
+		assert.equal(r.status, 2);
+		assert.match(r.stderr, /T9 is not a task/);
+		assert.equal(wc(p, ['state', 'get', 'task']).status, 1);
+		const none = startWith(APP, STEPS);
+		assert.equal(wc(none, ['state', 'task', 'T1']).status, 2);
+		assert.equal(wc(none, ['state', 'task', 'final']).status, 0);
+	});
+
+	test('A9: session start shows the steps, the next step, the task and the ledger', () => {
+		const p = startWith(APP, TASKS);
+		wc(p, ['state', 'step', 'S1', 'done']);
+		wc(p, ['state', 'task', 'T1']);
+		const out = runScript('session-start.mjs', [], { root: p.root }).stdout;
+		assert.match(out, /steps=1\/3 next=S2 task=T1 /);
+		assert.ok(out.includes(ledger(p)));
+		for (const id of ['S2', 'S3']) wc(p, ['state', 'step', id, 'done']);
+		const all = runScript('session-start.mjs', [], { root: p.root }).stdout;
+		assert.match(all, /steps=3\/3 task=T1/);
+		assert.doesNotMatch(all, /next=/);
+	});
+
+	test('A10: progress shows the open blocking findings of the last review pass', () => {
+		const p = startWith(APP, STEPS);
+		review(p, [finding(), finding({ id: 'reviewer F1', severity: 'should-fix' })]);
+		assert.deepEqual(
+			progress(p).blocking.map(f => f.id),
+			['reviewer B1']
+		);
+		assert.match(
+			wc(p, ['state', 'progress']).stdout,
+			/## Open blocking findings\n\n- reviewer B1 a\.ts:3/
+		);
+		review(p, []);
+		assert.deepEqual(progress(p).blocking, []);
+	});
+});
