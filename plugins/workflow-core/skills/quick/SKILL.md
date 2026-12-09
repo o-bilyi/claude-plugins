@@ -17,6 +17,10 @@ between units, no data or schema, no security or authorization, and no dependenc
 2. `node "<wc>" scope` counts the touched units and files after each tester pass. It also finds the dependency changes. When it prints
    `MODE: full`, it changed the run to full mode. Tell the user, and continue in full mode.
 
+Quick mode asks at most two questions. The understanding message that starts the interview counts as one
+of the two questions. There is no approaches phase. The plan has an `## Interview` part with a `Why:`
+line.
+
 What quick mode keeps from the full workflow:
 
 - the reuse map, the reference implementation and the acceptance criteria in the plan;

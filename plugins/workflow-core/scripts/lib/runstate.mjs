@@ -1,12 +1,14 @@
+import { createHash } from 'node:crypto';
 import {
 	appendFileSync,
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { commonGitPath, git } from './git.mjs';
 import { stepIds, tasks } from './plan.mjs';
 
@@ -14,6 +16,7 @@ const RUN_FILE = 'run.json';
 const PLAN_FILE = 'plan.md';
 const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
+const DRAFTS_DIR = 'drafts';
 const MODES = ['quick', 'full'];
 const REPEAT_PASSES = 3;
 
@@ -120,10 +123,53 @@ export function repoBranches(model) {
 	return branches;
 }
 
-// Starts a new run after the plan is approved. It keeps a copy of the plan for `scope`.
+// The drafts of a plan: one file for each version that the user saw, in the order of saving.
+// The file name starts with a hash of the plan path, so a plan file has its own drafts.
+const draftPrefix = plan =>
+	`${createHash('sha1')
+		.update(plan ? resolve(plan) : '')
+		.digest('hex')
+		.slice(0, 12)}-`;
+
+function draftFiles(dir, plan) {
+	const drafts = join(dir, DRAFTS_DIR);
+	if (!existsSync(drafts)) return [];
+	const prefix = draftPrefix(plan);
+	return readdirSync(drafts)
+		.filter(name => name.startsWith(prefix))
+		.sort()
+		.map(name => join(drafts, name));
+}
+
+export function saveDraft(dir, plan, text) {
+	if (!dir) throw new Error('no git state directory for the plan drafts');
+	const next = draftFiles(dir, plan).length + 1;
+	const file = join(dir, DRAFTS_DIR, `${draftPrefix(plan)}${String(next).padStart(4, '0')}.md`);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, text);
+	return next;
+}
+
+// The lines that differ between two texts, counted both ways.
+function changedLines(a, b) {
+	const counts = new Map();
+	for (const line of a.split('\n')) counts.set(line, (counts.get(line) ?? 0) + 1);
+	for (const line of b.split('\n')) counts.set(line, (counts.get(line) ?? 0) - 1);
+	return [...counts.values()].reduce((n, c) => n + Math.abs(c), 0);
+}
+
+// Starts a new run after the plan is approved. It keeps a copy of the plan for `scope`. The drafts of
+// the same plan file give `planChanges` and `planDiff`, and go away; the drafts of other plan files stay.
 export function startRun(dir, model, { mode, plan, planText, kind = 'feature' }) {
 	const chosen = mode ?? planMode(planText) ?? 'full';
 	if (!MODES.includes(chosen)) throw new Error(`mode must be one of ${MODES.join(', ')}`);
+	const drafts = draftFiles(dir, plan);
+	const planChanges = drafts.length ? drafts.length - 1 : null;
+	const planDiff =
+		drafts.length && planText !== undefined
+			? changedLines(readFileSync(drafts[0], 'utf8'), planText)
+			: null;
+	for (const file of drafts) rmSync(file, { force: true });
 	clearRun(dir);
 	mkdirSync(dir, { recursive: true });
 	if (planText) writeFileSync(join(dir, PLAN_FILE), planText);
@@ -134,6 +180,8 @@ export function startRun(dir, model, { mode, plan, planText, kind = 'feature' })
 		round: 0,
 		pass: 0,
 		plan: plan ?? null,
+		planChanges,
+		planDiff,
 		branches: repoBranches(model),
 		findings: [],
 		startedAt: new Date().toISOString(),
@@ -474,6 +522,8 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 		kind: run.kind ?? 'feature',
 		rounds: (run.roundsTotal ?? 0) + (run.round ?? 0),
 		passes: run.pass ?? 0,
+		planChanges: run.planChanges ?? null,
+		planDiff: run.planDiff ?? null,
 		...input,
 		added: size.added,
 		deleted: size.deleted,
@@ -540,6 +590,7 @@ export function summarizeMetrics(entries) {
 	const kinds = {};
 	for (const e of entries) kinds[e.kind ?? 'feature'] = (kinds[e.kind ?? 'feature'] ?? 0) + 1;
 	const ratios = entries.map(e => e.ratio).filter(r => typeof r === 'number');
+	const planChanges = entries.map(e => e.planChanges).filter(n => typeof n === 'number');
 	const timed = entries.filter(e => typeof e.seconds === 'number');
 	const phases = {};
 	for (const e of timed) {
@@ -556,6 +607,7 @@ export function summarizeMetrics(entries) {
 		disputes,
 		confirmedDisputes,
 		medianRatio: median(ratios),
+		medianPlanChanges: median(planChanges),
 		meanSeconds: timed.length ? timed.reduce((n, e) => n + e.seconds, 0) / timed.length : null,
 		meanPhaseSeconds: phases,
 		blockingByReviewer: blocking,
@@ -581,6 +633,9 @@ export function renderMetrics(summary) {
 	];
 	if (summary.medianRatio !== null) {
 		lines.push(`size against the estimate (median): ${summary.medianRatio.toFixed(2)}x`);
+	}
+	if (summary.medianPlanChanges !== null) {
+		lines.push(`plan changes before the approval (median): ${summary.medianPlanChanges}`);
 	}
 	if (summary.meanSeconds !== null) {
 		lines.push(`mean time: ${minutes(summary.meanSeconds)}`);

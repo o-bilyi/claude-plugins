@@ -73,11 +73,30 @@ You can also ask in plain words: "fix this bug", "make a quick change", "verify"
 ### A typical task
 
 1. Run `/workflow-core:init` once, and commit the config.
-2. Describe the task, or start plan mode. Answer the questions of the interview, and approve the plan.
+2. Describe the task, or start plan mode. The planner does an interview in three phases, and writes no
+   plan before the first phase ends:
+   1. Understanding: the planner sends its understanding of the task, and asks why you need it and how
+      you will know that it works. You reply.
+   2. Approaches (full mode only): two or three approaches with their costs, and the recommended one.
+      You select one or correct it.
+   3. Gaps: questions about the points that the code and your replies do not answer.
+
+   The plan records the interview in its `## Interview` part. Each time you see a version of the plan,
+   the workflow runs `plan draft`. It keeps the version, so that the metrics can count the plan changes
+   before your approval. Approve the plan.
+
 3. The workflow implements, tests and reviews the change. A full plan with more than five steps has
    tasks (`## Tasks`). Each task gets a fresh implementer and a tester run. The review comes after the
-   last task. The workflow stops and asks you when the run has no more rounds, or when the same
-   blocking finding comes back three times.
+   last task. In a tests-first run, T1 writes the tests and the empty stubs, and `red` proves that the
+   tests fail. Later `red` runs check that the tests pass and did not change. The workflow stops and
+   asks you in these cases:
+   - the run has no more rounds;
+   - the same blocking finding comes back three times;
+   - a reviewer confirms a dispute of the implementer;
+   - a check shows that the hypothesis of a bug plan is wrong (refuted);
+   - an implementer says that the correct fix changes the plan;
+   - a test file changed after `red` or the reproduction;
+   - an implementer says that a test is wrong.
 4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
    and `REVIEW:` lines, and the open questions.
 5. Run `/workflow-core:commit`, then `/workflow-core:pr`.
@@ -279,7 +298,11 @@ with no metrics.
 The scripts make the decisions of the loop, and the workflow does what they print:
 
 - `state start` first checks the parts of the plan (`plan check`). A plan must have steps (`S1`…), acceptance criteria (`A1`…), a reuse map, an out-of-scope part and an `## Execution` part with `Mode:`. In full mode, it also needs a size estimate. A plan without these parts does not start a run. A path that does not exist needs "(new)" on its
-  line. A bug plan (`Kind: bug`) also needs a `## Reproduction` part.
+  line. A path with a slash exists when a tracked file ends with it. The script does not check a name without a slash. A plan also needs an `## Interview` part: a full plan has `Why:`, `Approach:` and one or more `Q: … — A: …` lines, and a quick plan has `Why:`. A bug plan (`Kind: bug`) also needs a `## Reproduction` part.
+- `plan draft` saves each version of the plan that the user sees in `<git dir>/workflow-core/drafts`.
+  `state start` counts the drafts of the same plan file. It keeps `planChanges` (the drafts minus one)
+  in the run. It also keeps `planDiff` (the changed lines between the first draft and the approved
+  plan). Then it removes the drafts. Without drafts, both values are null.
 - `state start` keeps the mode, the kind, a copy of the plan and the branch of each repo. SessionStart
   tells you when the open run belongs to another branch.
 - `preflight` moves the run to `implement`. `state round` counts the rounds, and exits 1 when the run
@@ -323,8 +346,8 @@ The scripts make the decisions of the loop, and the workflow does what they prin
 - `coverage` runs after `state task final`, when the tester passes before a review pass. It lists the acceptance criteria that no touched test names by
   ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
   listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
-- `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the reproduction and the findings. `metrics`
-  shows the means and the median size against the estimate.
+- `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the reproduction, the findings, `planChanges` and `planDiff`. `metrics`
+  shows the means, the median size against the estimate and the median of the plan changes before the approval.
 
 **Flaky tests.** `check --retry` runs a failed test check one more time and puts the result in `retry`.
 The tester calls an `unsure` failure that passed on the second run flaky. A `caused` failure stays
@@ -414,6 +437,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `reviewers [--since-base]`                                             | `reviewers[]` agents whose paths are touched                                                                                                            |
 | `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                                                  |
 | `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                        |
+| `plan draft <file\|->`                                                 | keeps a version of the plan that the user sees, and prints the `plan check` result; exit 1 when there are problems                                      |
 | `repro [--accept]`                                                     | runs the reproduction command of a bug run; prints `REPRO:` and `NEXT:`; exit 1 when the bug still shows or the test fails for the wrong reason         |
 | `red [--accept]`                                                       | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                             |
 | `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                            |

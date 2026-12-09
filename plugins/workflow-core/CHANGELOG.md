@@ -4,6 +4,27 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.19.0 - 2026-12-09
+
+### Added
+
+- **Planning interview in three phases.** The planner sends an understanding message and waits for the
+  reply before it writes any plan. Then it gives the approaches (full mode only), and then it asks
+  about the gaps. In quick mode, the understanding message is one of the two questions. The Options part
+  of the plan is gone.
+- **`## Interview` part.** A full plan has `Why:`, `Approach:` and one or more `Q: … — A: …` lines. A quick
+  plan has `Why:`. `plan check` reports each missing line, also in a bug plan.
+- **`plan draft <file|->`** keeps each version of the plan that the user sees, and prints the `plan check`
+  result. `state start` counts the drafts of the plan file into `planChanges` and `planDiff`, and
+  removes them. `metrics record` keeps both, and `metrics` prints the median of `planChanges`.
+
+### Fixed
+
+- `plan check` does not report a path with a slash when a tracked file of a repo ends with it, and it
+  does not check a name without a slash, such as `run.json`.
+- The step IDs come only from the Steps part, so an `S1:` line in the reuse map is not a duplicate.
+- `valueOf` no longer takes the next line for a line with an empty value.
+
 ## 0.18.0 - 2026-12-09
 
 ### Added

@@ -66,18 +66,26 @@ tester failures.
 ## 1. Plan
 
 Read `${CLAUDE_PLUGIN_ROOT}/agents/planner.md` and follow its procedure yourself, with `<wc>` as the wc.mjs
-path. Do the AskUserQuestion interview yourself. Do not give this step to the `workflow-core:planner`
-agent. This step writes no run state.
+path. Do the interview yourself, in its three phases. Do not give this step to the
+`workflow-core:planner` agent. Do phase 1 (the understanding message and the reply of the user) before
+you write any plan. This step writes no run state, except the drafts below.
 
 - In plan mode, write the plan to the plan file of plan mode. That file is the only file that you write.
   Put its path and the mode in the `## Execution` section.
 - Outside plan mode, show the plan and wait for the approval of the user.
+- Each time the user sees a version of the plan (the first time, and each changed version), run
+  `node "<wc>" plan draft <plan file>`. Use `-` and the plan text on stdin when there is no plan file.
+  It keeps the version and prints the `plan check` result. Fix the problems that it prints. The
+  drafts give the number of plan changes before the approval.
 
 In quick mode:
 
-- Ask only the questions that the code does not answer, two at most.
-- The plan has only these parts: files, steps, reuse map, acceptance criteria, out of scope and the
-  `## Execution` section. A bug fix also has the `## Reproduction` and `## Root cause` parts.
+- The understanding message of phase 1 always comes first. It counts as one of the two questions. Ask
+  only the questions that the code and the reply do not answer, two at most with the understanding
+  message. Skip phase 2 (the approaches).
+- The plan has only these parts: the interview (with the `Why:` line), files, steps, reuse map,
+  acceptance criteria, out of scope and the `## Execution` section. A bug fix also has the
+  `## Reproduction` and `## Root cause` parts.
 
 ## 2. Start the run
 

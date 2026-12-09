@@ -186,7 +186,7 @@ describe('contracts', () => {
 			'No-code option',
 			'Reference implementation',
 			'Reuse map',
-			'Options',
+			'Interview',
 			'Acceptance criteria',
 			'Out of scope',
 			'Size estimate',
@@ -296,7 +296,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.18.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.18.0');
+	test('plugin.json is version 0.19.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.19.0');
 	});
 });

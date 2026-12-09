@@ -46,10 +46,28 @@ code only.
 
 ## 2. Interview the user
 
-Ask the user questions before you make the plan. Use AskUserQuestion. Ask one question at a time, or up to
-four related questions. Continue until you cover each point below, or the user defers it. First examine
-the code, and ask only what the code does not tell you. When you have a recommended answer, make it the
-first option.
+The interview has three phases, in this order. Do not write the plan before phase 1 is complete. This is
+true also when the code seems to answer all questions.
+
+**Phase 1. Understanding.** Send a plain text message. Do not use AskUserQuestion. The message says:
+
+- what the task is, in your words;
+- where in the code the change goes;
+- the assumptions that you make.
+
+End the message with an open question. Ask why the user needs this, and how the user will know that it
+works. Then wait for the reply. Do not write the plan before the reply. Do not ask other questions
+before it.
+
+**Phase 2. Approaches** (full mode only). Give two or three approaches. For each one, give its cost: the
+files, the size and the risk. Give the approach that you recommend, with the reason. The user selects
+one or corrects it.
+
+In quick mode, skip phase 2.
+
+**Phase 3. Gaps.** Use AskUserQuestion only for the points that the code and the replies do not answer.
+Ask one question at a time, or up to four related questions. Continue until you cover each point below,
+or the user defers it. When you have a recommended answer, make it the first option.
 
 - **Function:** the exact behavior, the inputs and outputs, roles and ownership, and what the user sees in
   each state.
@@ -69,6 +87,11 @@ first option.
 
 When the user confirms the answers, write a plan with these parts:
 
+- **Interview**, as an `## Interview` part. `wc.mjs plan check` reports a missing part or line:
+  - `Why: <text>`: the reason for the task, in the words of the user from phase 1.
+  - `Approach: <text>`: the approach that the user selected in phase 2.
+  - A line for each question of phase 3: `Q: <question> — A: <answer>`.
+  - A quick plan needs only the `Why:` line.
 - **Units, repos and files** that the plan changes, per repo. Write "(new)" on the line of each new file.
   `wc.mjs plan check` reports a path that does not exist and has no "(new)" mark.
 - **No-code option:** the config or the built-in feature that does the work, or "none".
@@ -106,8 +129,6 @@ When the user confirms the answers, write a plan with these parts:
   why no existing helper fits.
 - **Structure:** the new files, components and hooks, with one responsibility each. If a step adds a new
   concern to a unit that has another concern, plan the extraction first, as a separate step.
-- **Options:** only for a decision that the user must make. Give the two smallest approaches, with
-  their files. Write "none" when the code gives one clear approach.
 - **Minimal scope:** only the code that the task needs. No options, parameters, abstractions or extension
   points for later. No new code where a change to existing code is enough. Minimal does not mean less
   than the steps and the acceptance criteria. Keep the validation, the edge cases and the tests.

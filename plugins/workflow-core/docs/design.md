@@ -177,10 +177,16 @@ lines say.
    It selects the kind: `bug` for a bug fix (section 5.4), else `feature`. These steps only read, so
    they are safe in plan mode. Each session does them, also the session that
    starts with "Implement the following plan:".
-1. **Plan.** The main session follows `agents/planner.md` (section 8). The `## Execution` section of the
-   plan gives the mode and the plan file. Plan mode writes no run state.
+1. **Plan.** The main session follows `agents/planner.md` (section 8). The interview has three phases:
+   the understanding message (the plan waits for the reply), the approaches (full mode only) and the
+   gaps. In quick mode, the understanding message is one of the two questions. The plan records the
+   interview in its `## Interview` part. Each time the user sees a version of the plan, `plan draft`
+   keeps it. The `## Execution` section of the plan gives the mode and the plan file. Plan mode writes
+   no run state, except the drafts.
 2. **Start the run.** After the approval, `state start` checks the parts of the plan (`plan check`). A
-   plan that misses parts does not start a run. Then the script writes the run: the mode, the kind, a
+   plan that misses parts does not start a run. A full plan needs `Why:`, `Approach:` and a `Q:` line in
+   its Interview part, and a quick plan needs `Why:`. `state` counts the drafts of the plan file into
+   `planChanges` and `planDiff`, and removes them. Then the script writes the run: the mode, the kind, a
    copy of the plan and the branch of each repo. This is the first step of the session after plan mode.
 3. **Preflight.** The skill checks the branch, the dirty files and the baseline. With `branchTicket` and
    a `ticketPattern`, the branch must contain the ticket. The workflow never switches or creates
@@ -439,8 +445,8 @@ for several clones, but nobody used more clones, so we removed it.
   `report`. In all other cases, it is `fix`.
 - **Phase times.** Each write of the run state that changes the phase adds the time of the last phase to
   its total. Thus the run knows the time of each phase without help from the skill.
-- **Metrics.** `metrics record` adds one line for the run. The script adds the mode, the kind, the rounds, the passes and the diffstat. It also adds the size against the estimate, the time of each phase, the stops to ask, the reproduction and the findings. The skill gives only the result, the tester counts and the
-  estimate. `metrics` shows the number of runs per kind, the mean rounds and the stops to ask. It also shows the median size against the estimate, the mean time per phase, the blocking findings per reviewer and the categories. `/workflow-core:learn` reads them.
+- **Metrics.** `metrics record` adds one line for the run. The script adds the mode, the kind, the rounds, the passes and the diffstat. It also adds the size against the estimate, the time of each phase, the stops to ask, the reproduction, the findings, `planChanges` and `planDiff`. The skill gives only the result, the tester counts and the
+  estimate. `metrics` shows the number of runs per kind, the mean rounds and the stops to ask. It also shows the median size against the estimate, the median of the plan changes before the approval, the mean time per phase, the blocking findings per reviewer and the categories. `/workflow-core:learn` reads them.
 
 ## 8. Agents
 

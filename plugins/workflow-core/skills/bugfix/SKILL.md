@@ -10,10 +10,13 @@ mode or full mode by the rules of step 0.
 
 `<wc>` below is `${CLAUDE_PLUGIN_ROOT}/scripts/wc.mjs`.
 
-1. **Plan.** Find the steps that show the bug, the expected and the actual result, and the unit. The plan
-   has `Kind: bug` in the `## Execution` section, and a `## Reproduction` part with the unit and the
-   command that runs the test of S1. S1 adds that test and changes no product code. It also has a
-   `## Root cause` part: `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`.
+1. **Plan.** Find the steps that show the bug, the expected and the actual result, and the unit.
+   - Interview: the plan has an `## Interview` part. Quick mode needs `Why:`. Full mode also needs
+     `Approach:` and `Q:` lines.
+   - Kind: `Kind: bug` in the `## Execution` section.
+   - Reproduction: a `## Reproduction` part with the unit and the command that runs the test of S1. S1
+     adds that test and changes no product code.
+   - Root cause: a `## Root cause` part with `Cause:` and `Evidence: <path>:<line>`, or `Hypothesis:`.
 2. **Show the bug.** After preflight, the implementer does only S1. `node "<wc>" repro` must print
    `NEXT: fix`. `repro` also checks the `Expect:` text and rejects a load error. When the test fails for
    another reason, it prints `REPRO: wrong-failure` and `NEXT: fix`: send the output to the implementer.

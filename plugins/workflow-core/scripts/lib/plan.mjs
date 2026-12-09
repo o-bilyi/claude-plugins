@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { gitList } from './git.mjs';
 import { asPath } from './scope.mjs';
 
 export const PLAN_KINDS = ['feature', 'bug'];
@@ -30,7 +31,7 @@ const findPart = (list, re) => list.find(p => re.test(p.title));
 
 const valueOf = (body, name) =>
 	body
-		.match(new RegExp(`^\\W*${name}\\W*:\\s*(.+)$`, 'im'))?.[1]
+		.match(new RegExp(`^\\W*${name}\\W*:[ \\t]*(.+)$`, 'im'))?.[1]
 		.replace(/^`|`$/g, '')
 		.trim() ?? null;
 
@@ -64,6 +65,18 @@ export function rootCause(text) {
 	};
 }
 
+// The `Interview` part: the why, the chosen approach and the question lines (`Q: … — A: …`). Null when
+// the plan has no such part.
+export function interview(text) {
+	const part = findPart(parts(text ?? ''), /\binterview\b/i);
+	if (!part) return null;
+	return {
+		why: valueOf(part.body, 'why'),
+		approach: valueOf(part.body, 'approach'),
+		questions: part.body.split('\n').filter(line => /^\W*Q\s*:.*\bA\s*:\s*\S/.test(line)).length,
+	};
+}
+
 const ITEM_PREFIX = String.raw`^\s*(?:[-*]|\d+\.)?\s*\**\s*`;
 const CRITERION_LINE = new RegExp(String.raw`${ITEM_PREFIX}(A\d+)\b(.*)$`);
 
@@ -73,13 +86,11 @@ function ids(text, letter) {
 }
 
 // The step IDs of a plan (S1, S2 and so on), in the order of the plan.
-export const stepIds = text =>
-	ids(
-		parts(text ?? '')
-			.map(p => p.body)
-			.join('\n'),
-		'S'
-	);
+export function stepIds(text) {
+	const list = parts(text ?? '');
+	const steps = findPart(list, /^steps$/i);
+	return ids(steps ? steps.body : list.map(p => p.body).join('\n'), 'S');
+}
 
 // The `## Tasks` part: lines such as `T1: S1, S2`. An empty list when the plan has no such part.
 export function tasks(text) {
@@ -137,14 +148,14 @@ function duplicates(list) {
 	return [...new Set(list.filter((id, i) => list.indexOf(id) !== i))];
 }
 
-// A plan path exists when it is relative to the project root, to a repo or to a unit.
+// A plan path with a slash exists when it is relative to the project root, to a repo or to a unit, or
+// when a tracked file of a repo ends with it. A bare name is not checked.
 function pathExists(model, path) {
-	const bases = [
-		model.root,
-		...Object.values(model.repos).map(r => r.path),
-		...Object.values(model.units).map(u => u.path),
-	];
-	return bases.some(base => existsSync(join(base, path)));
+	if (!path.includes('/')) return true;
+	const repos = Object.values(model.repos).map(r => r.path);
+	const bases = [model.root, ...repos, ...Object.values(model.units).map(u => u.path)];
+	if (bases.some(base => existsSync(join(base, path)))) return true;
+	return repos.some(repo => gitList(repo, ['ls-files']).some(file => file.endsWith(`/${path}`)));
 }
 
 // Checks that a plan has the parts that the workflow uses. Quick plans need fewer parts. A bug plan also
@@ -184,6 +195,16 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 		for (const id of steps.filter(id => !taskSteps.includes(id)))
 			add(`the step ${id} is in no task`);
 		for (const id of duplicates(taskSteps)) add(`the step ${id} is in two tasks`);
+	}
+
+	const talk = interview(text);
+	if (!talk) add('no Interview part: talk to the user before the plan');
+	else {
+		if (!talk.why) add('the Interview part needs a `Why:` line that is not empty');
+		if (chosenMode === 'full') {
+			if (!talk.approach) add('the Interview part needs an `Approach:` line');
+			if (!talk.questions) add('the Interview part needs a `Q: … — A: …` line');
+		}
 	}
 
 	if (!findPart(list, /\breuse map\b/i)) add('no Reuse map part');

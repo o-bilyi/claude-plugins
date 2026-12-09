@@ -46,8 +46,13 @@ const plan = ({
 	cause = kind === 'bug' ? '## Root cause\nHypothesis: the loop ends too early' : '',
 } = {}) =>
 	[
+		'## Interview',
+		'Why: the task needs it',
+		'Approach: the smallest change',
+		'- Q: Which files? — A: a.ts',
 		'## Steps',
 		`- S1 edit ${files.map(f => `\`${f}\``).join(', ')}`,
+		extra,
 		'## Reuse map',
 		'- none found',
 		'## Acceptance criteria',
@@ -56,7 +61,6 @@ const plan = ({
 		'- nothing',
 		'## Size estimate',
 		'10 lines',
-		extra,
 		cause,
 		'## Execution',
 		`Mode: ${mode}`,
@@ -290,9 +294,9 @@ describe('wc.mjs plan check', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		const quick = plan({ mode: 'quick' }).replace('## Size estimate\n10 lines\n', '');
 		assert.equal(check(p, quick).status, 0);
-		const missing = check(p, plan({ files: ['a.ts', 'b.ts'] }));
-		assert.match(missing.stdout, /`b\.ts` does not exist/);
-		const added = plan().replace('- S1 edit `a.ts`', '- S1 edit `a.ts`\n- S2 add `b.ts` (new)');
+		const missing = check(p, plan({ files: ['a.ts', 'src/b.ts'] }));
+		assert.match(missing.stdout, /`src\/b\.ts` does not exist/);
+		const added = plan().replace('- S1 edit `a.ts`', '- S1 edit `a.ts`\n- S2 add `src/b.ts` (new)');
 		assert.equal(check(p, added).status, 0);
 	});
 

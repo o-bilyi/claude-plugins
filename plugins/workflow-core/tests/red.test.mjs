@@ -15,6 +15,10 @@ exit "$(cat "$STUB_DIR/$1.code" 2>/dev/null || echo 0)"
 
 const plan = ({ mode = 'full', kind = 'feature', extra = '' } = {}) =>
 	[
+		'## Interview',
+		'Why: the task needs it',
+		'Approach: the smallest change',
+		'- Q: Which files? — A: a.ts',
 		'## Steps',
 		'- S1 write the tests',
 		'- S2 edit `a.ts`',

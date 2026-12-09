@@ -41,6 +41,7 @@ import {
 	renderMetrics,
 	renderProgress,
 	renderReview,
+	saveDraft,
 	setRun,
 	startRun,
 	summarizeMetrics,
@@ -58,6 +59,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   check [unit...] [--stop] [--since-base] [--kind <kind>] [--retry]
   scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
   plan check [--plan <file|->] | coverage [--plan <file|->]   (without --plan: the plan of the run)
+  plan draft <file|->   (keeps the plan version that the user sees; prints the plan check result)
   repro [--accept] | red [--accept]   (--accept: the user agreed to a changed test file)
   docs [--staged]
   preflight [unit...] [--force]
@@ -390,17 +392,24 @@ export async function main(rawArgv) {
 			return result.ok ? 0 : 1;
 		},
 		plan: model => {
-			if (args[0] !== 'check') {
+			if (args[0] !== 'check' && args[0] !== 'draft') {
 				console.error(USAGE);
 				return 2;
 			}
-			const text = values.plan ? readInput(values.plan) : readPlan(projectState(model));
+			const draft = args[0] === 'draft';
+			const source = draft ? args[1] : values.plan;
+			if (draft && !source) {
+				console.error(`plan draft needs a plan file or -\n${USAGE}`);
+				return 2;
+			}
+			const text = source ? readInput(source) : readPlan(projectState(model));
 			if (text === null) {
 				console.error(`plan check needs --plan <file|->: the run has no plan\n${USAGE}`);
 				return 2;
 			}
+			if (draft) saveDraft(projectState(model), source === '-' ? null : source, text);
 			const result = checkPlan(model, text, {
-				mode: readRun(projectState(model)).mode,
+				mode: draft ? undefined : readRun(projectState(model)).mode,
 				config,
 			});
 			print(result, json, () => renderPlanCheck(result));
