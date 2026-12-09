@@ -120,7 +120,8 @@ its appendix has one example for each project shape. A file without `"version": 
 - `notes`: text for the planner and the tester.
 - `dependsOn`: the names of the units that this unit uses, for example a shared library. See
   [Dependent units](#dependent-units).
-- `format`.
+- `format`: for a unit with its own formatter, for example
+  `{"command": "ruff format", "extensions": ["py"], "runFrom": "unit"}`.
 
 **Check:** these are the fields of a check.
 
@@ -149,15 +150,15 @@ against those rules, and it only warns.
 
 All hooks exit 0 without a config. Only the guards and the Stop hook can block (exit 2).
 
-| Event                                   | Script               | Behavior                                                                                                                                                                                                                                                        |
-| --------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PreToolUse `Edit\|Write`                | `guard-files.mjs`    | Blocks a file matching `guards.protectedPaths[].glob` (`*`, `**`, `?`; relative to the project root). `when: "tracked"` blocks only files git tracks.                                                                                                           |
-| PreToolUse `Bash`                       | `guard-bash.mjs`     | Blocks a command segment matching `guards.blockedCommands[].regex` (see below).                                                                                                                                                                                 |
-| PostToolUse `Edit\|Write`               | `format-file.mjs`    | Runs the most specific `format` (unit, then `repos[r]`, then top level) from `runFrom`: `root`, `repo` or `unit`. Never blocks.                                                                                                                                 |
-| PostToolUse `Edit\|Write\|NotebookEdit` | `track-edit.mjs`     | Appends the edited path to `sessions/<session_id>` in that repo's state dir (files older than 7 days are dropped). Never blocks.                                                                                                                                |
-| Pre/PostToolUse `Bash`                  | `track-bash.mjs`     | Before a command, keeps the changed files of each repo with their hashes. After it, records each file that the command changed, moved or deleted, as `track-edit.mjs` does. Skips commands that only read (`git status`, `grep`, `ls`, `wc.mjs`). Never blocks. |
-| Stop                                    | `verify-changed.mjs` | `wc.mjs check --stop` semantics, limited to the files this session edited (a session that edited nothing exits 0); failures go to stderr with exit 2, warnings to a `systemMessage`.                                                                            |
-| SessionStart                            | `session-start.mjs`  | One line per repo: `<repo>: branch=<b> changed=<N> baseline=<yes (N errors)\|no>`. One more line when a workflow run is open.                                                                                                                                   |
+| Event                                   | Script               | Behavior                                                                                                                                                                                                                                                                        |
+| --------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PreToolUse `Edit\|Write`                | `guard-files.mjs`    | Blocks a file matching `guards.protectedPaths[].glob` (`*`, `**`, `?`; relative to the project root). `when: "tracked"` blocks only files git tracks.                                                                                                                           |
+| PreToolUse `Bash`                       | `guard-bash.mjs`     | Blocks a command segment matching `guards.blockedCommands[].regex` (see below).                                                                                                                                                                                                 |
+| PostToolUse `Edit\|Write`               | `format-file.mjs`    | Runs the most specific `format` (unit, then `repos[r]`, then top level) from `runFrom`: `root`, `repo` or `unit`. Never blocks.                                                                                                                                                 |
+| PostToolUse `Edit\|Write\|NotebookEdit` | `track-edit.mjs`     | Appends the edited path to `sessions/<session_id>` in that repo's state dir (files older than 7 days are dropped). Never blocks.                                                                                                                                                |
+| Pre/PostToolUse `Bash`                  | `track-bash.mjs`     | Before a command, keeps the changed files of each repo with their hashes. After it, records each file that the command changed, moved or deleted, as `track-edit.mjs` does, and formats it. Skips commands that only read (`git status`, `grep`, `ls`, `wc.mjs`). Never blocks. |
+| Stop                                    | `verify-changed.mjs` | `wc.mjs check --stop` semantics, limited to the files this session edited (a session that edited nothing exits 0); failures go to stderr with exit 2, warnings to a `systemMessage`.                                                                                            |
+| SessionStart                            | `session-start.mjs`  | One line per repo: `<repo>: branch=<b> changed=<N> baseline=<yes (N errors)\|no>`. One more line when a workflow run is open.                                                                                                                                                   |
 
 **Guards.** A guard prints `Blocked: <message>` and exits 2. A missing config, or a config that is not
 valid, never blocks. The guard splits a command into segments on newlines, `;`, `&&`, `||`, `&`, `|`,

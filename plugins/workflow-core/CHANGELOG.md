@@ -4,6 +4,18 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.17.1 - 2026-12-09
+
+### Changed
+
+- `track-bash.mjs post` formats the files that a Bash command changes, with the same `format` as
+  Edit and Write. One formatter call runs for each group of files with the same command and directory.
+  The timeout of the hook is 60 seconds.
+- The implementer must not run git commands that change the work tree or the index, such as
+  `git stash`.
+- `/workflow-core:init` proposes a formatter for each language (`ruff format`, `black -q`, `gofmt -w`,
+  `rustfmt`), and a `format` in each unit when the units use different languages.
+
 ## 0.17.0 - 2026-12-09
 
 ### Added

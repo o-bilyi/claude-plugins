@@ -331,7 +331,7 @@ missing.
 | PreToolUse `Bash`                       | guard-bash     | match `guards.blockedCommands` against each command segment; exit 2 with the message                          |
 | PostToolUse `Edit\|Write`               | format         | run the most specific `format`; never blocks                                                                  |
 | PostToolUse `Edit\|Write\|NotebookEdit` | track-edit     | append the edited path to `sessions/<session_id>` of its repo; never blocks                                   |
-| Pre/PostToolUse `Bash`                  | track-bash     | snapshot of the changed files before the command; after it, append each file whose hash changed; never blocks |
+| Pre/PostToolUse `Bash`                  | track-bash     | snapshot of the changed files before the command; after it, append and format each changed file; never blocks |
 | Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output    |
 | SessionStart                            | session-start  | one line per repo: `branch=… changed=N baseline=yes/no`; one line for an open workflow run                    |
 
@@ -587,14 +587,15 @@ PASS. `flaky-caused` is a touched spec: it stays `caused`, with "passed on retry
 {
 	"version": 1,
 	"pr": { "titleFormat": "{summary}: {ticket}", "ticketPattern": "PROJ-[0-9]+" },
-	"format": {
-		"command": "node_modules/.bin/prettier --write",
-		"extensions": ["ts", "tsx", "json", "md"],
-	},
 	"units": {
 		"web": {
 			"dir": "apps/web",
 			"triggers": ["apps/web/", "packages/shared/"],
+			"format": {
+				"command": "./node_modules/.bin/prettier --write",
+				"extensions": ["ts", "tsx"],
+				"runFrom": "unit",
+			},
 			"checks": [
 				{ "kind": "typecheck", "run": "./node_modules/.bin/tsc --noEmit" },
 				{
@@ -609,9 +610,10 @@ PASS. `flaky-caused` is a touched spec: it stays `caused`, with "passed on retry
 			"dir": "apps/backend",
 			"triggers": ["apps/backend/", "packages/shared/"],
 			"notes": "Also verify web when an API response type changes.",
+			"format": { "command": "ruff format", "extensions": ["py"], "runFrom": "unit" },
 			"checks": [
-				{ "kind": "typecheck", "run": "./node_modules/.bin/tsc --noEmit" },
-				{ "kind": "test", "run": "./node_modules/.bin/vitest run" },
+				{ "kind": "lint", "run": "ruff check ." },
+				{ "kind": "test", "run": "pytest" },
 			],
 		},
 	},

@@ -55,7 +55,7 @@
 					{
 						"type": "command",
 						"command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/track-bash.mjs\" post",
-						"timeout": 10
+						"timeout": 60
 					}
 				]
 			}
