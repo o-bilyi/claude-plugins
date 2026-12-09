@@ -17,6 +17,14 @@ All notable changes to workflow-core. The format follows
   `NEXT: ask`. The `state cause` flow does not change. It runs after `red` of T1.
 - The `bugfix` skill is shorter, and the bug flow is in the feature workflow only once.
 
+### Docs
+
+- The README is a short Quickstart, the core and a language support part. JS/TS is first-class, and
+  the other languages are best-effort.
+- The reference moved to `docs/reference.md`. The extras (`commit`, `pr`, `docs`, `learn`, `prose`) are
+  in `docs/extras.md`.
+- The `docs` skill is user-only now. `commit` and `pr` still follow it.
+
 ### Removed
 
 - The `repro` command and `repro --accept`, the `REPRO:` output, the `## Reproduction` part of a plan,

@@ -25,9 +25,9 @@ const agents = readdirSync(join(PLUGIN, 'agents')).map(f => `agents/${f}`);
 const skills = readdirSync(join(PLUGIN, 'skills')).map(d => `skills/${d}/SKILL.md`);
 const commands = readdirSync(join(PLUGIN, 'commands')).map(f => `commands/${f}`);
 const prompts = [...agents, ...skills, ...commands];
-const docs = [...prompts, 'README.md'];
+const docs = [...prompts, 'README.md', 'docs/reference.md', 'docs/extras.md'];
 // docs/design.md is the plugin's own design record: it is written in plain English, not checked.
-const steFiles = [...prompts, 'README.md', 'docs/ste100.md'];
+const steFiles = [...prompts, 'README.md', 'docs/reference.md', 'docs/extras.md', 'docs/ste100.md'];
 
 function wcSubcommands() {
 	const source = read('scripts/wc.mjs');
@@ -261,7 +261,7 @@ describe('contracts', () => {
 	});
 
 	test('user-only skills disable model invocation', () => {
-		for (const name of ['pr', 'commit', 'learn']) {
+		for (const name of ['pr', 'commit', 'learn', 'docs']) {
 			const fm = frontmatter(read(`skills/${name}/SKILL.md`));
 			assert.equal(fm['disable-model-invocation'], 'true', name);
 		}

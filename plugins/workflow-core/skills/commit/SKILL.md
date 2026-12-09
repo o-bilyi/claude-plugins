@@ -31,7 +31,7 @@ For each touched repo:
    were dirty before the task do not go in, unless the user tells you to add them.
 4. **Stage:** run `git -C <repo> add -- <files>`.
 5. **Docs:** if `node "<wc>" get docs` prints a docs section, run `node "<wc>" docs --staged`.
-   - If the docs are out of date, follow `/workflow-core:docs` for a commit, and stage the docs.
+   - If the docs are out of date, read and follow `${CLAUDE_PLUGIN_ROOT}/skills/docs/SKILL.md` for a commit, and stage the docs.
    - With `docs.mode` `require`, do not commit until the check passes. The user can also give a reason
      for the skip trailer.
 6. **Message:** read `git -C <repo> log --oneline -20`. Write the subject in the same style, and with the

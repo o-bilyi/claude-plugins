@@ -1,6 +1,6 @@
 # workflow-core: design
 
-This file tells how the plugin works and why. The reference for users is [README.md](../README.md).
+This file tells how the plugin works and why. The reference for users is [reference.md](reference.md).
 
 ## 1. Goals and non-goals
 
@@ -52,7 +52,7 @@ project root (CLAUDE_PROJECT_DIR; may or may not be a git repo)
 ```
 
 The config must have `"version": 1`. For other files, `wc.mjs` exits 3 and tells the user to run
-`/workflow-core:init` again. The README has the full field reference. This section gives the design
+`/workflow-core:init` again. The reference has the full field reference. This section gives the design
 decisions.
 
 - **Unit.** A unit must have a `dir`. The `triggers` are path prefixes from the project root. The
@@ -113,7 +113,7 @@ and shows a warning. A check without a parser always uses its exit code.
 
 ## 4. `wc.mjs` (script layer)
 
-`wc.mjs` is one Node CLI. It uses only Node built-ins, and each subcommand accepts `--json`. The README
+`wc.mjs` is one Node CLI. It uses only Node built-ins, and each subcommand accepts `--json`. The reference
 lists all subcommands. The guards are separate hook scripts that use the same library.
 
 <!-- prose-ignore -->

@@ -93,6 +93,8 @@ test('A6: the skills, agents and docs do not name repro or the Reproduction part
 		'agents/planner.md',
 		'agents/implementer.md',
 		'README.md',
+		'docs/reference.md',
+		'docs/extras.md',
 		'docs/design.md',
 	];
 	const named = files.filter(f =>
