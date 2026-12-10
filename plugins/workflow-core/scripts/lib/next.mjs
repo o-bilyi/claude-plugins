@@ -89,9 +89,6 @@ function brief(c, run, name, text) {
 	].join('\n');
 }
 
-const resultLine = (c, name) =>
-	`When you finish, run \`node "${WC}" --root "${c.model.root}" result ${name} -\` with your report on stdin. next waits until you run it.`;
-
 // `prompt` is a function of the run: the start is in the events before the prompt names the agent.
 function sendAgent(c, run, { agent, name, stage, why, prompt, message }) {
 	Object.assign(run, { stage, awaiting: [name], message });
@@ -118,7 +115,7 @@ function sendMessage(c, run, { name, stage, why, text }) {
 		'message',
 		{ TO: to },
 		why,
-		`MESSAGE:\n${brief(c, run, name, text)}\n\n${resultLine(c, to)}\n\nSend this with SendMessage to ${to}. If that agent is lost, run \`node "${WC}" next --fresh\`.`
+		`MESSAGE:\n${brief(c, run, name, text)}\n\nSend this with SendMessage to ${to}. If that agent is lost, run \`node "${WC}" next --fresh\`.`
 	);
 }
 
@@ -152,7 +149,6 @@ const repoLines = model =>
 
 const promptBase = (c, run) => ({
 	wc: WC,
-	root: c.model.root,
 	planFile: planPath(c.dir),
 	repos: repoLines(c.model),
 	dirty: (run.dirty ?? []).join(', ') || 'none',
@@ -221,8 +217,7 @@ function startTester(c, run) {
 		name: 'tester',
 		stage: 'test',
 		why: `${run.task ?? 'the plan'} is implemented: the tester runs the checks`,
-		prompt: r =>
-			fill('tester', { name: outerName(r, 'tester'), wc: WC, root: c.model.root, expected }),
+		prompt: r => fill('tester', { wc: WC, expected }),
 	});
 }
 
@@ -396,7 +391,6 @@ function reviewerBlocks(c, run) {
 			fill('reviewer', {
 				name: outerName(current, names[n], 1),
 				wc: WC,
-				root: c.model.root,
 				planFile: planPath(c.dir),
 				scopeReport: renderScope(found),
 				coverageReport: renderCoverage(coverage(c.model, c.plan)),
@@ -605,8 +599,8 @@ function proceed(c, run, fresh) {
 		return show(
 			'wait',
 			{ WAITING: run.awaiting.map(name => outerName(run, name)).join(', ') },
-			'the agents have not given their results: `result` records each one',
-			`Do nothing. Run \`next\` again when each agent has given its result. If an agent finished and did not run \`result\`, run \`node "${WC}" --root "${c.model.root}" result <name> -\` yourself, with the final report of that agent on stdin, word for word. On exit 1, send the output to that agent with SendMessage.`
+			'the agents have not given their results: the hooks record each report',
+			`Do nothing. Run \`next\` again when each agent has given its result. The hooks record each report. If an agent finished and the hooks did not record its report, run \`node "${WC}" --root "${c.model.root}" result <name> -\` yourself, with the final report of that agent on stdin, word for word. On exit 1, send the output to that agent with SendMessage.`
 		);
 	}
 	if (run.phase === 'preflight') return runPreflight(c);

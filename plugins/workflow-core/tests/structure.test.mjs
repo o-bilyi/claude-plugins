@@ -276,8 +276,8 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.24.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.24.0');
+	test('plugin.json is version 0.25.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.25.0');
 	});
 
 	test('tester.md does not tag failures itself', () => {

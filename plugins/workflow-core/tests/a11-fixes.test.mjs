@@ -50,10 +50,10 @@ test('F1: result outside a project exits 1 and records nothing; --root records',
 	assert.match(kept.stdout, /Recorded the result of implementer-T1/);
 });
 
-test('F1: every result command that next prints has --root with the project', () => {
+test('F1: the result command that next prints has --root with the project', () => {
 	const p = begin();
-	const r = nx(p);
-	assert.ok(text(r).includes(`--root "${p.realRoot}" result implementer-T1-`), text(r));
+	nx(p);
+	assert.ok(text(nx(p)).includes(`--root "${p.realRoot}" result <name> -`));
 });
 
 test('F4: state prints a short view; state --json has the full state', () => {

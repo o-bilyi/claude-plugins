@@ -1,15 +1,7 @@
 #!/usr/bin/env node
 import { loadConfig } from './lib/config.mjs';
 import { formatFiles } from './lib/format.mjs';
-
-function readStdin() {
-	return new Promise(done => {
-		if (process.stdin.isTTY) return done('');
-		const chunks = [];
-		process.stdin.on('data', chunk => chunks.push(chunk));
-		process.stdin.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
-	});
-}
+import { readStdin } from './lib/stdin.mjs';
 
 try {
 	const root = process.env.CLAUDE_PROJECT_DIR;

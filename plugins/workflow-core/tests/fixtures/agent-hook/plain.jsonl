@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"Review the change."},"timestamp":"2026-01-01T10:00:00.000Z"}
+{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Looks fine."}],"usage":{"input_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":1}},"timestamp":"2026-01-01T10:00:04.000Z"}

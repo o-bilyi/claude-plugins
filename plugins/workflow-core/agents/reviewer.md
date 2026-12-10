@@ -112,6 +112,4 @@ REVIEW: BLOCKING (<n>)
 
 `<n>` is the number of blocking findings.
 
-Before your final message, run `node "<wc>" result <your name> -` with your report on stdin, in the project directory. Your prompt gives the exact command, with `--root`. next waits until you run it. On exit 1, fix the tail of
-the report as the output says, and run the command again. Then give the report as your final message. Write
-nothing after its last line, and do not mention the output of `result`.
+Give the report as your final message. Write nothing after its last line.

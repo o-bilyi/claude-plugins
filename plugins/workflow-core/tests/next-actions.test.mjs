@@ -102,7 +102,7 @@ test('A6: a run at stage test with no tester result exits 1, names state clear a
 	assert.equal(wc(p, ['state', '--json']).stdout, before);
 });
 
-test('A7: each message ends with the result rule for its agent', () => {
+test('A7: a message has no result command', () => {
 	const p = begin();
 	nx(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
@@ -110,23 +110,20 @@ test('A7: each message ends with the result rule for its agent', () => {
 	result(p, 'implementer-T1', impl());
 	const r = nx(p);
 	expect(r, 'ACTION: message');
-	assert.match(text(r), /result implementer-T1-[0-9a-f]{4} -/);
-	expect(r, 'next waits until you run it');
+	assert.doesNotMatch(text(r), /result implementer-T1/);
 });
 
-test('A8: the wait action tells the main session to remind an agent that did not run result', () => {
+test('A8: the wait action names the hooks and the manual result fallback', () => {
 	const p = begin();
 	nx(p);
-	expect(nx(p), 'did not run `result`');
+	expect(nx(p), 'The hooks record each report');
+	expect(nx(p), 'result <name> -');
 });
 
-test('A10: the prompt of implementer-T1 ends with the result rule', () => {
+test('A11: the prompt of implementer-T1 has no result command', () => {
 	const r = nx(begin());
-	expect(r, 'next waits until you run it');
-	assert.match(
-		text(r).trimEnd(),
-		/result implementer-T1-[0-9a-f]{4} -[^\n]*next waits until you run it\.?$/
-	);
+	assert.doesNotMatch(text(r), /result implementer-T1/);
+	assert.doesNotMatch(text(r), /next waits until you run it/);
 });
 
 const THREE = plan()

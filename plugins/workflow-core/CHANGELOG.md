@@ -4,6 +4,24 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.25.0 - 2026-12-10
+
+### Changed
+
+- **The hooks record the agent reports.** A `PreToolUse` hook on `SubagentHandback` checks the report
+  with `recordResult` and denies a bad report. A `SubagentStop` hook records the report outside auto
+  mode, and blocks a bad report, but not when `stop_hook_active` is true. The prompts, the agent files
+  and `next` no longer tell an agent to run `result`. `result` stays as the manual fallback of
+  `ACTION: wait`.
+- **`run.json` has a lock.** A `mkdir` lock wraps each read-change-write of the hooks and of `result`.
+- **The hooks share `readStdin`.** `scripts/lib/stdin.mjs` replaces seven copies of the function.
+
+### Added
+
+- **Tokens and duration for each agent.** `SubagentStop` reads the transcript. The report has an
+  `## Agents` part with one line for each agent and a `Total` line. `metrics.jsonl` has `tokens` and
+  `agentSeconds`.
+
 ## 0.24.0 - 2026-12-10
 
 ### Changed

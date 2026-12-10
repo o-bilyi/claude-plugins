@@ -170,8 +170,8 @@ when it finds an issue. The tests of the plugin use `--strict` on its own prompt
 `feature-workflow` runs each phase from the main session. Subagents cannot start subagents, and their
 questions do not always reach the user. `wc.mjs next` makes each decision of the run: it prints one
 action with a `WHY:` line, and the skill does that action. The skill is a short loop: the model follows
-the action, not its own judgment. Each agent records its own result with `wc.mjs result`, and `next`
-reads it from `run.json`.
+the action, not its own judgment. The hooks record the result of each agent (`result` is the manual fallback),
+and `next` reads it from `run.json`.
 
 0. **Start.** The skill runs `doctor` and `writing`. Then it reads the run state (section 7). If a run is
    open, the skill runs `next`. An old run (0.21.0 or older) makes `next` exit 1, and the user runs
@@ -390,6 +390,8 @@ missing.
 | PostToolUse `Edit\|Write\|NotebookEdit` | track-edit     | append the edited path to `sessions/<session_id>` of its repo; never blocks                                   |
 | Pre/PostToolUse `Bash`                  | track-bash     | snapshot of the changed files before the command; after it, append and format each changed file; never blocks |
 | Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output    |
+| PreToolUse `SubagentHandback`           | agent-hook     | auto mode: record the report with `recordResult`; deny a bad report                                           |
+| SubagentStop                            | agent-hook     | record tokens and duration; outside auto mode, also record and check the report                               |
 | SessionStart                            | session-start  | one line per repo: `branch=… changed=N baseline=yes/no`; one line for an open workflow run                    |
 
 - The Stop hook checks only the edits of the session. Thus the uncommitted work of the user never blocks

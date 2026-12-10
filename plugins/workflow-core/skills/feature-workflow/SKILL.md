@@ -77,5 +77,5 @@ Follow the action, not your own judgment. Run no `state` command except `state`,
   with a `docs` section in the config, `/workflow-core:docs`.
 - `ACTION: none`: no run is open. Go to step 0 or step 2.
 
-Each agent records its own result with `node "<wc>" result <name> -`. If an agent asks a question, ask
+The hooks record each report. The manual fallback is `node "<wc>" result <name> -`. If an agent asks a question, ask
 the user, and send the answer with SendMessage to that agent.

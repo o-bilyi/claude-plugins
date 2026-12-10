@@ -571,7 +571,15 @@ export async function main(rawArgv) {
 				return 1;
 			}
 		},
-		result: model => recordResult(projectState(model), args[0], readStdin(args[1], 'result')),
+		result: model => {
+			const { code, message } = recordResult(
+				projectState(model),
+				args[0],
+				readStdin(args[1], 'result')
+			);
+			(code ? console.error : console.log)(message);
+			return code;
+		},
 		model: () => {
 			const model = agentModel(config, args[0] ?? '');
 			if (model) console.log(model);

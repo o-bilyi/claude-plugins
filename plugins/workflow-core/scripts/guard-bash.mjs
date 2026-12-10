@@ -3,6 +3,7 @@ import { findRoot, normalizeConfig, readRawConfig } from './lib/config.mjs';
 import { checkDocs, renderDocs, skipReason } from './lib/docs.mjs';
 import { blockedCommand, splitSegments } from './lib/guards.mjs';
 import { buildModel } from './lib/model.mjs';
+import { readStdin } from './lib/stdin.mjs';
 
 const COMMIT = /^git(?:\s+-[Cc]\s+\S+)*\s+commit(?:\s|$)/;
 const ALL_FLAG = /\s(?:--all|-[A-Za-z]*a[A-Za-z]*)(?=\s|$)/;
@@ -26,15 +27,6 @@ function docsGate(root, config, command) {
 	}
 	process.stdout.write(`${JSON.stringify({ systemMessage: text })}\n`);
 	return 0;
-}
-
-function readStdin() {
-	return new Promise(done => {
-		if (process.stdin.isTTY) return done('');
-		const chunks = [];
-		process.stdin.on('data', chunk => chunks.push(chunk));
-		process.stdin.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
-	});
 }
 
 async function main() {

@@ -7,15 +7,7 @@ import { findRoot, loadConfig } from './lib/config.mjs';
 import { formatFiles } from './lib/format.mjs';
 import { buildModel } from './lib/model.mjs';
 import { isReadOnlyCommand, recordBashChanges, saveBashSnapshot } from './lib/session.mjs';
-
-function readStdin() {
-	return new Promise(done => {
-		if (process.stdin.isTTY) return done('');
-		const chunks = [];
-		process.stdin.on('data', chunk => chunks.push(chunk));
-		process.stdin.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
-	});
-}
+import { readStdin } from './lib/stdin.mjs';
 
 try {
 	const phase = process.argv[2];

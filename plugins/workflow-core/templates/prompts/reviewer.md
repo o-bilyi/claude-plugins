@@ -22,5 +22,3 @@ blocking finding, with the file that the change touched:
 The disputed findings, with the evidence of the implementer:
 
 {{disputes}}
-
-When you finish, run `node "<wc>" --root "{{root}}" result {{name}} -` with your report on stdin. next waits until you run it.

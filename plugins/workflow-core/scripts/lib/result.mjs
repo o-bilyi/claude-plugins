@@ -1,5 +1,5 @@
 import { rootCause } from './plan.mjs';
-import { addEvent, innerName, readPlan, readRun, writeRun } from './runstate.mjs';
+import { addEvent, innerName, readPlan, readRun, withRunLock, writeRun } from './runstate.mjs';
 import { readSummary } from './summary.mjs';
 
 const CATEGORIES = [
@@ -36,7 +36,7 @@ const kindOf = name => {
 
 // A name with no `:` that the run awaits is that agent. Else the name is an agent type, and it works
 // when the run awaits exactly one agent of that type.
-function resolveName(name, awaiting) {
+export function resolveName(name, awaiting) {
 	if (!name.includes(':') && awaiting.includes(name)) return name;
 	const type = short(name);
 	const same = awaiting.filter(n => short(n) === type || short(n).startsWith(`${type}-`));
@@ -190,37 +190,42 @@ function parseImplementer(text, { needsCause }) {
 	};
 }
 
-// Parses and records the report of one agent in the run. Returns the exit code.
+// Parses and records the report of one agent in the run. Returns the exit code, the name that it
+// recorded and the message for the caller to print.
 export function recordResult(dir, name, text) {
-	const run = readRun(dir);
-	if (!run.phase) {
-		console.log('no run: nothing recorded');
-		return 0;
-	}
-	try {
-		const resolved = resolveName(innerName(run, name), run.awaiting ?? []);
-		const kind = kindOf(resolved);
-		const parsed =
-			kind === 'tester'
-				? parseTester(text, dir)
-				: kind === 'reviewer'
-					? parseReview(text)
-					: parseImplementer(text, {
-							needsCause:
-								resolved === 'implementer-T1' &&
-								run.kind === 'bug' &&
-								!run.cause &&
-								Boolean(rootCause(readPlan(dir))?.hypothesis),
-						});
-		run.results = { ...run.results, [resolved]: { kind, at: new Date().toISOString(), ...parsed } };
-		run.awaiting = (run.awaiting ?? []).filter(n => n !== resolved);
-		addEvent(run, 'result', resolved);
-		writeRun(dir, run);
-		console.log(`Recorded the result of ${resolved}.`);
-		return 0;
-	} catch (err) {
-		if (!(err instanceof FormatError)) throw err;
-		console.error(`result ${name}: ${err.message}\nExpected: ${TAILS[kindOf(name)]}`);
-		return 1;
-	}
+	return withRunLock(dir, () => {
+		const run = readRun(dir);
+		if (!run.phase) return { code: 0, name, message: 'no run: nothing recorded' };
+		try {
+			const resolved = resolveName(innerName(run, name), run.awaiting ?? []);
+			const kind = kindOf(resolved);
+			const parsed =
+				kind === 'tester'
+					? parseTester(text, dir)
+					: kind === 'reviewer'
+						? parseReview(text)
+						: parseImplementer(text, {
+								needsCause:
+									resolved === 'implementer-T1' &&
+									run.kind === 'bug' &&
+									!run.cause &&
+									Boolean(rootCause(readPlan(dir))?.hypothesis),
+							});
+			run.results = {
+				...run.results,
+				[resolved]: { kind, at: new Date().toISOString(), ...parsed },
+			};
+			run.awaiting = (run.awaiting ?? []).filter(n => n !== resolved);
+			addEvent(run, 'result', resolved);
+			writeRun(dir, run);
+			return { code: 0, name: resolved, message: `Recorded the result of ${resolved}.` };
+		} catch (err) {
+			if (!(err instanceof FormatError)) throw err;
+			return {
+				code: 1,
+				name,
+				message: `result ${name}: ${err.message}\nExpected: ${TAILS[kindOf(name)]}`,
+			};
+		}
+	});
 }

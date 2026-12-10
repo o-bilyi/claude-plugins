@@ -525,7 +525,7 @@ test('A21: the feature-workflow SKILL is short and names next, result and next d
 	assert.ok(!skill.includes('state round'), 'Expect: no state round in the SKILL (800 words)');
 	for (const agent of ['implementer', 'tester', 'reviewer', 'simplifier']) {
 		const file = readFileSync(join(PLUGIN, `agents/${agent}.md`), 'utf8');
-		assert.ok(file.includes('node "<wc>" result'), `Expect: result in ${agent}.md (800 words)`);
+		assert.ok(!file.includes('node "<wc>" result'), `Expect: no result command in ${agent}.md`);
 	}
 });
 

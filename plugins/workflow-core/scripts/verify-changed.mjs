@@ -4,15 +4,7 @@ import { findRoot, loadConfig, UnsupportedVersionError } from './lib/config.mjs'
 import { buildModel } from './lib/model.mjs';
 import { projectState, readRun } from './lib/runstate.mjs';
 import { sessionFiles } from './lib/session.mjs';
-
-function readStdin() {
-	return new Promise(done => {
-		if (process.stdin.isTTY) return done('');
-		const chunks = [];
-		process.stdin.on('data', chunk => chunks.push(chunk));
-		process.stdin.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
-	});
-}
+import { readStdin } from './lib/stdin.mjs';
 
 function parse(text) {
 	try {

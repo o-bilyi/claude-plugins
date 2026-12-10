@@ -46,9 +46,6 @@ node "<wc>" check --retry --json
 exactly as your reply. Do not change a tag, a count or a line, and do not add notes. The last line is the
 RESULT line: put nothing after it.
 
-`result` compares your reply with the summary that `check` saved. A changed line makes it exit 1.
+The hook that records your report compares it with the summary that `check` saved. A changed line makes the hook refuse the report, and it prints the right RESULT line.
 
-Before your final message, run `node "<wc>" result tester -` with your report on stdin, in the project directory. Your prompt gives the exact command, with `--root`. next waits until you run it. On exit 1, fix the tail of
-the report as the output says, and run the command again. If `result` prints `no run: nothing recorded`,
-there is no open run: your report is correct as it is. Then give the report as your final message. Write
-nothing after its last line, and do not mention the output of `result`.
+Give the report as your final message. Write nothing after its last line.

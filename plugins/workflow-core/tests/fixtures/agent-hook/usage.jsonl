@@ -1,0 +1,6 @@
+{"type":"user","message":{"role":"user","content":"Run the checks."},"timestamp":"2026-01-01T10:00:00.000Z"}
+{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":100,"cache_read_input_tokens":900,"cache_creation_input_tokens":200,"output_tokens":34}},"timestamp":"2026-01-01T10:00:03.000Z"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]},"timestamp":"2026-01-01T10:00:05.000Z"}
+{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t2","name":"SubagentHandback","input":{"message":"RESULT: PASS"}}],"usage":{"input_tokens":100,"cache_read_input_tokens":900,"cache_creation_input_tokens":200,"output_tokens":34}},"timestamp":"2026-01-01T10:00:10.000Z"}
+{"type":"user","message":{"role":"user","content":"Go on."},"timestamp":"2026-01-01T11:00:00.000Z"}
+{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"Done."}],"usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}},"timestamp":"2026-01-01T11:00:05.000Z"}

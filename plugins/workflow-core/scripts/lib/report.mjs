@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { coverage, renderCoverage } from './coverage.mjs';
-import { recordMetrics, metricsFile } from './runstate.mjs';
+import { agentTotals, recordMetrics, metricsFile } from './runstate.mjs';
 import { say } from './say.mjs';
 import { diffstat, renderDiffstat, renderScope, scope } from './scope.mjs';
 import { touched } from './touched.mjs';
@@ -25,6 +25,11 @@ function estimateOf(plan) {
 
 const bullets = lines => (lines.length ? lines.map(l => `- ${l}`).join('\n') : 'none');
 const section = (title, body) => `## ${title}\n\n${body}`;
+
+const duration = s => `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+const thousands = n => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+const usageText = a =>
+	`${duration(a.seconds)} — ${thousands(a.tokens)} tokens (${thousands(a.output)} output)`;
 
 function reviewLine(run) {
 	if (!run.pass) return 'REVIEW: not run';
@@ -51,6 +56,8 @@ export function buildReport(c, run, result) {
 			title,
 			implementers.map(([name, r]) => `**${name}**\n${r[key] || 'none'}`).join('\n\n') || 'none'
 		);
+	const agents = Object.entries(run.agents ?? {});
+	const total = agentTotals(run);
 	const redLine = `RED: ${run.red?.status ?? 'not used'}`;
 	const review = reviewLine(run);
 	const lines = [
@@ -76,6 +83,13 @@ export function buildReport(c, run, result) {
 		ofImplementers('Duplication found', 'duplication'),
 		ofImplementers('Uncertainties', 'uncertainties'),
 		section(
+			'Agents',
+			bullets([
+				...agents.map(([name, a]) => `${name} — ${usageText(a)}`),
+				...(agents.length ? [`Total — ${usageText(total)}`] : []),
+			])
+		),
+		section(
 			'Open questions',
 			bullets(
 				(run.events ?? [])
@@ -95,6 +109,9 @@ export function buildReport(c, run, result) {
 			`${redLine}.`,
 			`${review}.`,
 			`Should-fix items: ${shouldFix.length}.`,
+			agents.length
+				? `Agents: ${thousands(total.tokens)} tokens in ${duration(total.seconds)}.`
+				: 'Agents: no usage recorded.',
 		],
 		details: lines.join('\n\n'),
 	};

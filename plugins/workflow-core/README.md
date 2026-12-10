@@ -40,6 +40,7 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
   - Formatting (PostToolUse).
   - A record of the files that each session edits, also through Bash.
   - The verification of the touched units (Stop).
+  - The report, the tokens and the duration of each workflow agent (PreToolUse `SubagentHandback`, SubagentStop).
   - The repo status (SessionStart).
 - **CLI:** `scripts/wc.mjs`. The hooks, skills and agents use it. See [CLI](docs/reference.md#cli).
 
@@ -77,7 +78,7 @@ only. See [docs/extras.md](docs/extras.md).
 
 3. The workflow implements, tests and reviews the change. The main session runs `wc.mjs next` again and
    again. The script prints one action each time: start an agent, send a message, ask you or show
-   the report. Each agent records its own result with `wc.mjs result`. A full plan with more than five steps has
+   the report. The hooks record the result of each agent. A full plan with more than five steps has
    tasks (`## Tasks`). Each task gets a fresh implementer and a tester run. The review comes after the
    last task. In a tests-first run, T1 writes the tests and the empty stubs, and `red` proves that the
    tests fail. Later `red` runs replay the tests against the code of the first run. They must still fail

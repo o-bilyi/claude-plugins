@@ -63,7 +63,7 @@ against those rules, and it only warns.
 
 ## Hook behavior
 
-All hooks exit 0 without a config. Only the guards and the Stop hook can block (exit 2).
+All hooks exit 0 without a config. Only the guards and the Stop hook can block (exit 2). The agent hook can deny or block a bad agent report. It never blocks for another error, and when it cannot map an agent to the run.
 
 | Event                                   | Script               | Behavior                                                                                                                                                                                                                                                                        |
 | --------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -73,6 +73,8 @@ All hooks exit 0 without a config. Only the guards and the Stop hook can block (
 | PostToolUse `Edit\|Write\|NotebookEdit` | `track-edit.mjs`     | Appends the edited path to `sessions/<session_id>` in that repo's state dir (files older than 7 days are dropped). Never blocks.                                                                                                                                                |
 | Pre/PostToolUse `Bash`                  | `track-bash.mjs`     | Before a command, keeps the changed files of each repo with their hashes. After it, records each file that the command changed, moved or deleted, as `track-edit.mjs` does, and formats it. Skips commands that only read (`git status`, `grep`, `ls`, `wc.mjs`). Never blocks. |
 | Stop                                    | `verify-changed.mjs` | `wc.mjs check --stop` semantics, limited to the files this session edited (a session that edited nothing exits 0); failures go to stderr with exit 2, warnings to a `systemMessage`.                                                                                            |
+| PreToolUse `SubagentHandback`           | `agent-hook.mjs`     | Auto mode: checks the report of an awaited agent with `recordResult` and records it. Prints `permissionDecision: "deny"` with the error on a bad report.                                                                                                                        |
+| SubagentStop                            | `agent-hook.mjs`     | Records the tokens and the duration of the agent from its transcript. Outside auto mode, it also records `last_assistant_message` when the transcript has no `SubagentHandback` call, and blocks a bad report, but not when `stop_hook_active` is true.                         |
 | SessionStart                            | `session-start.mjs`  | One line per repo: `<repo>: branch=<b> changed=<N> baseline=<yes (N errors)\|no>`. One more line when a workflow run is open.                                                                                                                                                   |
 
 **Guards.** A guard prints `Blocked: <message>` and exits 2. A missing config, or a config that is not
@@ -153,7 +155,7 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   It runs `preflight`, `red`, `coverage`, `scope` and `diffstat` inside, counts the rounds, and records
   the findings, the disputes and the metrics. A run that has no `engine: 2` (a run of 0.21.0 or
   older) makes `next` exit 1: the user runs `state clear`.
-- Each agent records its own result with `result <name> -` (its report on stdin). The script checks the
+- The hooks record the result of each agent. `result <name> -` (the report on stdin) does the same by hand, and is the fallback of `ACTION: wait`. The script checks the
   format of the last lines, and keeps the result in `run.results`. It exits 1 with the expected tail on a
   broken format. `result tester` also compares the report with the summary that `check` saved. It exits
   1 when there is no summary, or when the RESULT line or a `## Failures` line differs. Then it prints
