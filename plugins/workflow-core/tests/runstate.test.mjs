@@ -632,6 +632,22 @@ describe('wc.mjs check --kind', () => {
 		assert.equal(readLog(p.log).match(/vitest/g).length, 2);
 	});
 
+	test('takes a list of kinds with commas, and leaves out the tests', () => {
+		const p = createProject({
+			config: APP,
+			files: { 'a.ts': '' },
+			stubs: { '.': ['tsc', 'vitest'] },
+		});
+		writeFile(p.root, 'a.ts', 'x\n');
+		const r = runScript('wc.mjs', ['check', '--kind', 'typecheck,lint,other', '--json'], {
+			root: p.root,
+			env: { STUB_LOG: p.log },
+		});
+		assert.equal(r.status, 0, r.stderr);
+		assert.doesNotMatch(readLog(p.log), /vitest/);
+		assert.ok(!json(r).units[0].checks.some(c => c.kind === 'test'));
+	});
+
 	test('rejects an unknown kind', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		assert.equal(wc(p, ['check', '--kind', 'build']).status, 2);

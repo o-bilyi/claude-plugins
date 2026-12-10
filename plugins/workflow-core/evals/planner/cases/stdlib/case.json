@@ -22,7 +22,7 @@
 		},
 		{
 			"type": "outputMatches",
-			"pattern": "step 0, then step 2 \\(start the run\\)"
+			"pattern": "step 0, then step 2 \\(`state start`\\)"
 		},
 		{
 			"type": "planCheck"

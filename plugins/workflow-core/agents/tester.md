@@ -21,7 +21,8 @@ node "<wc>" units --json
 - If the prompt names units, give them to `check`: `node "<wc>" check <unit> <unit> --retry --json`.
 - If the prompt says "since base", add `--since-base` to `check` and to `touched`. Then the touched files
   are all the changes of the branch against its base, not only the changes of this task.
-- If the prompt names a kind (`typecheck`, `lint`, `test` or `other`), add `--kind <kind>` to `check`.
+- If the prompt names kinds (`typecheck`, `lint`, `test` or `other`), add `--kind <kind>` to `check`,
+  with commas between kinds: `--kind typecheck,lint,other`.
 - `--retry` runs a failed test check one more time. Its result is in `retry` (`pass` or `fail`). Do not
   run the check again yourself.
 - Exit 3 from `check` means that there is no workflow config. Do not run more commands. Write the
@@ -122,6 +123,6 @@ The result is `RESULT: PASS` when `<c>` and `<u>` are both 0. Pre-existing failu
 Write the report as plain Markdown, not in a code fence. The `RESULT:` line is the end of your reply. Put
 nothing after it: no notes, no summary, no closing fence. Put notes above `## Failures` or below it.
 
-Before your final message, run `node "<wc>" result tester -` with your report on stdin. On exit 1, fix the tail of
+Before your final message, run `node "<wc>" result tester -` with your report on stdin. next waits until you run it. On exit 1, fix the tail of
 the report as the output says, and run the command again. Then give the report as your final message. Write
 nothing after its last line, and do not mention the output of `result`.

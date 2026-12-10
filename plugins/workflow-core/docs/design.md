@@ -91,7 +91,7 @@ decisions.
 With a baseline, the script always uses `run`, so that it compares the same set of files. `changed` can
 lint files that `run` does not cover.
 
-`check --kind <kind>` runs only the checks of one kind. A run with `--kind` does not read or write the
+`check --kind <kind>[,<kind>]` runs only the checks of the kinds in the list. A run with `--kind` does not read or write the
 fingerprint of the Stop hook. `check --retry` runs a failed test check one more time. The status stays
 `fail`, and `retry` gives the result of the second run. The tester uses it for the flaky check.
 
@@ -196,7 +196,11 @@ reads it from `run.json`.
    task, `next` starts a fresh `implementer-Tn`, which does only the steps of its task. The implementer
    runs `state step <Sn> done` after each step. In the fix rounds of the task, `next` sends a message
    to the same agent. Then the tester runs for that task, and after each fix round. A plan
-   without tasks is one task, with one `implementer`. A bug fix is a tests-first run: T1 writes the test, and `red` runs after it.
+   without tasks is one task, with one `implementer`. A bug fix is a tests-first run: T1 writes the test, and `red` runs after it. A task line
+   of a tests-first plan can name the criteria that the task makes pass (`T2: S2 (A1)`). A criterion
+   that no task names belongs to the last task. The tests of later tasks fail by design. So before the
+   last task, the tester runs only `--kind typecheck,lint,other`. `next` runs the criterion tests of
+   the done tasks itself: the script decides which tests must pass, not the tester.
 5. **Test.** `tester` runs `wc.mjs check` for the touched units and tags each failure:
 
    | Tag            | Parser check, with a baseline | Parser check, without a baseline                                 | Tests and parser-less checks                   |

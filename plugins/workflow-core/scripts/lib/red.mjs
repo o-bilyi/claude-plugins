@@ -309,6 +309,24 @@ export async function runRed(model, dir, planText, { accept = false } = {}) {
 	};
 }
 
+// Runs the Tests first command for each criterion of `ids`, and for each `(holds)` criterion. The script,
+// not the tester, decides which criterion tests must pass after a task. Returns the criteria that fail,
+// each with the end of its output.
+export async function runCriteria(model, planText, ids) {
+	const first = testsFirst(planText);
+	if (!first) return [];
+	const unit = unitOf(model, first.unit);
+	const items = first.criteria
+		.filter(c => ids.includes(c.id) || c.holds)
+		.map(c => ({ id: c.id, command: first.command.replaceAll('{id}', c.id), expect: null }));
+	const results = await runAll(items, unit);
+	return items.flatMap((item, n) => {
+		const result = results[n];
+		const problem = noTest(result) ?? (result.passed ? null : 'the test fails');
+		return problem ? [{ id: item.id, note: problem, output: result.output }] : [];
+	});
+}
+
 export function renderRed(result) {
 	const lines = [`RED: ${result.status}`];
 	for (const c of result.criteria ?? []) {

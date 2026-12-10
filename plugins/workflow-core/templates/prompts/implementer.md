@@ -18,4 +18,4 @@ Dirty files before the task. Do not change them, unless the plan names them:
 
 Finished steps: {{done}}
 
-When you finish, run `node "<wc>" result {{name}} -` with your report on stdin.
+When you finish, run `node "<wc>" result {{name}} -` with your report on stdin. next waits until you run it.

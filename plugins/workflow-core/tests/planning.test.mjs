@@ -83,6 +83,14 @@ test('A8: a bare name such as run.json does not get does not exist', () => {
 	assert.doesNotMatch(out, /does not exist/);
 });
 
+test('A8b: a step line that starts with bold (`- **S1:** …`) is a step, not a part title', () => {
+	const out = check(
+		project(),
+		plan({ steps: '- **S1:** edit `a.ts`\n- **S2**: edit `a.ts` again' })
+	);
+	assert.doesNotMatch(out, /no steps/);
+});
+
 test('A9: an S1 line in the Reuse map is no used two times problem; two Steps lines are', () => {
 	const p = project();
 	assert.doesNotMatch(check(p, plan({ reuse: '- S1: the helper' })), /used two times/);

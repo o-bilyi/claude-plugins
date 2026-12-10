@@ -53,7 +53,7 @@ import { touched } from './lib/touched.mjs';
 const USAGE = `usage: wc.mjs <command> [--json]
   doctor | units | table | get <dot.path> | config
   touched [--since-base] | reviewers [--since-base] | diffstat [--since-base]
-  check [unit...] [--stop] [--since-base] [--kind <kind>] [--retry]
+  check [unit...] [--stop] [--since-base] [--kind <kind>[,<kind>]] [--retry]
   scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
   plan check [--plan <file|->] | coverage [--plan <file|->]   (without --plan: the plan of the run)
   red [--accept]   (--accept: the user agreed to a changed test file)
@@ -69,7 +69,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   say <understand|ask|report> -   (JSON {points, question?, details?} on stdin; prints the message)
   model <agent>   (the model of the agent from the config models, or nothing)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
-exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; red: a test fails for the wrong reason or does not pass after the code; prose --strict: writing issues; next: an old run, or no open question for next decide; result: a report in the wrong format), 2 invalid config or usage (state step: an ID that is not in the plan; next decide: a wrong choice; red: the run is not tests-first, or the plan has no Tests first part; red --accept: no changed test file to accept), 3 no config or unsupported config version`;
+exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; red: a test fails for the wrong reason or does not pass after the code; prose --strict: writing issues; next: an old run, a run with a missing result, a second action in one call, or no open question for next decide; result: a report in the wrong format), 2 invalid config or usage (state step: an ID that is not in the plan; next decide: a wrong choice; red: the run is not tests-first, or the plan has no Tests first part; red --accept: no changed test file to accept), 3 no config or unsupported config version`;
 const FLAGS = new Set([
 	'--json',
 	'--since-base',
@@ -277,8 +277,9 @@ export async function main(rawArgv) {
 		console.error(`Unknown option: ${unknown.join(' ')}\n${USAGE}`);
 		return 2;
 	}
-	if (values.kind && !KINDS.includes(values.kind)) {
-		console.error(`--kind must be one of ${KINDS.join(', ')}`);
+	const kinds = values.kind ? values.kind.split(',') : null;
+	if (kinds?.some(k => !KINDS.includes(k))) {
+		console.error(`--kind must be one or more of ${KINDS.join(', ')}, with commas`);
 		return 2;
 	}
 	if (command === 'prose') {
@@ -342,7 +343,6 @@ export async function main(rawArgv) {
 			print({ table }, json, () => table);
 		},
 		check: async model => {
-			const kinds = values.kind ? [values.kind] : null;
 			const retry = argv.includes('--retry');
 			const report = await runChecks(model, { units: args, stop, sinceBase, kinds, retry });
 			print(report, json, () => renderChecks(report));
@@ -547,10 +547,17 @@ export async function main(rawArgv) {
 			}
 			console.log(text);
 		},
-		next: model =>
-			args[0] === 'decide'
-				? decide(model, config, args[1], readStdin(args[2], 'next decide'))
-				: next(model, config, { fresh: argv.includes('--fresh') }),
+		next: async model => {
+			try {
+				return await (args[0] === 'decide'
+					? decide(model, config, args[1], readStdin(args[2], 'next decide'))
+					: next(model, config, { fresh: argv.includes('--fresh') }));
+			} catch (err) {
+				if (!err.message.startsWith('a second action')) throw err;
+				console.error(`next: internal error: ${err.message}`);
+				return 1;
+			}
+		},
 		result: model => recordResult(projectState(model), args[0], readStdin(args[1], 'result')),
 		model: () => {
 			const model = agentModel(config, args[0] ?? '');

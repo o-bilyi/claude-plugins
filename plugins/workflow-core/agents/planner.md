@@ -113,6 +113,11 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
   - Each task ends with a result that a tester can check.
   - Each step is in exactly one task. `wc.mjs plan check` reports a step in no task and a step in two
     tasks. It also reports a task with an unknown step and a task ID that you use two times.
+  - In a tests-first plan, write after the steps of a task the criteria that the task makes pass, for
+    example `T2: S2, S3 (A1, A2)`. Name only criteria with `Expect:` in Tests first, each in one task,
+    and never in T1: T1 writes the tests. A criterion that no task names belongs to the last task.
+    After each task before the last, the script runs the tests of the named criteria, and they must
+    pass.
   - Other quick plans and plans with five steps or fewer have no `## Tasks` part. The plan is then one
     task.
 - **Tests first** (each bug plan, in any mode; a feature in full mode,

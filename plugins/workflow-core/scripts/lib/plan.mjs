@@ -6,7 +6,7 @@ import { asPath } from './scope.mjs';
 export const PLAN_KINDS = ['feature', 'bug'];
 
 const HEADING = /^#{1,6}\s+(.*)$/;
-const BOLD = /^\s*(?:[-*]|\d+\.)?\s*\*\*([^*]+)\*\*/;
+const BOLD = /^\s*(?:[-*]|\d+\.)?\s*\*\*([^*]+?):?\*\*\s*:?\s*$/;
 const FENCE = /^\s*```/;
 
 // The parts of a plan: a heading (`## Steps`) or a bold list item (`- **Steps:**`) starts a part. The
@@ -79,13 +79,32 @@ export function stepIds(text) {
 	return ids(steps ? steps.body : list.map(p => p.body).join('\n'), 'S');
 }
 
-// The `## Tasks` part: lines such as `T1: S1, S2`. An empty list when the plan has no such part.
+// The `## Tasks` part: lines such as `T1: S1, S2` or `T2: S3 (A1, A2)`, with the criteria that the task
+// makes pass. An empty list when the plan has no such part.
 export function tasks(text) {
 	const part = findPart(parts(text ?? ''), /^tasks$/i);
 	const re = /^\s*(?:[-*]|\d+\.)?\s*\**\s*(T\d+)\b\**\s*:(.*)$/;
 	return (part?.body.split('\n') ?? []).flatMap(line => {
 		const m = line.match(re);
-		return m ? [{ id: m[1], steps: m[2].match(/\bS\d+\b/g) ?? [] }] : [];
+		if (!m) return [];
+		return [
+			{ id: m[1], steps: m[2].match(/\bS\d+\b/g) ?? [], criteria: m[2].match(/\bA\d+\b/g) ?? [] },
+		];
+	});
+}
+
+// The criteria with an `Expect:` line of the Tests first part that the tasks up to `taskId` make pass.
+// A criterion that no task names belongs to the last task.
+export function criteriaUpTo(text, taskId) {
+	const list = tasks(text);
+	const index = list.findIndex(t => t.id === taskId);
+	const expected = (testsFirst(text)?.criteria ?? [])
+		.filter(c => c.expect && !c.holds)
+		.map(c => c.id);
+	const named = new Set(list.flatMap(t => t.criteria));
+	return expected.filter(id => {
+		const owner = list.findIndex(t => t.criteria.includes(id));
+		return named.has(id) ? owner <= index : index === list.length - 1;
 	});
 }
 
@@ -232,6 +251,20 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 			}
 		}
 		if (!taskList.length) add('a tests-first plan needs a `## Tasks` part');
+		const expected = (first?.criteria ?? []).filter(c => c.expect && !c.holds).map(c => c.id);
+		for (const id of duplicates(taskList.flatMap(t => t.criteria))) {
+			add(`the criterion ${id} is in two tasks`);
+		}
+		for (const t of taskList) {
+			for (const id of t.criteria.filter(id => !expected.includes(id))) {
+				add(
+					`the task ${t.id} names ${id}: a task names only criteria with \`Expect:\` in Tests first`
+				);
+			}
+		}
+		for (const id of taskList[0]?.criteria ?? []) {
+			add(`the first task ${taskList[0].id} names ${id}: its tests fail after the first task`);
+		}
 	}
 
 	if (chosenKind === 'bug') {
