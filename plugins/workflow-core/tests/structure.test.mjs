@@ -85,7 +85,7 @@ describe('references', () => {
 
 	test('every wc.mjs subcommand mentioned is real', () => {
 		const real = wcSubcommands();
-		for (const name of ['doctor', 'check', 'baseline', 'get']) {
+		for (const name of ['doctor', 'check', 'get']) {
 			assert.ok(real.has(name), `parser missed ${name}`);
 		}
 		for (const file of docs) {
@@ -258,7 +258,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.27.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.27.0');
+	test('plugin.json is version 0.28.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.28.0');
 	});
 });

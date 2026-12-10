@@ -1,7 +1,14 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { saveBaseline, selectUnits } from './baseline.mjs';
-import { git } from './git.mjs';
-import { currentEntries, entryPath } from './touched.mjs';
+import { git, hashObject } from './git.mjs';
+import { currentEntries, DIRTY_FILE, entryPath } from './touched.mjs';
+
+function selectUnits(model, names) {
+	const unknown = names.filter(name => !model.units[name]);
+	if (unknown.length) throw new Error(`Unknown unit: ${unknown.join(', ')}`);
+	const selected = names.length ? names : Object.keys(model.units);
+	return selected.map(name => model.units[name]).filter(unit => unit.repo !== null);
+}
 
 function ticketCase(ticket, pattern) {
 	const letters = pattern.replace(/\\./g, '').replace(/\[[^\]]*\]/g, '');
@@ -23,9 +30,13 @@ export async function preflight(model, names = []) {
 	for (const key of new Set(units.map(unit => unit.repo))) {
 		const repo = model.repos[key];
 		const branch = git(repo.path, ['branch', '--show-current'])?.trim() || null;
-		const dirty = currentEntries(repo).map(entry =>
-			relative(model.root, join(repo.path, entryPath(entry)))
-		);
+		const entries = currentEntries(repo);
+		const dirty = entries.map(entry => relative(model.root, join(repo.path, entryPath(entry))));
+		// diffstat counts the lines of a dirty file from this content, not from HEAD.
+		const regular = entries.filter(e => !/^(deleted|other|unknown) /.test(e)).map(entryPath);
+		hashObject(repo.path, regular, { write: true });
+		mkdirSync(join(repo.state, 'baseline'), { recursive: true });
+		writeFileSync(join(repo.state, DIRTY_FILE), entries.map(e => `${e}\n`).join(''));
 		repos[key] = {
 			branch,
 			ticket: checkTicket ? branchTicket(branch, config.pr.ticketPattern) : undefined,
@@ -34,23 +45,5 @@ export async function preflight(model, names = []) {
 			units: units.filter(unit => unit.repo === key).map(unit => unit.name),
 		};
 	}
-	const baseline = await saveBaseline(model, names);
-	return { repos, baseline };
-}
-
-export function renderBaselineSave(result) {
-	if (!result.saved) return result.message;
-	const lines = ['Baseline saved:'];
-	for (const [key, repo] of Object.entries(result.repos)) {
-		for (const [unit, checks] of Object.entries(repo.units)) {
-			const parts = Object.entries(checks).map(([name, c]) => {
-				if (c.count !== undefined) return `${name} ${c.count} errors`;
-				if (c.unparseable) return `${name} unparseable (${c.unparseable})`;
-				return `${name} skipped (${c.skipped})`;
-			});
-			lines.push(`- ${key}/${unit}: ${parts.join(', ') || 'no parser checks'}`);
-		}
-		lines.push(`- ${key}: ${repo.dirty} dirty file(s) recorded`);
-	}
-	return lines.join('\n');
+	return { repos };
 }

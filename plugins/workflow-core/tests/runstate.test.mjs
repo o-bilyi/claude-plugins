@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { coverage, renderCoverage } from '../scripts/lib/coverage.mjs';
+import { preflight } from '../scripts/lib/preflight.mjs';
 import {
 	addNote,
 	advancePhase,
@@ -560,11 +561,11 @@ describe('diffstat', () => {
 		assert.match(renderDiffstat(out), /total: \+4 -1 in 2 file\(s\)/);
 	});
 
-	test('a file dirty before the task counts from the baseline content', () => {
+	test('a file dirty before the task counts from the content at preflight', async () => {
 		const p = createProject({ config: APP, files: { 'a.ts': 'one\ntwo\n' } });
 		writeFile(p.root, 'a.ts', 'one\ntwo\nthree\n');
 		writeFile(p.root, 'c.ts', 'x\n');
-		assert.equal(wc(p, ['baseline', 'save', '--force']).status, 0);
+		await preflight(modelOf(p));
 		writeFile(p.root, 'a.ts', 'one\nTWO\nthree\n');
 		writeFile(p.root, 'c.ts', 'x\ny\n');
 		const out = diffOf(p);

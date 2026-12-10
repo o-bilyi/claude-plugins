@@ -8,23 +8,23 @@ The config is `<project>/.claude/workflow.config.json`, v1. [design.md](design.m
 its appendix has one example for each project shape. A file without `"version": 1` is not valid. Run
 `/workflow-core:init` to write a new one.
 
-| Field                          | Default                                  | Meaning                                                                                                                            |
-| ------------------------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `version`                      | required: `1`                            |                                                                                                                                    |
-| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`               | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                                                        |
-| `pr`                           | `{"titleFormat": "{summary}"}`           | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)                                      |
-| `repos.<dir>`                  | –                                        | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root)                                 |
-| `units.<name>` / `app`         | –                                        | something checked on its own; `app` = a unit named `app` at `.`                                                                    |
-| `format`                       | –                                        | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`                                             |
-| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`)           | files that trigger the Stop hook / that `{code}` expands to                                                                        |
-| `process.maxRounds`            | `3`                                      | check and review rounds before the workflow stops and asks                                                                         |
-| `process.testsFirst`           | `"full"`                                 | `full`, `always` or `off`: feature runs in full mode write the tests first                                                         |
-| `process.preflight`            | `branchTicket: true`, `baseline: "auto"` | check the branch for the ticket; record a baseline at preflight (`"off"` disables)                                                 |
-| `planner.extraChecklist`       | `[]`                                     | extra interview items                                                                                                              |
-| `guards`                       | –                                        | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`                                   |
-| `docs`                         | – (off)                                  | optional docs check; see [Docs](extras.md#docs)                                                                                    |
-| `writing`                      | `{"style": "plain"}`                     | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules; `limits`: `{points, words}`, default 8 and 20 |
-| `models`                       | `{}`                                     | agent name → model. `next` passes it to the Agent call                                                                             |
+| Field                          | Default                        | Meaning                                                                                                                            |
+| ------------------------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `version`                      | required: `1`                  |                                                                                                                                    |
+| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`     | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                                                        |
+| `pr`                           | `{"titleFormat": "{summary}"}` | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)                                      |
+| `repos.<dir>`                  | –                              | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root)                                 |
+| `units.<name>` / `app`         | –                              | something checked on its own; `app` = a unit named `app` at `.`                                                                    |
+| `format`                       | –                              | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`                                             |
+| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`) | files that trigger the Stop hook / that `{code}` expands to                                                                        |
+| `process.maxRounds`            | `3`                            | check and review rounds before the workflow stops and asks                                                                         |
+| `process.testsFirst`           | `"full"`                       | `full`, `always` or `off`: feature runs in full mode write the tests first                                                         |
+| `process.preflight`            | `branchTicket: true`           | check the branch for the ticket                                                                                                    |
+| `planner.extraChecklist`       | `[]`                           | extra interview items                                                                                                              |
+| `guards`                       | –                              | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`                                   |
+| `docs`                         | – (off)                        | optional docs check; see [Docs](extras.md#docs)                                                                                    |
+| `writing`                      | `{"style": "plain"}`           | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules; `limits`: `{points, words}`, default 8 and 20 |
+| `models`                       | `{}`                           | agent name → model. `next` passes it to the Agent call                                                                             |
 
 **Unit:** these are the fields of a unit.
 
@@ -74,7 +74,7 @@ All hooks exit 0 without a config. Only the guards and the Stop hook can block (
 | Stop                                    | `verify-changed.mjs` | `wc.mjs check --stop` semantics, limited to the files this session edited (a session that edited nothing exits 0); failures go to stderr with exit 2, warnings to a `systemMessage`.                                                                                            |
 | PreToolUse `SubagentHandback`           | `agent-hook.mjs`     | Auto mode: checks the report of an awaited agent with `recordResult` and records it. Prints `permissionDecision: "deny"` with the error on a bad report.                                                                                                                        |
 | SubagentStop                            | `agent-hook.mjs`     | Records the tokens and the duration of the agent from its transcript. Outside auto mode, it also records `last_assistant_message` when the transcript has no `SubagentHandback` call, and blocks a bad report, but not when `stop_hook_active` is true.                         |
-| SessionStart                            | `session-start.mjs`  | One line per repo: `<repo>: branch=<b> changed=<N> baseline=<yes (N errors)\|no>`. One more line when a workflow run is open.                                                                                                                                                   |
+| SessionStart                            | `session-start.mjs`  | One line per repo: `<repo>: branch=<b> changed=<N>`. One more line when a workflow run is open.                                                                                                                                                                                 |
 
 **Guards.** A guard prints `Blocked: <message>` and exits 2. A missing config, or a config that is not
 valid, never blocks. The guard splits a command into segments on newlines, `;`, `&&`, `||`, `&`, `|`,
@@ -102,16 +102,15 @@ When `.claude/workflow.config.json` is missing or has no `"version": 1`, the hoo
 `wc.mjs` exits 3 and tells the user to run `/workflow-core:init`. `wc.mjs writing` and `wc.mjs prose` work
 without a config.
 
-## State and baseline
+## State
 
 The state is in the git dir of each repo, under `$(git rev-parse --git-path workflow-core)`. The plugin
 writes nothing to the work tree.
 
 ```
-baseline/dirty                  "<sha1> <path>" of files dirty when the baseline was saved
-baseline/meta.json              savedAt, HEAD, per unit and check: error count or why it was skipped
-baseline/<unit>/<check>.errors  "<count>\t<error line>" per distinct error
-checked/<unit>.fp               fingerprint of the last passing check (HEAD, touched entries, unit config, baseline)
+baseline/dirty                  "<sha1> <path>" of files dirty at preflight
+reference/<unit>/<check>.json   {commit, command, counts}: the error counts of a parser check at the run reference
+checked/<unit>.fp               fingerprint of the last passing check (HEAD, touched entries, unit config, run reference)
 tsbuildinfo/<unit>/<check>      incremental tsc state
 run.json                        the open workflow run (project-wide; see below)
 progress.md                     the progress ledger of the open run: steps, tasks, open findings, events
@@ -120,20 +119,21 @@ metrics.jsonl                   one line per finished run (project-wide)
 ```
 
 - A file in `baseline/dirty` with the same hash is not "touched" until somebody edits it again.
-- `baseline save` runs `run` for each check with a `parser`. `process.preflight.baseline: "off"` turns
-  it off, and `--force` overrides that.
+- A new reference commit or a new `run` command replaces `reference/<unit>/<check>.json`.
 - Parser output that the parser cannot read, or a non-zero exit with no parsed errors, makes the check
   use the exit code. The check also shows a warning.
 
-**Caused errors.** With a baseline, a check runs `run`. An error is `caused` when it occurs more often
-than in the baseline. The report shows it once, with `(+N)` when N is more than 1.
+**Caused errors.** In an open run, a parser check runs `run`. If it has errors, `run` also runs at the
+run reference in a temporary copy, and the check caches the counts. An error is `caused` when it occurs more
+often than at the reference. The report shows it once, with `(+N)` when N is more than 1. If the copy
+fails, the check uses the touched-file rule below and has a warning.
 
-Without a baseline, a check runs `changed` (if set). An error is `caused` when it is in a touched file
+Outside a run, a check runs `changed` (if set). An error is `caused` when it is in a touched file
 of the unit. The check returns errors in other files as `untouched` lines, up to 200. The script tags
 each of them by its imports: `unsure` when the file imports a touched file (or a touched workspace
 package), else `pre-existing`. The tags are in `tags` of the check.
 
-Tests have no baseline. A test check runs `run` when a touched file matches `fullWhen`. If not, it runs
+Tests have no reference counts. A test check runs `run` when a touched file matches `fullWhen`. If not, it runs
 `related`, and if there is no `related`, it runs `run`.
 
 **Run state and metrics.** `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one
@@ -233,8 +233,8 @@ and `ui` depends on `lib`, a change in `lib` also checks `ui` and `web`.
 
 - A dependent unit has no touched files. So it runs the full `run` command of each check. A check
   without `run`, or a check whose `paths` are not touched, does not run.
-- With a baseline, the baseline tells the new errors. Without a baseline, each error counts, and the
-  check has a warning: some errors can be from before the change.
+- In an open run, the counts at the run reference tell the new errors. Outside a run, each error counts,
+  and the check has a warning: some errors can be from before the change.
 - The report shows `## web (depends on lib)`, and the JSON has `dependentOf`.
 - The Stop hook does not check dependent units, because full runs are too slow for each stop.
 - `check <unit>…` checks only the named units. `check --also <unit>[,<unit>]` adds units to the default
@@ -303,7 +303,6 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry] [--also <unit,…>]` | runs checks (default: touched units); `--kind` runs the kinds of a comma list; `--retry` runs a failed test check again; `--also` adds units; `--report` prints `summary.report`. `--json` has `summary` (counts, `flaky`, `report`). The reference for a rerun of a `no touched import or read` failure is the preflight snapshot in a run, the merge base with `--since-base`, else `HEAD` |
 | `plan check [--plan <file\|->]`                                                     | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                                                                                                                                                                                                                                                             |
 | `red [--accept]`                                                                    | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                                                                                                                                                                                                                                                                  |
-| `baseline save [unit…] [--force]`                                                   | records the baseline                                                                                                                                                                                                                                                                                                                                                                         |
 | `docs [--staged]`                                                                   | docs check for the branch (default) or the staged commit; see [Docs](extras.md#docs)                                                                                                                                                                                                                                                                                                         |
 | `state` / `state clear`                                                             | the open workflow run: a short view (place and last events); `--json` gives the full state                                                                                                                                                                                                                                                                                                   |
 | `state start [quick\|full] [--plan <file\|->]`                                      | starts a run after the approval of the plan                                                                                                                                                                                                                                                                                                                                                  |

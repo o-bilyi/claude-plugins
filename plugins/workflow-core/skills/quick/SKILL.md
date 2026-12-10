@@ -25,7 +25,7 @@ What quick mode keeps from the full workflow:
 
 - the reuse map, the reference implementation and the acceptance criteria in the plan;
 - the approval of the plan by the user;
-- preflight and the baseline;
+- preflight;
 - the `workflow-core:implementer` agent for the code;
 - the checks that `next` runs, and the coverage check after each one;
 - the review loop with only `workflow-core:reviewer` in each pass, and the same round limit.

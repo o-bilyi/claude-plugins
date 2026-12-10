@@ -65,14 +65,14 @@ const MANIFESTS = {
 
 export const isManifest = file => Object.hasOwn(MANIFESTS, basename(file));
 
-// The manifest before the task: its baseline blob when it was dirty, else HEAD. '' for a new file.
+// The manifest before the task: its preflight blob when it was dirty, else HEAD. '' for a new file.
 function before(repoPath, file, blob) {
 	if (blob !== undefined)
 		return blob === '' ? '' : (git(repoPath, ['cat-file', 'blob', blob]) ?? '');
 	return git(repoPath, ['show', `HEAD:${file}`]) ?? '';
 }
 
-// The dependencies that a manifest adds, removes or changes. `blob`: the baseline blob of a file that
+// The dependencies that a manifest adds, removes or changes. `blob`: the preflight blob of a file that
 // was dirty before the task ('' when it was absent). A manifest that does not parse gives no changes.
 export function manifestChanges(repoPath, file, blob) {
 	const parse = MANIFESTS[basename(file)];

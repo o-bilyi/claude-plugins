@@ -12,13 +12,11 @@ import {
 	MISSING_MESSAGE,
 	UnsupportedVersionError,
 } from './lib/config.mjs';
-import { saveBaseline } from './lib/baseline.mjs';
 import { renderChecks, runChecks } from './lib/check.mjs';
 import { checkDocs, renderDocs } from './lib/docs.mjs';
 import { git, refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
 import { decide, next } from './lib/next.mjs';
-import { renderBaselineSave } from './lib/preflight.mjs';
 import { checkPlan, needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
 import { lintProse, renderProse } from './lib/prose.mjs';
 import { renderRed, runRed } from './lib/red.mjs';
@@ -52,7 +50,6 @@ const USAGE = `usage: wc.mjs <command> [--json]
   plan check [--plan <file|->]   (without --plan: the plan of the run)
   red [--accept]   (--accept: the user agreed to a changed test file)
   docs [--staged]
-  baseline save [unit...] [--force]
   state | state clear
   state start [quick|full] [--plan <file|->] | state step <Sn> done
   state progress
@@ -240,7 +237,6 @@ export async function main(rawArgv) {
 	}
 	const json = argv.includes('--json');
 	const sinceBase = argv.includes('--since-base');
-	const force = argv.includes('--force');
 	const stop = argv.includes('--stop');
 	const staged = argv.includes('--staged');
 	const accept = argv.includes('--accept');
@@ -342,6 +338,7 @@ export async function main(rawArgv) {
 				retry,
 				also,
 				reference,
+				parserReference: !stop && open ? run.reference : null,
 			});
 			print(report, json, () =>
 				argv.includes('--report') ? report.summary.report : renderChecks(report)
@@ -356,16 +353,6 @@ export async function main(rawArgv) {
 			const report = checkDocs(model, config.docs, { staged });
 			print(report, json, () => renderDocs(report, config.docs));
 			return report.ok || config.docs.mode !== 'require' ? 0 : 1;
-		},
-		baseline: async model => {
-			const [action, ...units] = args;
-			if (action === 'save') {
-				const result = await saveBaseline(model, units, { force });
-				print(result, json, () => renderBaselineSave(result));
-			} else {
-				console.error(USAGE);
-				return 2;
-			}
 		},
 		plan: model => {
 			if (args[0] !== 'check') {

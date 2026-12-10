@@ -165,8 +165,8 @@ function countLines(abs) {
 	}
 }
 
-// The content of each file that was dirty at the baseline save: path → blob, or '' when the file was
-// absent. A file without a stored blob (a baseline from before 0.14.0) is left out, so it falls back
+// The content of each file that was dirty at preflight: path → blob, or '' when the file was
+// absent. A file without a stored blob (a preflight from before 0.14.0) is left out, so it falls back
 // to HEAD.
 function dirtyBlobs(repo) {
 	const blobs = new Map();
@@ -178,7 +178,7 @@ function dirtyBlobs(repo) {
 	return blobs;
 }
 
-// Lines from the baseline blob to the file now. The empty blob stands for an absent file.
+// Lines from the preflight blob to the file now. The empty blob stands for an absent file.
 function blobStat(repo, file, from) {
 	const empty = git(repo.path, ['hash-object', '-w', '--stdin'], { input: '' })?.trim();
 	const to = existsSync(join(repo.path, file))
@@ -203,7 +203,7 @@ export function matchedReviewers(model, config) {
 	);
 }
 
-// Added and deleted lines per touched file, against HEAD. A file that was dirty at the baseline save
+// Added and deleted lines per touched file, against HEAD. A file that was dirty at preflight
 // counts from that content, so changes from before the task are left out.
 export function diffstat(model, touchedResult) {
 	const files = [];

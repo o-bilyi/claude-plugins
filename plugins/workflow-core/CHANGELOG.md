@@ -4,6 +4,20 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.28.0 - 2026-12-11
+
+### Changed
+
+- **One reference for pre-existing errors.** In an open run, a parser check (lint, typecheck) that has
+  errors runs its `run` command again at the run reference, in a temporary copy. An error is `caused`
+  when it occurs more often than there. The counts are cached per reference commit, unit, check and
+  command. The preflight runs no parser check.
+
+### Removed
+
+- `wc.mjs baseline save`, the baseline store (`baseline/meta.json` and the `.errors` files),
+  `process.preflight.baseline` and `baseline=` in the session-start line. `baseline/dirty` stays.
+
 ## 0.27.0 - 2026-12-11
 
 ### Removed

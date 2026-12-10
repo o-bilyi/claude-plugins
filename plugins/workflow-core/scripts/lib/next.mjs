@@ -238,6 +238,7 @@ async function runTester(c, run) {
 		kinds: midTask(c, run) ? ['typecheck', 'lint', 'other'] : null,
 		also: alsoCheck(c.plan),
 		reference: run.reference,
+		parserReference: run.reference,
 	});
 	const current = readRun(c.dir);
 	delete current.checkStartedAt;

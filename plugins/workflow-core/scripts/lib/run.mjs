@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { firstToken, shellQuote } from './shell.mjs';
 
 export const LINE_LIMIT = 40;
@@ -36,6 +36,9 @@ export function isSimpleTsc(command) {
 		!/(^|\s)(-b|--build)(\s|$)/.test(command)
 	);
 }
+
+export const buildInfoFile = (repo, unit, check) =>
+	join(repo.state, 'tsbuildinfo', safeName(unit), safeName(check));
 
 export function withIncremental(command, buildInfo) {
 	if (!isSimpleTsc(command)) return command;

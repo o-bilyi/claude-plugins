@@ -60,7 +60,7 @@ decisions.
   for example "also verify web when an API type changes". The planner writes it as an `Also check: web` plan line, and `next` gives it to `check --also`. `dependsOn` names the units that a unit uses.
   A change in one of them makes `check` also check the unit, with full commands; the Stop hook leaves
   dependents out because full runs on each stop are too slow. A dependent unit has no touched files, so
-  without a baseline every error in it counts, with a warning. We chose an explicit list over reading
+  outside a run every error in it counts, with a warning. We chose an explicit list over reading
   imports or `package.json` workspaces: it works the same for every language and the user can see it.
   `"app": {…}` is a short form of one unit with the name `app` at `.`.
 - **Repo.** The repo of a unit is `git -C <root>/<dir> rev-parse --show-toplevel`. Each git command runs
@@ -83,12 +83,12 @@ decisions.
 
 **Which command runs.** Verify, `next` and the Stop hook use the same rule:
 
-| Check                    | With a baseline for this check                                                  | Without a baseline                                                                   |
+| Check                    | In an open run, with a reference                                                | Outside a run                                                                        |
 | ------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| typecheck / lint / other | `run`, then compare with the baseline                                           | `changed` if set, else `run` (errors filtered to touched files when a parser exists) |
+| typecheck / lint / other | `run`, then compare with the reference counts                                   | `changed` if set, else `run` (errors filtered to touched files when a parser exists) |
 | test                     | `run` if any touched file matches `fullWhen`, else `related` if set, else `run` | same                                                                                 |
 
-With a baseline, the script always uses `run`, so that it compares the same set of files. `changed` can
+In an open run, the script always uses `run` for parser checks, so that it compares the same set of files. `changed` can
 lint files that `run` does not cover.
 
 `check --kind <kind>[,<kind>]` runs only the checks of the kinds in the list. A run with `--kind` does not read or write the
@@ -121,7 +121,7 @@ lists all subcommands. The guards are separate hook scripts that use the same li
 Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `prose --strict` found writing issues); 2 config not valid, or a usage error; 3 no config, or a config without `version: 1`.
 
 **Touched files.** For each repo, these are the files that are different from `HEAD`: changed, deleted
-or untracked. The script keeps them as `"<sha1> <path>"` entries. With a baseline, an entry counts only
+or untracked. The script keeps them as `"<sha1> <path>"` entries. In an open run, an entry counts only
 when `baseline/dirty` does not have the same entry with the same hash. Thus a file that was dirty before
 the task stays out until somebody edits it again.
 
@@ -143,7 +143,7 @@ files, it changes the run to full mode and prints `MODE: full`.
 the same file pass the file check. So `scope` also reads the touched manifests: `package.json` (the
 four dependency sections), `go.mod` (the direct `require` lines; `// indirect` lines change with
 `go mod tidy`) and `requirements.txt`. It compares each with its content before the task: the
-baseline blob when the file was dirty, else HEAD. Each added, removed or changed dependency must have
+preflight blob when the file was dirty, else HEAD. Each added, removed or changed dependency must have
 its name in backticks in the plan. A token such as `date-fns@3`, `requests==2.31` or
 `github.com/pkg/errors v0.9.1` names the package. Python names compare without case, and `-`, `_` and
 `.` are the same. A dependency change that the plan does not name gets a report, like a file
@@ -153,7 +153,7 @@ none. The tool finds the manifest by its file name, so it needs no language sett
 **Diffstat.** The diffstat counts the added and deleted lines per repo. It also counts the
 lines of untracked files. The report and the reviewer compare it with the size estimate of the plan.
 
-`baseline save` stores the content of each dirty file in the git object database. Thus the diffstat counts
+Preflight stores the content of each dirty file in the git object database. Thus the diffstat counts
 a file that was dirty before the task from that content, not from `HEAD`.
 
 **Writing.** `writing` prints the writing rules for the prompts in one call. These are the STE rules for
@@ -186,10 +186,10 @@ and `next` reads it from `run.json`.
    plan that misses parts does not start a run. A full plan needs `Why:`, `Approach:` and a `Q:` line in
    its Interview part, and a quick plan needs `Why:`. Then the script writes the run: `engine: 2`, the
    mode, the kind, a copy of the plan and the branch of each repo. This is the first step of the session after plan mode.
-3. **Preflight.** `next` runs preflight inside. It checks the branch, the dirty files and the baseline. With `branchTicket` and
+3. **Preflight.** `next` runs preflight inside. It checks the branch and the dirty files. With `branchTicket` and
    a `ticketPattern`, the branch must contain the ticket. The workflow never switches or creates
-   branches. `next` asks the user if the dirty files are part of the task. It saves the baseline one
-   time for each run.
+   branches. `next` asks the user if the dirty files are part of the task. It records the dirty files
+   one time for each run. It runs no check.
 4. **Implement.** A full plan with more than five steps has a `## Tasks` part (`T1: S1, S2`). For each
    task, `next` starts a fresh `implementer-Tn`, which does only the steps of its task. The implementer
    runs `state step <Sn> done` after each step. In the fix rounds of the task, `next` sends a message
@@ -201,11 +201,11 @@ and `next` reads it from `run.json`.
    the done tasks: the script decides which tests must pass.
 5. **Test.** `next` runs `wc.mjs check --retry` for the touched units, with a Bash timeout of 600000 ms, and records the `tester` result itself. No agent runs the checks. The script tags each failure and writes the report (`summary.report`):
 
-   | Tag            | Parser check, with a baseline | Parser check, without a baseline                                | Tests and parser-less checks (script)           |
+   | Tag            | Parser check, in a run        | Parser check, outside a run                                     | Tests and parser-less checks (script)           |
    | -------------- | ----------------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
-   | `caused`       | new vs the baseline (script)  | in a touched file (script)                                      | the failing spec is touched, or fails in one    |
+   | `caused`       | new vs the reference (script) | in a touched file (script)                                      | the failing spec is touched, or fails in one    |
    | `unsure`       | –                             | an untouched line in a file that imports a touched file or unit | the spec imports or reads a touched file        |
-   | `pre-existing` | in the baseline (script)      | every other untouched line (script)                             | the spec does not import or read a touched file |
+   | `pre-existing` | at the reference (script)     | every other untouched line (script)                             | the spec does not import or read a touched file |
 
    `next` keeps the report in `run.json`. It ends with `RESULT: PASS` or `RESULT: FAIL (<c> caused, <u> unsure, <p> pre-existing)`.
    PASS means no `caused` and no `unsure` failures. A spec reads a touched file when a quoted path in
@@ -394,7 +394,7 @@ missing.
 | Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output    |
 | PreToolUse `SubagentHandback`           | agent-hook     | auto mode: record the report with `recordResult`; deny a bad report                                           |
 | SubagentStop                            | agent-hook     | record tokens and duration; outside auto mode, also record and check the report                               |
-| SessionStart                            | session-start  | one line per repo: `branch=… changed=N baseline=yes/no`; one line for an open workflow run                    |
+| SessionStart                            | session-start  | one line per repo: `branch=… changed=N`; one line for an open workflow run                                    |
 
 - The Stop hook checks only the edits of the session. Thus the uncommitted work of the user never blocks
   a session.
@@ -440,8 +440,7 @@ For each repo, the state is under `$(git -C <repo> rev-parse --git-path workflow
 
 ```
 baseline/dirty                     "<sha1> <path>" for files dirty at preflight
-baseline/meta.json                 when it was saved, HEAD, per-check counts or skip reasons
-baseline/<unit>/<check>.errors     error lines at preflight, with counts
+reference/<unit>/<check>.json      error counts of a parser check at the run reference, with the commit and command
 checked/<unit>.fp                  fingerprint of the last passing state (Stop hook and checks)
 sessions/<session_id>              repo-relative paths the session edited (Stop hook scope)
 tsbuildinfo/<unit>/<check>         incremental tsc state
@@ -452,7 +451,7 @@ metrics.jsonl                      one line per finished run
 ```
 
 The plugin writes nothing to the work tree or to `.claude/`. The fingerprint is the sha1 of HEAD, the
-touched entries under the triggers of the unit, the resolved config of the unit and the baseline.
+touched entries under the triggers of the unit, the resolved config of the unit and the run reference.
 
 `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
 dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. The run state

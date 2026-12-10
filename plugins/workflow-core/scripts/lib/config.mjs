@@ -282,14 +282,12 @@ function validateProcess(p, check) {
 	if (!check(isObject(preflight), 'process.preflight must be an object')) preflight = {};
 	const branchTicket = preflight.branchTicket ?? true;
 	check(isBoolean(branchTicket), 'process.preflight.branchTicket must be a boolean');
-	const baseline = preflight.baseline ?? 'auto';
-	check(['auto', 'off'].includes(baseline), 'process.preflight.baseline must be "auto" or "off"');
 	const testsFirst = p.testsFirst ?? 'full';
 	check(
 		['full', 'always', 'off'].includes(testsFirst),
 		'process.testsFirst must be "full", "always" or "off"'
 	);
-	return { maxRounds, preflight: { branchTicket, baseline }, testsFirst };
+	return { maxRounds, preflight: { branchTicket }, testsFirst };
 }
 
 const DOCS_MODES = ['warn', 'require'];

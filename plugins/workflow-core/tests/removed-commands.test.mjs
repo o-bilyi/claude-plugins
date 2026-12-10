@@ -18,6 +18,7 @@ const REMOVED = [
 	['preflight'],
 	['scope'],
 	['model', 'planner'],
+	['baseline', 'save'],
 	['baseline', 'status'],
 	['baseline', 'clear'],
 	['state', 'get', 'phase'],
@@ -46,6 +47,7 @@ test('A2: USAGE names no removed command', () => {
 		'preflight',
 		'scope',
 		'model <agent>',
+		'baseline save',
 		'baseline status',
 		'state get',
 		'state set',
@@ -62,13 +64,7 @@ test('A2: USAGE names no removed command', () => {
 test('A3: the kept commands still work', () => {
 	const p = createProject({ config: APP });
 	assert.equal(wc(p, ['get', 'process.maxRounds']).stdout.trim(), '3');
-	for (const args of [
-		['baseline', 'save', '--force'],
-		['state'],
-		['state', 'clear'],
-		['state', 'progress'],
-		['metrics'],
-	]) {
+	for (const args of [['state'], ['state', 'clear'], ['state', 'progress'], ['metrics']]) {
 		assert.equal(wc(p, args).status, 0, args.join(' '));
 	}
 	assert.equal(json(wc(p, ['metrics', '--json'])).entries.length, 0);
@@ -77,7 +73,6 @@ test('A3: the kept commands still work', () => {
 test('A4: the dead lib functions are not exported', async () => {
 	const lib = name => import(`../scripts/lib/${name}.mjs`);
 	for (const [file, names] of [
-		['baseline', ['baselineStatus', 'clearBaseline']],
 		['preflight', ['renderPreflight']],
 		['runstate', ['setRun']],
 	]) {
@@ -86,12 +81,7 @@ test('A4: the dead lib functions are not exported', async () => {
 	}
 });
 
-test('A5: the version is 0.27.0', () => {
-	assert.equal(
-		JSON.parse(read('.claude-plugin/plugin.json')).version,
-		'0.27.0',
-		'plugin.json is 0.27.0'
-	);
+test('A5: the changelog has 0.27.0', () => {
 	assert.match(read('CHANGELOG.md'), /^## 0\.27\.0/m, 'CHANGELOG.md has 0.27.0');
 });
 

@@ -32,7 +32,7 @@ describe('v1 config defaults', () => {
 		assert.ok(config.extensions.changed.includes('json'));
 		assert.deepEqual(config.process, {
 			maxRounds: 3,
-			preflight: { branchTicket: true, baseline: 'auto' },
+			preflight: { branchTicket: true },
 			testsFirst: 'full',
 		});
 		assert.deepEqual(config.guards, { protectedPaths: [], blockedCommands: [] });
@@ -193,7 +193,6 @@ describe('v1 validation', () => {
 
 	test('process values are checked', () => {
 		invalid({ version: 1, process: { maxRounds: 0 } }, /maxRounds/);
-		invalid({ version: 1, process: { preflight: { baseline: 'always' } } }, /baseline/);
 		invalid({ version: 1, process: { preflight: { branchTicket: 'yes' } } }, /branchTicket/);
 	});
 
