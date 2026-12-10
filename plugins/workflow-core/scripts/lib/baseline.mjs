@@ -123,50 +123,6 @@ export async function saveBaseline(model, names = [], { force = false } = {}) {
 	return { saved: true, repos };
 }
 
-export function clearBaseline(model, names = []) {
-	const units = selectUnits(model, names);
-	const cleared = [];
-	for (const key of new Set(units.map(unit => unit.repo))) {
-		const repo = model.repos[key];
-		if (names.length === 0) {
-			rmSync(join(repo.state, 'baseline'), { recursive: true, force: true });
-			cleared.push(key);
-			continue;
-		}
-		const meta = readMeta(repo);
-		for (const unit of units.filter(u => u.repo === key)) {
-			rmSync(unitDir(repo, unit.name), { recursive: true, force: true });
-			if (meta) delete meta.units[unit.name];
-			cleared.push(`${key}/${unit.name}`);
-		}
-		if (meta) writeMeta(repo, meta);
-	}
-	return cleared;
-}
-
-export function baselineStatus(model) {
-	const repos = {};
-	for (const [key, repo] of Object.entries(model.repos)) {
-		const meta = readMeta(repo);
-		const dirtyFile = join(repo.state, DIRTY_FILE);
-		const dirty = existsSync(dirtyFile)
-			? readFileSync(dirtyFile, 'utf8').split('\n').filter(Boolean).length
-			: null;
-		const current = head(repo);
-		repos[key] = meta
-			? {
-					present: true,
-					savedAt: meta.savedAt,
-					head: meta.head,
-					stale: meta.head !== current,
-					dirty,
-					units: meta.units,
-				}
-			: { present: false, dirty };
-	}
-	return repos;
-}
-
 export function baselineErrorCount(repo) {
 	const meta = readMeta(repo);
 	if (!meta) return null;

@@ -8,6 +8,7 @@ import {
 	cleanup,
 	createProject,
 	git,
+	modelOf,
 	plan,
 	results,
 	runScript,
@@ -15,6 +16,7 @@ import {
 	wc,
 	writeFile,
 } from './helpers.mjs';
+import { coverage, renderCoverage } from '../scripts/lib/coverage.mjs';
 import {
 	begin,
 	CLEAN,
@@ -126,9 +128,9 @@ test('F8: coverage counts only the test lines that the change adds', () => {
 		'test/a.test.ts',
 		"test('A1: an old test of an old plan', () => {});\ntest('A2: rounds', () => {});\n"
 	);
-	const r = wc(p, ['coverage']);
-	assert.match(r.stdout, /- A1: no touched test names A1/);
-	assert.match(r.stdout, /- A2: test\/a\.test\.ts/);
+	const out = renderCoverage(coverage(modelOf(p), planText));
+	assert.match(out, /- A1: no touched test names A1/);
+	assert.match(out, /- A2: test\/a\.test\.ts/);
 });
 
 test('F2: the planner checks its SAY block with say before it sends it', () => {

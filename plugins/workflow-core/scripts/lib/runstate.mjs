@@ -61,14 +61,6 @@ function projectRepo(model) {
 	return key ? model.repos[key] : null;
 }
 
-function parseValue(text) {
-	try {
-		return JSON.parse(text);
-	} catch {
-		return text;
-	}
-}
-
 function parseJson(text, what) {
 	try {
 		return JSON.parse(text);
@@ -214,18 +206,6 @@ export function startRun(dir, model, { mode, plan, planText, kind = 'feature' })
 		startedAt: new Date().toISOString(),
 	};
 	addEvent(run, 'start', `mode=${chosen}, kind=${kind}`);
-	return writeRun(dir, run);
-}
-
-// `key=value` pairs. A value is JSON when it parses, else a string.
-export function setRun(dir, pairs) {
-	if (pairs.length === 0) throw new Error('state set needs key=value');
-	const run = readRun(dir);
-	for (const pair of pairs) {
-		const at = pair.indexOf('=');
-		if (at < 1) throw new Error(`state set needs key=value, not ${pair}`);
-		run[pair.slice(0, at)] = parseValue(pair.slice(at + 1));
-	}
 	return writeRun(dir, run);
 }
 

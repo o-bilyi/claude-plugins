@@ -4,6 +4,16 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.27.0 - 2026-12-11
+
+### Removed
+
+- **Unused `wc.mjs` commands.** No skill, agent, command or hook used them. The commands are `config`,
+  `reviewers`, `diffstat`, `coverage`, `preflight`, `scope` and `model`, `baseline status` and
+  `baseline clear`, `state get`, `state set` and `state note`, and `metrics record`. `next` still runs
+  the preflight, the coverage, the scope check and the diffstat. The removed commands now exit 2 with
+  the usage. The lib code that only they used is gone.
+
 ## 0.26.0 - 2026-12-10
 
 ### Changed

@@ -11,7 +11,9 @@ import {
 	json,
 	plan,
 	results,
+	patchRun,
 	RUNNER,
+	runOf,
 	runScript,
 	wc,
 	writeFile,
@@ -58,7 +60,7 @@ test('A1: next with no run says ACTION: none and tells the model to run state st
 
 test('A2: a run without engine 2 is an old run: next exits 1 and names state clear', () => {
 	const p = begin();
-	wc(p, ['state', 'set', 'engine=1']);
+	patchRun(p, { engine: 1 });
 	const r = nx(p);
 	expect(r, 'state clear');
 	expect(r, 'old run');
@@ -255,7 +257,7 @@ test('A15b: continue gives one more round and the round count stays true', () =>
 	result(p, 'implementer', impl());
 	nx(p);
 	decide(p, 'continue', 'once more');
-	assert.equal(wc(p, ['state', 'get', 'round']).stdout, '2\n');
+	assert.equal(runOf(p).round, 2);
 });
 
 test('A16: accept after a round ask gives ACCEPTED, stop gives FAIL, accept after a red ask runs red --accept', () => {
@@ -277,7 +279,7 @@ test('A16: accept after a round ask gives ACCEPTED, stop gives FAIL, accept afte
 	finishT2(s);
 	expect(nx(s), 'ACTION: ask');
 	decide(s, 'accept', 'the test change is right');
-	assert.match(text(wc(s, ['state', 'get', 'red'])), /"accepted": true/);
+	assert.equal(runOf(s).red.accepted, true);
 });
 
 test('A17: next ends with ACTION: report, the lines in the details, one metrics entry, phase done', () => {
@@ -292,7 +294,7 @@ test('A17: next ends with ACTION: report, the lines in the details, one metrics 
 		assert.ok(details.includes(line), `Expect: ${line} in details\n${details}`);
 	}
 	assert.equal(json(wc(p, ['metrics', '--json'])).entries.length, 1);
-	assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'done\n');
+	assert.equal(runOf(p).phase, 'done');
 });
 
 test('A18: every action of next has a WHY line', () => {
@@ -423,13 +425,13 @@ test('F4: a check failure at the final check goes to the fix stage', () => {
 	failChecks(p);
 	result(p, 'implementer-fix', impl());
 	expect(nx(p), 'implementer-fix');
-	assert.equal(wc(p, ['state', 'get', 'stage']).stdout.trim(), 'fix');
+	assert.equal(runOf(p).stage, 'fix');
 });
 
 test('F6: a bug T1 round needs no Root cause when the run has one', () => {
 	const p = begin({ plan: BUG });
 	nx(p);
-	wc(p, ['state', 'set', 'cause={"status":"confirmed","evidence":"a.ts:1"}']);
+	patchRun(p, { cause: { status: 'confirmed', evidence: 'a.ts:1' } });
 	assert.equal(result(p, 'implementer-T1', impl()).status, 0);
 });
 
@@ -492,7 +494,7 @@ test('A23: in a workspace, the state is in the first repo and the prompt names g
 	expect(r, 'git -C');
 	assert.match(text(r), /git -C \S*a\b/);
 	assert.match(text(r), /git -C \S*b\b/);
-	assert.equal(run(['state', 'get', 'phase']).status, 0);
+	assert.equal(run(['state', '--json']).status, 0);
 	assert.ok(existsSync(join(p.root, 'a', '.git', 'workflow-core')));
 });
 

@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import { preflight } from '../scripts/lib/preflight.mjs';
 import {
 	cleanup,
 	createProject,
 	createWorkspace,
 	git,
+	modelOf,
 	readLog,
 	runScript,
 	stubOutput,
@@ -216,13 +218,6 @@ describe('baseline and caused errors', () => {
 		assert.match(wc(p, ['baseline', 'save']).stdout, /Baseline is off/);
 		assert.ok(!existsSync(join(p.root, '.git/workflow-core/baseline')));
 		assert.match(wc(p, ['baseline', 'save', '--force']).stdout, /app: typecheck 1 errors/);
-		const status = JSON.parse(wc(p, ['baseline', 'status', '--json']).stdout);
-		assert.equal(status['.'].present, true);
-		assert.equal(status['.'].stale, false);
-		git(p.root, ['commit', '-q', '--allow-empty', '-m', 'next']);
-		assert.match(wc(p, ['baseline', 'status']).stdout, /stale/);
-		wc(p, ['baseline', 'clear']);
-		assert.match(wc(p, ['baseline', 'status']).stdout, /no baseline/);
 	});
 });
 
@@ -548,25 +543,27 @@ describe('preflight', () => {
 		pr: { titleFormat: '{summary}: {ticket}', ticketPattern: 'PROJ-[0-9]+' },
 	};
 
-	test('reports the branch ticket, dirty files, and saves the baseline', () => {
+	test('reports the branch ticket, dirty files, and saves the baseline', async () => {
 		const p = project(TICKETS);
 		writeFile(p.root, 'src/b.ts', 'export const b = 2;\n');
 		stubOutput(p, 'tsc', OLD, 2);
-		const missing = wc(p, ['preflight']);
-		assert.equal(missing.status, 0);
-		assert.match(missing.stdout, /branch: main\nticket: missing\ndirty files \(1\):\n- src\/b\.ts/);
-		assert.match(missing.stdout, /- \.\/app: typecheck 1 errors/);
+		const missing = await preflight(modelOf(p));
+		assert.equal(missing.repos['.'].branch, 'main');
+		assert.equal(missing.repos['.'].ticket, null);
+		assert.equal(missing.repos['.'].ticketChecked, true);
+		assert.deepEqual(missing.repos['.'].dirty, ['src/b.ts']);
+		assert.equal(missing.baseline.saved, true);
 		assert.ok(existsSync(join(p.root, '.git/workflow-core/baseline/dirty')));
 
 		git(p.root, ['checkout', '-q', '-b', 'feature/proj-12-login']);
-		const found = JSON.parse(wc(p, ['preflight', '--json']).stdout);
+		const found = await preflight(modelOf(p));
 		assert.equal(found.repos['.'].ticket, 'PROJ-12');
 		assert.equal(found.repos['.'].branch, 'feature/proj-12-login');
 	});
 
-	test('branchTicket false skips the ticket line', () => {
+	test('branchTicket false skips the ticket line', async () => {
 		const p = project({ ...TICKETS, process: { preflight: { branchTicket: false } } });
-		assert.doesNotMatch(wc(p, ['preflight']).stdout, /ticket:/);
+		assert.equal((await preflight(modelOf(p))).repos['.'].ticketChecked, false);
 	});
 });
 

@@ -2,7 +2,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { APP, cleanup, json, plan, results, start, wc, writeFile } from './helpers.mjs';
+import {
+	APP,
+	cleanup,
+	json,
+	plan,
+	recordRun,
+	results,
+	runOf,
+	start,
+	wc,
+	writeFile,
+} from './helpers.mjs';
 
 after(cleanup);
 
@@ -95,7 +106,7 @@ describe('wc.mjs red', () => {
 		const asked = wc(p, ['red']);
 		assert.equal(asked.status, 0);
 		assert.match(asked.stdout, /RED: test-changed\nNEXT: ask \(.*tests\/a\.test\.mjs/);
-		assert.equal(wc(p, ['state', 'get', 'asked']).stdout, 'true\n');
+		assert.equal(runOf(p).asked, true);
 		assert.match(wc(p, ['red', '--accept']).stdout, /RED: accepted\nNEXT: continue/);
 		assert.match(wc(p, ['red']).stdout, /^RED: green\n/);
 		const events = json(wc(p, ['state', '--json'])).events.map(e => e.text);
@@ -121,7 +132,7 @@ describe('wc.mjs red', () => {
 		assert.match(readFileSync(ledger, 'utf8'), /tests first: red - 1 test file/);
 		results(p, GREEN);
 		wc(p, ['red']);
-		const entry = json(wc(p, ['metrics', 'record', '-', '--json'], '{"result":"PASS"}'));
+		const entry = recordRun(p, '{"result":"PASS"}');
 		assert.deepEqual(entry.red, { status: 'green', changed: [] });
 	});
 });

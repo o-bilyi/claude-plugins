@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { cleanup, plan, results, writeFile, wc } from './helpers.mjs';
+import { cleanup, patchRun, plan, results, runOf, writeFile, wc } from './helpers.mjs';
 import { show } from '../scripts/lib/next.mjs';
 import {
 	answer,
@@ -41,7 +41,7 @@ test('A1: a Stop of the implementer makes next print one ask, and the stage stay
 	const r = nx(p);
 	one(r, 'after a Stop');
 	expect(r, 'ACTION: ask');
-	assert.equal(wc(p, ['state', 'get', 'stage']).stdout.trim(), 'task');
+	assert.equal(runOf(p).stage, 'task');
 	assert.doesNotMatch(text(r), /NAME: implementer-T2/);
 });
 
@@ -93,7 +93,7 @@ test('A5: a second show() in one call throws', () => {
 test('A6: a run at stage fix with no fix result exits 1, names state clear and keeps the state', () => {
 	const p = begin();
 	nx(p);
-	wc(p, ['state', 'set', 'stage=fix', 'awaiting=[]']);
+	patchRun(p, { stage: 'fix', awaiting: [] });
 	const before = wc(p, ['state', '--json']).stdout;
 	const r = nx(p);
 	expect(r, 'state clear');

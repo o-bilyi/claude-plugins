@@ -15,7 +15,7 @@ export function branchTicket(branch, pattern) {
 	return match ? ticketCase(match[0], pattern) : null;
 }
 
-export async function preflight(model, names = [], { force = false } = {}) {
+export async function preflight(model, names = []) {
 	const units = selectUnits(model, names);
 	const { config } = model;
 	const checkTicket = config.process.preflight.branchTicket && Boolean(config.pr.ticketPattern);
@@ -34,23 +34,8 @@ export async function preflight(model, names = [], { force = false } = {}) {
 			units: units.filter(unit => unit.repo === key).map(unit => unit.name),
 		};
 	}
-	const baseline = await saveBaseline(model, names, { force });
+	const baseline = await saveBaseline(model, names);
 	return { repos, baseline };
-}
-
-export function renderPreflight(result) {
-	const lines = [];
-	for (const [key, repo] of Object.entries(result.repos)) {
-		lines.push(`## repo ${key} (${repo.units.join(', ')})`);
-		lines.push(`branch: ${repo.branch ?? '(detached HEAD)'}`);
-		if (repo.ticketChecked) lines.push(`ticket: ${repo.ticket ?? 'missing'}`);
-		if (repo.dirty.length)
-			lines.push(`dirty files (${repo.dirty.length}):`, ...repo.dirty.map(f => `- ${f}`));
-		else lines.push('dirty files: none');
-		lines.push('');
-	}
-	lines.push(renderBaselineSave(result.baseline));
-	return lines.join('\n').trimEnd();
 }
 
 export function renderBaselineSave(result) {

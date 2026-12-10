@@ -118,7 +118,7 @@ lists all subcommands. The guards are separate hook scripts that use the same li
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files outside the plan, `prose --strict` found writing issues); 2 config not valid, or a usage error; 3 no config, or a config without `version: 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `prose --strict` found writing issues); 2 config not valid, or a usage error; 3 no config, or a config without `version: 1`.
 
 **Touched files.** For each repo, these are the files that are different from `HEAD`: changed, deleted
 or untracked. The script keeps them as `"<sha1> <path>"` entries. With a baseline, an entry counts only
@@ -128,13 +128,12 @@ the task stays out until somebody edits it again.
 `--since-base` adds `git diff --name-only <base>...HEAD`, for verify and PRs. A unit is touched when a
 touched file starts with one of its triggers.
 
-**Scope.** `scope` reads the plan of the run, or the plan of `--plan <file|->`. It takes each backticked
+**Scope.** The scope check reads the plan of the run. It takes each backticked
 path that ends in `/` or has a lowercase extension. It skips globs, URLs and names such as
 `Array.isArray`. The paths of the "Out of scope" part are a second list.
 
 Then it lists the touched files
-that the plan does not name, and the touched files that the "Out of scope" part names. It exits 1 when
-there are any. In a workspace, a plan path can be relative to the project root or to the repo.
+that the plan does not name, and the touched files that the "Out of scope" part names. In a workspace, a plan path can be relative to the project root or to the repo.
 
 The reviewers get this list. A file outside the plan is not always an error, but the reviewer must find
 a reason for it. In a quick run, `scope` also counts the touched units and files. Past one unit or three
@@ -147,16 +146,15 @@ four dependency sections), `go.mod` (the direct `require` lines; `// indirect` l
 baseline blob when the file was dirty, else HEAD. Each added, removed or changed dependency must have
 its name in backticks in the plan. A token such as `date-fns@3`, `requests==2.31` or
 `github.com/pkg/errors v0.9.1` names the package. Python names compare without case, and `-`, `_` and
-`.` are the same. A dependency change that the plan does not name makes `scope` exit 1, like a file
+`.` are the same. A dependency change that the plan does not name gets a report, like a file
 outside the plan. In a quick run, any dependency change prints `MODE: full`, because quick mode allows
 none. The tool finds the manifest by its file name, so it needs no language setting.
 
-**Diffstat.** `diffstat [--since-base]` counts the added and deleted lines per repo. It also counts the
+**Diffstat.** The diffstat counts the added and deleted lines per repo. It also counts the
 lines of untracked files. The report and the reviewer compare it with the size estimate of the plan.
 
-`baseline save` stores the content of each dirty file in the git object database. Thus `diffstat` counts
-a file that was dirty before the task from that content, not from `HEAD`. With `--since-base`, it counts
-from the merge base.
+`baseline save` stores the content of each dirty file in the git object database. Thus the diffstat counts
+a file that was dirty before the task from that content, not from `HEAD`.
 
 **Writing.** `writing` prints the writing rules for the prompts in one call. These are the STE rules for
 `ste100`, and the project guide when there is one. It works without a config.
@@ -465,10 +463,10 @@ for several clones, but nobody used more clones, so we removed it.
 
 - **Run state.** `state start` writes a new run with `engine: 2`. `next` moves it through the phases and
   keeps the `stage` (what it waits for) and `awaiting` (the agents that owe a result). `result` stores
-  the parsed report of each agent in `results`. `state set key=value…` sets values, and `state clear`
+  the parsed report of each agent in `results`. `state clear`
   removes the run. The input comes on stdin, so that quotes in the text cannot break the command.
 - **Progress ledger.** `run.json` has the finished `steps`, the current `task`, the `events` and
-  `roundsTotal`. An event is `{at, type, text}`. `state start`, `preflight`, `state step`, `state note`,
+  `roundsTotal`. An event is `{at, type, text}`. `state start`, the preflight, `state step`,
   `red` and the actions of `next` each add one. Each write of the run also writes `progress.md` from
   the run and the plan copy. `state clear` removes it, and the report keeps it. A new session reads it
   with `state progress`.

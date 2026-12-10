@@ -2,14 +2,28 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { nextRound, recordDisputes, recordReview, startTask } from '../scripts/lib/runstate.mjs';
-import { planPaths } from '../scripts/lib/scope.mjs';
+import { coverage, renderCoverage } from '../scripts/lib/coverage.mjs';
+import {
+	addNote,
+	advancePhase,
+	nextRound,
+	readPlan,
+	recordDisputes,
+	recordReview,
+	startTask,
+} from '../scripts/lib/runstate.mjs';
+import { diffstat, planPaths, renderDiffstat, renderScope, scope } from '../scripts/lib/scope.mjs';
+import { touched } from '../scripts/lib/touched.mjs';
 import {
 	cleanup,
 	createProject,
 	createWorkspace,
 	git,
+	modelOf,
+	patchRun,
 	readLog,
+	recordRun,
+	runOf,
 	runScript,
 	writeFile,
 } from './helpers.mjs';
@@ -75,16 +89,13 @@ const round = (p, maxRounds = 3) => nextRound(stateDir(p), maxRounds);
 const dispute = (p, list) => recordDisputes(stateDir(p), list);
 
 describe('wc.mjs state', () => {
-	test('set several pairs, get and clear', () => {
+	test('set several fields, read and clear', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		assert.deepEqual(json(wc(p, ['state', '--json'])), {});
-		assert.equal(wc(p, ['state', 'set', 'phase=implement', 'round=2']).status, 0);
+		patchRun(p, { phase: 'implement', round: 2 });
 		const run = json(wc(p, ['state', '--json']));
 		assert.equal(run.phase, 'implement');
 		assert.equal(run.round, 2);
-		assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'implement\n');
-		assert.equal(wc(p, ['state', 'get', 'missing']).status, 1);
-		assert.equal(wc(p, ['state', 'set', 'phase']).status, 2);
 		wc(p, ['state', 'clear']);
 		assert.deepEqual(json(wc(p, ['state', '--json'])), {});
 	});
@@ -101,13 +112,6 @@ describe('wc.mjs state', () => {
 		assert.equal(wc(p, ['state', 'start', 'slow']).status, 2);
 	});
 
-	test('preflight moves the run to implement', () => {
-		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		wc(p, ['state', 'start', 'full']);
-		wc(p, ['preflight', '--json']);
-		assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'implement\n');
-	});
-
 	test('round counts up to the limit, then stops', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		wc(p, ['state', 'start', 'full']);
@@ -115,7 +119,7 @@ describe('wc.mjs state', () => {
 		assert.equal(round(p, 2).ok, true);
 		const r = round(p, 2);
 		assert.equal(r.ok, false);
-		assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'fix\n');
+		assert.equal(runOf(p).phase, 'fix');
 	});
 
 	test('review decides the next step from the findings', () => {
@@ -128,7 +132,7 @@ describe('wc.mjs state', () => {
 		assert.equal(first.next, 'fix');
 		round(p);
 		assert.equal(review(p, []).next, 'report');
-		assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'report\n');
+		assert.equal(runOf(p).phase, 'report');
 		const run = json(wc(p, ['state', '--json']));
 		assert.equal(run.findings.length, 2);
 		assert.equal(run.findings[0].pass, 1);
@@ -148,22 +152,22 @@ describe('wc.mjs state', () => {
 			config: { version: 1, units: { a: { dir: 'a' }, b: { dir: 'b' } } },
 			repos: { a: { 'x.ts': '' }, b: { 'y.ts': '' } },
 		});
-		wc(p, ['state', 'set', 'phase=review']);
-		assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'review\n');
+		patchRun(p, { phase: 'review' });
+		assert.equal(runOf(p).phase, 'review');
 	});
 
 	test('session start reports a run in progress, and the branch of another run', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		wc(p, ['state', 'start', 'full']);
-		wc(p, ['state', 'set', 'phase=review', 'round=1']);
+		patchRun(p, { phase: 'review', round: 1 });
 		const r = runScript('session-start.mjs', [], { root: p.root });
 		assert.match(r.stdout, /workflow run in progress: mode=full phase=review round=1/);
-		wc(p, ['state', 'set', 'branches={".":"feature/old"}']);
+		patchRun(p, { branches: { '.': 'feature/old' } });
 		assert.match(
 			runScript('session-start.mjs', [], { root: p.root }).stdout,
 			/in progress on another branch \(\.: feature\/old\)/
 		);
-		wc(p, ['state', 'set', 'phase=done']);
+		patchRun(p, { phase: 'done' });
 		assert.doesNotMatch(runScript('session-start.mjs', [], { root: p.root }).stdout, /in progress/);
 	});
 
@@ -182,9 +186,7 @@ describe('wc.mjs metrics', () => {
 		review(p, [finding({ category: 'reuse' })]);
 		round(p);
 		review(p, []);
-		const entry = json(
-			wc(p, ['metrics', 'record', '-', '--json'], '{"result":"PASS","caused":3,"estimate":5}')
-		);
+		const entry = recordRun(p, '{"result":"PASS","caused":3,"estimate":5}');
 		assert.equal(entry.mode, 'quick');
 		assert.equal(entry.rounds, 1);
 		assert.equal(entry.passes, 2);
@@ -196,11 +198,11 @@ describe('wc.mjs metrics', () => {
 		assert.deepEqual(Object.keys(entry.times).sort(), ['fix', 'preflight', 'report', 'review']);
 		assert.equal(entry.findings.length, 1);
 		assert.match(entry.findings[0].summary, /user's input/);
-		assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'done\n');
+		assert.equal(runOf(p).phase, 'done');
 
-		assert.equal(wc(p, ['metrics', 'record', '-'], '').status, 2);
+		assert.throws(() => recordRun(p, ''), /already recorded/);
 		wc(p, ['state', 'clear']);
-		wc(p, ['metrics', 'record', '-'], '');
+		recordRun(p, '');
 		const out = json(wc(p, ['metrics', '--json']));
 		assert.equal(out.entries.length, 2);
 		assert.equal(out.summary.meanRounds, 0.5);
@@ -221,8 +223,8 @@ describe('wc.mjs metrics', () => {
 		const tree = join(p.sandbox, 'tree');
 		git(p.root, ['worktree', 'add', '-q', '-b', 'side', tree]);
 		const inTree = { ...p, root: tree };
-		assert.equal(wc(inTree, ['metrics', 'record', '-'], '{"result":"PASS"}').status, 0);
-		wc(p, ['metrics', 'record', '-'], '{"result":"FAIL"}');
+		recordRun(inTree, '{"result":"PASS"}');
+		recordRun(p, '{"result":"FAIL"}');
 		const file = join(p.realRoot, '.git/workflow-core/metrics.jsonl');
 		assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 2);
 		git(p.root, ['worktree', 'remove', '--force', tree]);
@@ -231,9 +233,8 @@ describe('wc.mjs metrics', () => {
 
 	test('record takes only the fields that the script does not know', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		assert.equal(wc(p, ['metrics', 'record', '-'], 'oops').status, 2);
-		assert.equal(wc(p, ['metrics', 'record', '-'], '{"rounds":9}').status, 2);
-		assert.equal(wc(p, ['metrics', 'record', '{}']).status, 2);
+		assert.throws(() => recordRun(p, 'oops'), /needs JSON/);
+		assert.throws(() => recordRun(p, '{"rounds":9}'), /takes only/);
 	});
 });
 
@@ -344,46 +345,41 @@ describe('wc.mjs plan check', () => {
 	});
 });
 
-describe('wc.mjs coverage', () => {
+describe('coverage', () => {
 	const criteria = list => plan().replace('- A1 it works (manual)', list);
 
 	test('lists the criteria that no touched test names, and always exits 0', () => {
 		const config = { ...APP, process: { testsFirst: 'off' } };
 		const p = createProject({ config, files: { 'a.ts': '' } });
-		assert.equal(wc(p, ['coverage']).status, 2);
 		const text = criteria('- A1 adds\n- **A2** rounds\n- A3 (manual) looks right\n- A10 big');
 		assert.equal(wc(p, ['state', 'start', '--plan', '-'], text).status, 0);
 		writeFile(p.root, 'a.ts', 'A2 in code is not a test\n');
 		writeFile(p.root, 'test/a.test.ts', "test('A1: adds', () => {});\n");
-		const r = wc(p, ['coverage']);
-		assert.equal(r.status, 0);
-		assert.match(r.stdout, /COVERAGE: 1\/3 acceptance criteria have a test/);
-		assert.match(r.stdout, /- A1: test\/a\.test\.ts/);
-		assert.match(r.stdout, /- A2: no touched test names A2/);
-		assert.match(r.stdout, /- A10: no touched test names A10/);
-		assert.match(r.stdout, /Manual \(no test needed\): A3/);
-		assert.match(r.stdout, /The reviewer checks/);
-		assert.doesNotMatch(r.stdout, /NEXT:/);
+		const out = renderCoverage(coverage(modelOf(p), text));
+		assert.match(out, /COVERAGE: 1\/3 acceptance criteria have a test/);
+		assert.match(out, /- A1: test\/a\.test\.ts/);
+		assert.match(out, /- A2: no touched test names A2/);
+		assert.match(out, /- A10: no touched test names A10/);
+		assert.match(out, /Manual \(no test needed\): A3/);
+		assert.match(out, /The reviewer checks/);
+		assert.doesNotMatch(out, /NEXT:/);
 		writeFile(p.root, 'a_test.go', '// A2 and A10\n');
 		const quoted = criteria('- A1 a plan with only "(manual)" criteria asks\n- A2 `(manual)` too');
-		const q = json(wc(p, ['coverage', '--plan', '-', '--json'], quoted));
+		const q = coverage(modelOf(p), quoted);
 		assert.deepEqual(q.manual, [], 'a quoted "(manual)" makes a criterion manual');
-		const ok = json(wc(p, ['coverage', '--json']));
+		const ok = coverage(modelOf(p), text);
 		assert.equal(ok.ok, true);
 		assert.deepEqual(ok.missing, []);
 		assert.deepEqual(ok.manual, ['A3']);
 	});
-
-	test('--plan reads the plan without a run', () => {
-		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		writeFile(p.root, 'spec/a.spec.ts', "it('A1', () => {});\n");
-		const r = wc(p, ['coverage', '--plan', '-'], plan().replace(' (manual)', ''));
-		assert.equal(r.status, 0, r.stdout);
-		assert.match(r.stdout, /COVERAGE: 1\/1/);
-	});
 });
 
-describe('wc.mjs scope', () => {
+describe('scope', () => {
+	const scopeOf = (p, text = readPlan(stateDir(p))) => {
+		const model = modelOf(p);
+		return scope(model, touched(model, {}), text, { mode: runOf(p).mode });
+	};
+
 	test('planPaths takes backticked files and dirs, and not identifiers', () => {
 		assert.deepEqual(
 			planPaths(
@@ -415,33 +411,21 @@ describe('wc.mjs scope', () => {
 		);
 	});
 
-	test('lists touched files outside the plan and in its out of scope, and exits 1', () => {
+	test('lists touched files outside the plan and in its out of scope', () => {
 		const p = createProject({
 			config: APP,
 			files: { 'src/a.ts': '', 'src/b.ts': '', 'lib/c.ts': '', 'src/config.ts': '' },
 		});
 		for (const f of ['src/a.ts', 'src/b.ts', 'lib/c.ts', 'src/config.ts'])
 			writeFile(p.root, f, 'x\n');
-		const r = wc(
+		const r = scopeOf(
 			p,
-			['scope', '--plan', '-', '--json'],
 			'Change `src/a.ts` and the files in `lib/`.\n## Out of scope\n- `src/config.ts`'
 		);
-		assert.equal(r.status, 1);
-		assert.deepEqual(json(r).extra, ['src/b.ts']);
-		assert.deepEqual(json(r).forbidden, ['src/config.ts']);
-		assert.deepEqual(json(r).planned.sort(), ['lib/c.ts', 'src/a.ts']);
-	});
-
-	test('without --plan it uses the plan of the run', () => {
-		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		assert.equal(wc(p, ['scope']).status, 2);
-		assert.equal(wc(p, ['scope', '--plan']).status, 2);
-		wc(p, ['state', 'start', 'full', '--plan', '-'], plan());
-		writeFile(p.root, 'a.ts', 'x\n');
-		const r = wc(p, ['scope']);
-		assert.equal(r.status, 0, r.stderr);
-		assert.match(r.stdout, /Every touched file is in the plan/);
+		assert.equal(r.ok, false);
+		assert.deepEqual(r.extra, ['src/b.ts']);
+		assert.deepEqual(r.forbidden, ['src/config.ts']);
+		assert.deepEqual(r.planned.sort(), ['lib/c.ts', 'src/a.ts']);
 	});
 
 	test('a quick run past the limits changes to full mode', () => {
@@ -451,13 +435,11 @@ describe('wc.mjs scope', () => {
 		});
 		wc(p, ['state', 'start', 'quick', '--plan', '-'], plan({ mode: 'quick' }));
 		writeFile(p.root, 'a.ts', 'x\n');
-		assert.doesNotMatch(wc(p, ['scope']).stdout, /MODE/);
+		assert.equal(scopeOf(p).quickExceeded, undefined);
 		for (const f of ['b.ts', 'c.ts', 'd.ts']) writeFile(p.root, f, 'x\n');
-		assert.match(
-			wc(p, ['scope']).stdout,
-			/MODE: full \(quick limits exceeded: 1 unit\(s\), 4 file/
-		);
-		assert.equal(wc(p, ['state', 'get', 'mode']).stdout, 'full\n');
+		const r = scopeOf(p);
+		assert.deepEqual(r.quickExceeded, { units: 1, files: 4, deps: 0 });
+		assert.match(renderScope(r), /MODE: full \(quick limits exceeded: 1 unit\(s\), 4 file/);
 	});
 
 	test('lists the dependency changes that the plan does not name', () => {
@@ -490,9 +472,9 @@ describe('wc.mjs scope', () => {
 			'## Out of scope',
 			'- `vitest`',
 		].join('\n');
-		const r = wc(p, ['scope', '--plan', '-', '--json'], text);
-		assert.equal(r.status, 1, r.stdout);
-		const { deps } = json(r);
+		const r = scopeOf(p, text);
+		assert.equal(r.ok, false);
+		const { deps } = r;
 		const names = list => list.map(d => `${d.change} ${d.name}`).sort();
 		assert.deepEqual(names(deps.planned), [
 			'added date-fns',
@@ -501,7 +483,7 @@ describe('wc.mjs scope', () => {
 		]);
 		assert.deepEqual(names(deps.extra), ['changed lodash', 'removed left']);
 		assert.deepEqual(names(deps.forbidden), ['added vitest']);
-		const out = wc(p, ['scope', '--plan', '-'], text).stdout;
+		const out = renderScope(r);
 		assert.match(
 			out,
 			/dependency changes not in the plan:\n {2}package\.json: changed lodash \^4\.0\.0 → \^4\.1\.0/
@@ -517,11 +499,11 @@ describe('wc.mjs scope', () => {
 		const text = plan({ mode: 'quick', files: ['package.json'] }).replace('it works', 'uses `ms`');
 		wc(p, ['state', 'start', 'quick', '--plan', '-'], text);
 		writeFile(p.root, 'package.json', '{"scripts":{"x":"y"}}');
-		assert.doesNotMatch(wc(p, ['scope']).stdout, /MODE/);
+		assert.equal(scopeOf(p).quickExceeded, undefined);
 		writeFile(p.root, 'package.json', '{"dependencies":{"ms":"^2.0.0"}}');
-		const r = wc(p, ['scope']);
-		assert.equal(r.status, 0, r.stdout);
-		assert.match(r.stdout, /MODE: full \(.*1 dependency change/);
+		const r = scopeOf(p);
+		assert.equal(r.ok, true);
+		assert.match(renderScope(r), /MODE: full \(.*1 dependency change/);
 	});
 
 	test('accepts repo-relative plan paths in a workspace', () => {
@@ -530,10 +512,9 @@ describe('wc.mjs scope', () => {
 			repos: { api: { 'src/x.ts': '' } },
 		});
 		writeFile(p.root, 'api/src/x.ts', 'y\n');
-		writeFile(p.root, 'plan.md', 'Edit `src/x.ts`.');
-		const r = wc(p, ['scope', '--plan', join(p.root, 'plan.md')]);
-		assert.equal(r.status, 0, r.stdout);
-		assert.match(r.stdout, /Every touched file is in the plan/);
+		const r = scopeOf(p, 'Edit `src/x.ts`.');
+		assert.equal(r.ok, true);
+		assert.match(renderScope(r), /Every touched file is in the plan/);
 	});
 });
 
@@ -557,12 +538,17 @@ describe('wc.mjs writing', () => {
 	});
 });
 
-describe('wc.mjs diffstat', () => {
+describe('diffstat', () => {
+	const diffOf = p => {
+		const model = modelOf(p);
+		return diffstat(model, touched(model, {}));
+	};
+
 	test('counts added and deleted lines, untracked files included', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': 'one\ntwo\nthree\n' } });
 		writeFile(p.root, 'a.ts', 'one\nTWO\nthree\nfour\n');
 		writeFile(p.root, 'b.ts', 'x\ny\n');
-		const out = json(wc(p, ['diffstat', '--json']));
+		const out = diffOf(p);
 		assert.deepEqual(
 			out.files.sort((x, y) => x.file.localeCompare(y.file)),
 			[
@@ -571,7 +557,7 @@ describe('wc.mjs diffstat', () => {
 			]
 		);
 		assert.equal(out.added, 4);
-		assert.match(wc(p, ['diffstat']).stdout, /total: \+4 -1 in 2 file\(s\)/);
+		assert.match(renderDiffstat(out), /total: \+4 -1 in 2 file\(s\)/);
 	});
 
 	test('a file dirty before the task counts from the baseline content', () => {
@@ -581,7 +567,7 @@ describe('wc.mjs diffstat', () => {
 		assert.equal(wc(p, ['baseline', 'save', '--force']).status, 0);
 		writeFile(p.root, 'a.ts', 'one\nTWO\nthree\n');
 		writeFile(p.root, 'c.ts', 'x\ny\n');
-		const out = json(wc(p, ['diffstat', '--json']));
+		const out = diffOf(p);
 		assert.deepEqual(
 			out.files.sort((x, y) => x.file.localeCompare(y.file)),
 			[
@@ -702,11 +688,11 @@ describe('wc.mjs progress ledger', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		const text = plan({ kind: 'bug' });
 		wc(p, ['state', 'start', '--plan', '-'], text);
-		wc(p, ['preflight']);
+		advancePhase(stateDir(p), 'implement');
 		round(p);
 		review(p, [finding()]);
 		wc(p, ['red']);
-		wc(p, ['state', 'note', '-'], 'the user chose B');
+		addNote(stateDir(p), 'the user chose B');
 		const events = json(wc(p, ['state', '--json'])).events;
 		assert.deepEqual(
 			events.map(e => e.type),
@@ -720,7 +706,7 @@ describe('wc.mjs progress ledger', () => {
 			lines.map(l => l.match(/Z (\w+):/)[1]),
 			['start', 'phase', 'round', 'review', 'red', 'note']
 		);
-		assert.equal(wc(p, ['state', 'note', '-'], '  \n').status, 2);
+		assert.throws(() => addNote(stateDir(p), '  \n'), /needs text/);
 	});
 
 	test('A4: the ledger follows each write; clear removes it; metrics record keeps it', () => {
@@ -728,7 +714,7 @@ describe('wc.mjs progress ledger', () => {
 		assert.match(readFileSync(ledger(p), 'utf8'), /- \[ \] S1/);
 		wc(p, ['state', 'step', 'S1', 'done']);
 		assert.match(readFileSync(ledger(p), 'utf8'), /- \[x\] S1/);
-		assert.equal(wc(p, ['metrics', 'record', '-'], '{}').status, 0);
+		recordRun(p, '{}');
 		assert.equal(existsSync(ledger(p)), true);
 		assert.match(readFileSync(ledger(p), 'utf8'), /phase: done/);
 		wc(p, ['state', 'clear']);
@@ -770,9 +756,9 @@ describe('wc.mjs progress ledger', () => {
 		assert.equal(round(p, 2).ok, true);
 		assert.equal(round(p, 2).ok, true);
 		startTask(dir, 'final');
-		assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'review\n');
+		assert.equal(runOf(p).phase, 'review');
 		round(p, 2);
-		assert.equal(json(wc(p, ['metrics', 'record', '-', '--json'], '{}')).rounds, 5);
+		assert.equal(recordRun(p, '{}').rounds, 5);
 	});
 
 	test('A7: starting the current task again keeps the rounds', () => {
@@ -780,26 +766,20 @@ describe('wc.mjs progress ledger', () => {
 		startTask(stateDir(p), 'T1');
 		round(p, 2);
 		startTask(stateDir(p), 'T1');
-		assert.equal(wc(p, ['state', 'get', 'round']).stdout, '1\n');
+		assert.equal(runOf(p).round, 1);
 		assert.equal(json(wc(p, ['state', '--json'])).roundsTotal, 0);
 	});
 
 	test('A3: a multi-line note is one line in the ledger', () => {
 		const p = startWith(APP, STEPS);
-		wc(p, ['state', 'note', '-'], 'one\ntwo');
+		addNote(stateDir(p), 'one\ntwo');
 		assert.match(readFileSync(ledger(p), 'utf8'), /note: one; two\n/);
-	});
-
-	test('A3: state set without a run writes no ledger', () => {
-		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		wc(p, ['state', 'set', 'k=v']);
-		assert.equal(existsSync(ledger(p)), false);
 	});
 
 	test('A8: starting an unknown task throws and keeps the run', () => {
 		const p = startWith(APP, TASKS);
 		assert.throws(() => startTask(stateDir(p), 'T9'), /T9 is not a task/);
-		assert.equal(wc(p, ['state', 'get', 'task']).status, 1);
+		assert.equal(runOf(p).task, undefined);
 		const none = startWith(APP, STEPS);
 		assert.throws(() => startTask(stateDir(none), 'T1'));
 		assert.doesNotThrow(() => startTask(stateDir(none), 'final'));
@@ -927,12 +907,12 @@ describe('wc.mjs disputes and root cause', () => {
 
 	test('A10: metrics keeps the cause, and counts the disputes and the confirmed ones', () => {
 		const p = start(APP, 'bug');
-		wc(p, ['state', 'set', 'cause={"status":"confirmed","evidence":"a.ts:3"}']);
+		patchRun(p, { cause: { status: 'confirmed', evidence: 'a.ts:3' } });
 		review(p, [finding(), finding({ id: 'reviewer B2', path: 'b.ts:1' })]);
 		dispute(p, [B1, { id: 'reviewer B2', evidence: 'fine' }]);
 		round(p, 5);
 		review(p, [finding({ id: 'reviewer B3', confirms: 'reviewer B1' })]);
-		const entry = json(wc(p, ['metrics', 'record', '-', '--json'], '{}'));
+		const entry = recordRun(p, '{}');
 		assert.deepEqual(entry.cause, { status: 'confirmed', evidence: 'a.ts:3' });
 		const summary = json(wc(p, ['metrics', '--json'])).summary;
 		assert.equal(summary.disputes, 2);
