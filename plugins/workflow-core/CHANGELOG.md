@@ -4,6 +4,32 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.22.1 - 2026-12-10
+
+### Fixed
+
+- **`next` prints one action per call.** After a `Stop:` of an implementer, a red ask or a gate, `next`
+  no longer starts the tester or a reviewer too. A guard in `show()` stops a second action, and `next`
+  exits 1 with `next: internal error: a second action`.
+- **A run with a missing result exits 1.** `next` names `state clear` and does not crash.
+- **Every `next` message ends with the `result <name> -` rule.** The prompts, the agents and the
+  `wait` action say that `next waits until you run it`.
+- **A tests-first run does not fix the tests of later tasks early.** The tests of later tasks used up
+  the rounds of a task that does not implement them. Now the script decides which tests must pass: a
+  task line can name its criteria (`T2: S2 (A1)`), and an unnamed criterion belongs to the last task.
+  Before the last task, the tester runs only `--kind typecheck,lint,other`, and `next` runs the
+  criterion tests of the done tasks and the `(holds)` tests. `plan check` refuses a criterion in two
+  tasks, in the first task, or without `Expect:`. `check --kind` takes a comma list.
+- **Agent names are unique per run.** `next` adds a tag of the run to each name (`tester-1a2b`), so
+  SendMessage finds the right agent when one session has more than one run. `result` accepts the name
+  with or without the tag.
+- **A step line that starts with bold is a step.** `plan check` read `- **S1:** …` as the title of a
+  part, and reported "no steps". Now only a line that is all bold (`**Steps**`) is a title.
+- **`next` skips a task whose steps are all done.** An earlier implementer can do the steps of a later
+  task; `next` then starts the next open task, or the final check, and logs the skip.
+- **The planner eval patterns match `agents/planner.md`.** The 5 cases and their reference outputs use
+  the current Execution line.
+
 ## 0.22.0 - 2026-12-09
 
 ### Changed

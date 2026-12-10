@@ -1,5 +1,5 @@
 import { rootCause } from './plan.mjs';
-import { addEvent, readPlan, readRun, writeRun } from './runstate.mjs';
+import { addEvent, innerName, readPlan, readRun, writeRun } from './runstate.mjs';
 
 const CATEGORIES = [
 	'plan',
@@ -183,7 +183,7 @@ export function recordResult(dir, name, text) {
 		return 0;
 	}
 	try {
-		const resolved = resolveName(name, run.awaiting ?? []);
+		const resolved = resolveName(innerName(run, name), run.awaiting ?? []);
 		const kind = kindOf(resolved);
 		const parsed =
 			kind === 'tester'

@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-	APP,
 	cleanup,
 	createProject,
 	createWorkspace,
@@ -17,104 +16,39 @@ import {
 	wc,
 	writeFile,
 } from './helpers.mjs';
+import {
+	answer,
+	begin,
+	BLOCKING,
+	blockingFor,
+	BUG,
+	CLEAN,
+	CONFIG,
+	cleanFor,
+	decide,
+	expect,
+	FAIL,
+	FEW_ROUNDS,
+	GREEN,
+	impl,
+	isReviewer,
+	MANY_ROUNDS,
+	names,
+	nx,
+	PASS,
+	RED,
+	result,
+	review,
+	tester,
+	text,
+	toReview,
+	toT2,
+	toTester,
+} from './next-helpers.mjs';
 
 after(cleanup);
 
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
-const CONFIG = {
-	...APP,
-	models: { implementer: 'sonnet', tester: 'haiku' },
-	reviewers: [{ agent: 'workflow-core:simplifier', paths: ['a.ts'] }],
-};
-const FEW_ROUNDS = { ...CONFIG, process: { maxRounds: 1 } };
-const MANY_ROUNDS = { ...CONFIG, process: { maxRounds: 5 } };
-const RED = { A1: ['AssertionError: boom', 1], A2: ['bang failed', 1], A3: ['ok', 0] };
-const GREEN = { A1: ['ok', 0], A2: ['ok', 0], A3: ['ok', 0] };
-const BUG = plan({ kind: 'bug', extra: '## Root cause\nHypothesis: the loop ends too early' });
-
-const text = r => r.stdout + r.stderr;
-const names = r => [...text(r).matchAll(/^NAME: (\S+)/gm)].map(m => m[1]);
-// The Expect text goes into the message, so that a failure shows what the output must have.
-const expect = (r, want) => assert.ok(text(r).includes(want), `Expect: ${want}\n${text(r)}`);
-const nx = (p, ...args) => wc(p, ['next', ...args], '');
-const decide = (p, choice, words) => wc(p, ['next', 'decide', choice, '-'], words);
-const result = (p, name, report) => wc(p, ['result', name, '-'], report);
-
-const impl = extra =>
-	[
-		'Done.',
-		'',
-		'**Steps**',
-		'- S1 done',
-		'',
-		'**Reused**',
-		'none',
-		'',
-		'**Duplication found**',
-		'none',
-		'',
-		'**Uncertainties**',
-		'none',
-		extra ?? '',
-		'',
-	].join('\n');
-const tester = (...lines) =>
-	`| unit | check | result |\n| --- | --- | --- |\n| app | test | x |\n\n${lines.join('\n')}\n`;
-const PASS = tester('## Failures', 'none', '', 'RESULT: PASS');
-const FAIL = tester(
-	'## Failures',
-	'- [caused] app — tsc: a.ts: TS2322: bad type here',
-	'',
-	'## Flaky',
-	'- app — flaky.spec.ts passes on retry',
-	'',
-	'RESULT: FAIL (1 caused, 0 unsure, 0 pre-existing)'
-);
-const review = (blocking, verdict) =>
-	`## Blocking\n${blocking}\n\n## Should fix\nnone\n\n## Nits\nnone\n\n## Checked and fine\n- a.ts:1\n\n${verdict}\n`;
-const CLEAN = review('none', 'REVIEW: CLEAN');
-const B1 = '- B1 [correctness] a.ts:1 — it breaks — a call fails — fix it';
-const BLOCKING = review(B1, 'REVIEW: BLOCKING (1)');
-
-function begin({ plan: planText = plan(), config = CONFIG } = {}) {
-	const p = createProject({ config, files: { 'a.ts': '', 'runner.sh': RUNNER } });
-	wc(p, ['state', 'start', '--plan', '-'], planText);
-	return p;
-}
-
-// T1 is done with test files that fail as they must. Returns the output of the next action.
-function toT2(p, report = impl()) {
-	nx(p);
-	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
-	results(p, RED);
-	result(p, 'implementer-T1', report);
-	return nx(p);
-}
-
-// T2 is done, so the tester is next. Returns the output of the next action.
-function toTester(p) {
-	toT2(p);
-	writeFile(p.root, 'a.ts', 'export const x = 1;\n');
-	results(p, GREEN);
-	result(p, 'implementer-T2', impl());
-	return nx(p);
-}
-
-// The tester passes. Returns the output of the review action.
-function toReview(p) {
-	toTester(p);
-	result(p, 'tester', PASS);
-	return nx(p);
-}
-
-// Each reviewer in the output of `next` gives its report. Returns the output of the next action.
-function answer(p, out, reportOf) {
-	for (const name of names(out)) result(p, name, reportOf(name));
-	return nx(p);
-}
-const isReviewer = name => /reviewer$/.test(name);
-const blockingFor = name => (isReviewer(name) ? BLOCKING : CLEAN);
-const cleanFor = () => CLEAN;
 
 test('A1: next with no run says ACTION: none and tells the model to run state start', () => {
 	const r = nx(createProject({ config: CONFIG }));

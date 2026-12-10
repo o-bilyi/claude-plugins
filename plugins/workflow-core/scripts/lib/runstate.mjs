@@ -19,6 +19,15 @@ const MODES = ['quick', 'full'];
 const SNAPSHOT_REFS = ['red'];
 
 // The ref of a snapshot of the run. Each run has its own refs: the worktrees of a repo share them.
+// The name of an agent outside the run state: the name with a tag of the run, so that the agents of two
+// runs in one session have different names. `result` accepts both forms.
+export const agentTag = run => (run.id ? `-${run.id.slice(0, 4)}` : '');
+export const outerName = (run, name) => `${name}${agentTag(run)}`;
+export const innerName = (run, name) => {
+	const tag = agentTag(run);
+	return tag && name.endsWith(tag) ? name.slice(0, -tag.length) : name;
+};
+
 export const snapshotRef = (run, name) => `refs/workflow-core/${run.id}/${name}`;
 
 // The metrics file: `metrics.jsonl` in the state directory that all worktrees of the project's repo

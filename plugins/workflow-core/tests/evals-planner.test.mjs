@@ -14,7 +14,7 @@ const copies = [];
 
 after(() => copies.forEach(dir => rmSync(dir, { recursive: true, force: true })));
 
-test('A1: each planner case repo has a workflow config', () => {
+test('E1: each planner case repo has a workflow config', () => {
 	const missing = cases.filter(
 		name => !existsSync(join(CASES, name, 'repo', '.claude', 'workflow.config.json'))
 	);
@@ -24,7 +24,7 @@ test('A1: each planner case repo has a workflow config', () => {
 	);
 });
 
-test('A2: plan check does not flag the config a reference plan names', () => {
+test('E2: plan check does not flag the config a reference plan names', () => {
 	for (const name of cases) {
 		// Like the grader: a copy outside the git repo, so a tracked file of another case does not count.
 		const repo = mkdtempSync(join(tmpdir(), 'planner-case-'));
@@ -38,5 +38,17 @@ test('A2: plan check does not flag the config a reference plan names', () => {
 		const result = checkPlan(buildModel(repo, config), reference);
 		const flagged = result.problems.filter(p => p.includes('.claude/workflow.config.json'));
 		assert.deepEqual(flagged, [], name);
+	}
+});
+
+test('A9: the step 0 pattern of each planner case matches agents/planner.md and its reference output', () => {
+	const planner = readFileSync(join(CASES, '..', '..', '..', 'agents', 'planner.md'), 'utf8');
+	for (const name of cases) {
+		const { graders } = JSON.parse(readFileSync(join(CASES, name, 'case.json'), 'utf8'));
+		const { pattern } = graders.find(g => g.pattern?.includes('step 0'));
+		const re = new RegExp(pattern, 'i');
+		assert.match(planner, re, `${name}: pattern does not match agents/planner.md`);
+		const reference = readFileSync(join(CASES, name, 'reference-output.md'), 'utf8');
+		assert.match(reference, re, `${name}: pattern does not match reference-output.md`);
 	}
 });
