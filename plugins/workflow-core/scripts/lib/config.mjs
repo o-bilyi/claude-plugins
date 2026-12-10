@@ -455,6 +455,13 @@ export function loadConfig(root) {
 	return raw === null ? null : normalizeConfig(raw);
 }
 
+// The model of an agent from `models`: the key can be the full name or the short name.
+export function agentModel(config, name) {
+	const short = name.slice(name.lastIndexOf(':') + 1);
+	const key = [name, short].find(k => Object.hasOwn(config.models, k));
+	return config.models[key];
+}
+
 export function getValue(config, path) {
 	return path
 		.split('.')

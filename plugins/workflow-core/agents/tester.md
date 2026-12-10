@@ -121,3 +121,7 @@ The result is `RESULT: PASS` when `<c>` and `<u>` are both 0. Pre-existing failu
 
 Write the report as plain Markdown, not in a code fence. The `RESULT:` line is the end of your reply. Put
 nothing after it: no notes, no summary, no closing fence. Put notes above `## Failures` or below it.
+
+Before your final message, run `node "<wc>" result tester -` with your report on stdin. On exit 1, fix the tail of
+the report as the output says, and run the command again. Then give the report as your final message. Write
+nothing after its last line, and do not mention the output of `result`.

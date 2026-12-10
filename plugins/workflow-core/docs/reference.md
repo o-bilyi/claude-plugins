@@ -146,34 +146,29 @@ The scripts make the decisions of the loop, and the workflow does what they prin
 
 - `state start` first checks the parts of the plan (`plan check`). A plan must have steps (`S1`…), acceptance criteria (`A1`…), a reuse map, an out-of-scope part and an `## Execution` part with `Mode:`. In full mode, it also needs a size estimate. A plan without these parts does not start a run. A path that does not exist needs "(new)" on its
   line. A path with a slash exists when a tracked file ends with it. The script does not check a name without a slash. A plan also needs an `## Interview` part: a full plan has `Why:`, `Approach:` and one or more `Q: … — A: …` lines, and a quick plan has `Why:`. A bug plan (`Kind: bug`) also needs a `## Tests first` part, a `## Tasks` part and a `## Root cause` part. A bug plan with only "(manual)" criteria needs no Tests first part.
-- `plan draft` saves each version of the plan that the user sees in `<git dir>/workflow-core/drafts`.
-  `state start` counts the drafts of the same plan file. It keeps `planChanges` (the drafts minus one)
-  in the run. It also keeps `planDiff` (the changed lines between the first draft and the approved
-  plan). Then it removes the drafts. Without drafts, both values are null.
-- `state start` keeps the mode, the kind, a copy of the plan and the branch of each repo. SessionStart
-  tells you when the open run belongs to another branch.
-- `preflight` moves the run to `implement`. `state round` counts the rounds, and exits 1 when the run
-  has no more rounds.
-- `state review -` records the findings of one review pass. It prints `NEXT: fix`, `NEXT: report` or
-  `NEXT: ask`. It asks when the same blocking finding (the same reviewer, file and category) is in the
-  last three passes. A finding with `confirms` (the reviewer confirms a dispute) also asks, and so does
-  a disputed finding that the reviewer lists again without `confirms`.
-- `state dispute -` records the disputes of the implementer (JSON on stdin: `[{"id","evidence"}]`). Each
-  ID must be a blocking finding of the last pass. In the next pass, the reviewer withdraws the finding,
-  or confirms it with new evidence. The skill then gives `"confirms": "<id>"` to `state review -`. A
-  disputed finding does not count for the rule of the three passes. The ledger shows each dispute as
-  open, confirmed, unanswered or withdrawn.
-- `state cause confirmed|refuted -` records the check of a `Hypothesis:` of a bug plan (evidence on
-  stdin). `refuted` prints `NEXT: ask`, and `confirmed` prints `NEXT: fix`. The last call counts: after
-  the user decides to continue, record `state cause confirmed -` with the evidence of the user. A `## Root cause` part has
-  `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`. `plan check` needs the part in a bug plan.
+- `state start` keeps the mode, the kind, a copy of the plan, the branch of each repo and `engine: 2`.
+  SessionStart tells you when the open run belongs to another branch.
+- `next` decides each step from `run.json`. It prints one action with a `WHY:` line (see the CLI table).
+  It runs `preflight`, `red`, `coverage`, `scope` and `diffstat` inside, counts the rounds, and records
+  the findings, the disputes and the metrics. A run that has no `engine: 2` (a run of 0.21.0 or
+  older) makes `next` exit 1: the user runs `state clear`.
+- Each agent records its own result with `result <name> -` (its report on stdin). The script checks the
+  format of the last lines, and keeps the result in `run.results`. It exits 1 with the expected tail on a
+  broken format. Without a run, it exits 0 and records nothing. When `next` waits for exactly one agent
+  of a type, the type is a valid name.
+- A review pass asks in three cases. The run has no round left. A reviewer confirms a dispute
+  (`(confirms <id>)`). A reviewer lists a disputed finding again without `confirms`. The tester
+  runs again after each fix round. The `maxRounds` limit alone ends a loop.
+- A bug plan with `Hypothesis:` has `Root cause:` in the report of T1. `refuted` makes `next` ask, and
+  `confirmed` goes on. A `## Root cause` part has `Cause:` with `Evidence: <path>:<line>`, or
+  `Hypothesis:`. `plan check` needs the part in a bug plan.
 - `progress.md` is the ledger of the run. The scripts write it on each write of a run (not of `state set` without a run), and
   `state clear` removes it. It stays after `metrics record` until the next `state start` or
   `state clear`. It lists the steps by task, the next step, the open blocking findings of the last review
   pass and the events with their times. A new session reads it with `state progress`.
-- `state step <Sn> done` records a step. The implementer runs it after each step. `state task <Tn|final>`
-  starts a task, or the final review, and counts the rounds again. `state note -` records a decision
-  of the user (text on stdin). Each of these commands adds an event.
+- `state step <Sn> done` records a step. The implementer runs it after each step. `state note -` records
+  a note (text on stdin). `next decide` also records the words of the user as a note. Each of these
+  commands adds an event.
 - `scope` also reads the touched `package.json`, `go.mod` and `requirements.txt`. It lists each
   dependency change that the plan does not name in backticks (`date-fns`), or that its out-of-scope
   part names. It changes a quick run to full mode when it touches more than one unit or three files, or
@@ -212,11 +207,11 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   After the user agrees to a change, `red --accept` keeps the current hashes. After it, the replay is
   skips the replay, and only the hashes guard the test files. `state clear` and `state start` remove the
   snapshot refs.
-- `coverage` runs after `state task final`, when the tester passes before a review pass. It lists the acceptance criteria that no touched test names by
+- `coverage` runs inside `next`, after the last tester pass and before the review pass. It lists the acceptance criteria that no touched test names by
   ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
   listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
-- `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the red state, the findings, `planChanges` and `planDiff`. `metrics`
-  shows the means, the median size against the estimate and the median of the plan changes before the approval.
+- `metrics record -` adds what the run knows to the values that you give. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the red state and the findings. `next` records them once, at the report. `metrics`
+  shows the means and the median size against the estimate.
 
 **Flaky tests.** `check --retry` runs a failed test check one more time and puts the result in `retry`.
 The tester calls an `unsure` failure that passed on the second run flaky. A `caused` failure stays
@@ -306,7 +301,6 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `reviewers [--since-base]`                                             | `reviewers[]` agents whose paths are touched                                                                                                                     |
 | `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs one kind; `--retry` runs a failed test check again                                                           |
 | `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                                 |
-| `plan draft <file\|->`                                                 | keeps a version of the plan that the user sees, and prints the `plan check` result; exit 1 when there are problems                                               |
 | `red [--accept]`                                                       | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                                      |
 | `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                                     |
 | `scope [--plan <file\|->] [--since-base]`                              | touched files and dependency changes that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run          |
@@ -316,14 +310,12 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `docs [--staged]`                                                      | docs check for the branch (default) or the staged commit; see [Docs](extras.md#docs)                                                                             |
 | `state` / `state get <key>` / `state set <key=value…>` / `state clear` | the open workflow run: mode, phase, round, pass, plan, branches, findings                                                                                        |
 | `state start [quick\|full] [--plan <file\|->]`                         | starts a run after the approval of the plan                                                                                                                      |
-| `state round`                                                          | counts one more round; exit 1 when the run has no more rounds                                                                                                    |
-| `state review -`                                                       | records the findings of a review pass (JSON on stdin), prints `NEXT:`                                                                                            |
 | `state step <Sn> done`                                                 | records a step of the plan as done, prints `NEXT:` with the next step of the task (exit 2: not a step of the plan)                                               |
-| `state task <Tn\|final>`                                               | starts a task or the final review: `round` goes to 0 (exit 2: not a task of the plan)                                                                            |
-| `state dispute -`                                                      | records the disputes of the implementer (JSON `[{"id","evidence"}]` on stdin); exit 2: an ID that is not a blocking finding of the last pass                     |
-| `state cause confirmed\|refuted -`                                     | records the check of the root cause of a bug run (evidence on stdin), prints `NEXT:`; exit 2: not a bug run                                                      |
 | `state note -`                                                         | records a note, for example a decision of the user (text on stdin)                                                                                               |
 | `state progress [--json]`                                              | the ledger: done steps, next step, current task, open blocking findings                                                                                          |
+| `next [--fresh]`                                                       | the next action of the run (`ACTION:`, `WHY:`); `--fresh` starts a new agent when the agent of a message is lost; exit 1: an old run                             |
+| `next decide <continue\|accept\|stop> -`                               | records the decision of the user at an `ACTION: ask` (his words on stdin); exit 2: a wrong choice; exit 1: no open question                                      |
+| `result <agent name> -`                                                | records the report of an agent (on stdin); exit 1 with the expected tail on a broken format; exit 0 with no run                                                  |
 | `metrics` / `metrics record -`                                         | summary of finished runs / record the run (JSON on stdin)                                                                                                        |
 | `writing`                                                              | the writing rules for the prompts: STE rules and the project guide (no config needed)                                                                            |
 | `say <understand\|ask\|report> -`                                      | check a message (JSON `{points, question?, details?}` on stdin) against `writing.limits` and print it. `report` writes `details` to `report.md` in the state dir |
@@ -332,7 +324,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `red` found a test that fails for the wrong reason or does not pass after the code, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` or `state task` with an ID that is not in the plan; `state dispute` with an ID that is not a blocking finding of the last pass; `state review` with a `confirms` ID that nobody disputed; `state cause` in a run that is not a bug run; `red` in a run that is not tests-first; `red --accept` with no changed test file to accept); 3 no config, or a config without `"version": 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files or dependency changes outside the plan, `plan check` or `state start` found missing parts, `red` found a test that fails for the wrong reason or does not pass after the code, `next` found an old run (no `engine: 2`), `next decide` has no open question, `result` got a report in the wrong format, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` with an ID that is not in the plan; `next decide` with a wrong choice; `red` in a run that is not tests-first; `red --accept` with no changed test file to accept; a removed command such as `state round`); 3 no config, or a config without `"version": 1`.
 
 To run it without permission prompts, add this allow rule to the settings of the project:
 `Bash(node *workflow-core*/scripts/wc.mjs *)`.

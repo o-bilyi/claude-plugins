@@ -1,0 +1,118 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { coverage, renderCoverage } from './coverage.mjs';
+import { recordMetrics, metricsFile } from './runstate.mjs';
+import { say } from './say.mjs';
+import { diffstat, renderDiffstat, renderScope, scope } from './scope.mjs';
+import { touched } from './touched.mjs';
+
+// Writes the full report to the state directory and returns the file.
+export const reportFile = dir => join(dir, 'report.md');
+
+export function saveDetails(dir, details) {
+	mkdirSync(dir, { recursive: true });
+	const file = reportFile(dir);
+	writeFileSync(file, `${details}\n`);
+	return file;
+}
+
+// The first number in the Size estimate part of the plan.
+function estimateOf(plan) {
+	const part = plan.match(/size estimate[^\n]*\n([\s\S]*?)(?=\n#{1,6}\s|$)/i)?.[1];
+	const n = part?.match(/\d[\d,]*/)?.[0];
+	return n ? Number(n.replace(/,/g, '')) : undefined;
+}
+
+const bullets = lines => (lines.length ? lines.map(l => `- ${l}`).join('\n') : 'none');
+const section = (title, body) => `## ${title}\n\n${body}`;
+
+function reviewLine(run) {
+	if (!run.pass) return 'REVIEW: not run';
+	const blocking = run.findings.filter(
+		f => f.pass === run.pass && f.severity === 'blocking'
+	).length;
+	return blocking ? `REVIEW: BLOCKING (${blocking})` : 'REVIEW: CLEAN';
+}
+
+// Builds the report, records the metrics once, and returns the text for `ACTION: report`.
+export function buildReport(c, run, result) {
+	const changes = touched(c.model);
+	const size = diffstat(c.model, changes, {});
+	const found = scope(c.model, changes, c.plan, { mode: run.mode });
+	const cover = coverage(c.model, c.plan);
+	const tester = run.results?.tester;
+	const estimate = estimateOf(c.plan);
+	const shouldFix = (run.findings ?? []).filter(f => f.severity === 'should-fix');
+	const implementers = Object.entries(run.results ?? {}).filter(([name]) =>
+		name.startsWith('implementer')
+	);
+	const ofImplementers = (title, key) =>
+		section(
+			title,
+			implementers.map(([name, r]) => `**${name}**\n${r[key] || 'none'}`).join('\n\n') || 'none'
+		);
+	const redLine = `RED: ${run.red?.status ?? 'not used'}`;
+	const review = reviewLine(run);
+	const lines = [
+		`RESULT: ${result}`,
+		section('Files', renderDiffstat(size)),
+		section(
+			'Size',
+			`+${size.added} -${size.deleted}, estimate ${estimate ?? 'none'}${estimate ? ` (${Math.round(((size.added + size.deleted) / estimate) * 100)}%)` : ''}`
+		),
+		section('Scope', renderScope(found)),
+		section('Tests', tester ? `${tester.table}\n\nRESULT: ${tester.result}` : 'No tester result.'),
+		section('Checks', [redLine, renderCoverage(cover), review].join('\n')),
+		section(
+			'Should fix',
+			bullets(shouldFix.map(f => `${f.id} [${f.category}] ${f.path} — ${f.summary}`))
+		),
+		section(
+			'Pre-existing failures',
+			bullets(tester?.failures.filter(f => f.tag === 'pre-existing').map(f => f.line) ?? [])
+		),
+		section('Flaky tests', bullets(tester?.flaky ?? [])),
+		ofImplementers('Reused', 'reused'),
+		ofImplementers('Duplication found', 'duplication'),
+		ofImplementers('Uncertainties', 'uncertainties'),
+		section(
+			'Open questions',
+			bullets(
+				(run.events ?? [])
+					.filter(e => e.type === 'ask' || e.type === 'note')
+					.map(e => `${e.type}: ${e.text}`)
+			)
+		),
+	];
+	const message = {
+		points: [
+			`Result: ${result}.`,
+			`Size: +${size.added} -${size.deleted} in ${size.files.length} files${estimate ? `, estimate ${estimate}` : ''}.`,
+			found.ok ? 'Scope: all files are in the plan.' : 'Scope: some files are outside the plan.',
+			tester
+				? `Tests: ${tester.result}, ${tester.caused} caused, ${tester.unsure} unsure.`
+				: 'Tests: no tester result.',
+			`${redLine}.`,
+			`${review}.`,
+			`Should-fix items: ${shouldFix.length}.`,
+		],
+		details: lines.join('\n\n'),
+	};
+	const said = say('report', message, c.config.writing?.limits);
+	if (said.issues.length)
+		throw new Error(`the report breaks the writing limits:\n${said.issues.join('\n')}`);
+	const file = saveDetails(c.dir, message.details);
+	recordMetrics(
+		c.dir,
+		JSON.stringify({
+			result,
+			caused: tester?.caused ?? 0,
+			unsure: tester?.unsure ?? 0,
+			flaky: tester?.flaky.length ?? 0,
+			...(estimate && { estimate }),
+		}),
+		size,
+		metricsFile(c.model)
+	);
+	return `${said.text}\n\nDetails: ${file}`;
+}

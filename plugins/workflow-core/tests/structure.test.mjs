@@ -224,26 +224,17 @@ describe('contracts', () => {
 		}
 	});
 
-	test('the workflow keeps run state, checks scope, reviews in parallel and records metrics', () => {
+	test('the workflow runs the next loop, starts reviewers in parallel and relays the results', () => {
 		const text = read('skills/feature-workflow/SKILL.md').replace(/\s+/g, ' ');
 		for (const part of [
 			'node "<wc>" state start --plan',
-			'node "<wc>" state round',
-			'node "<wc>" state review -',
-			'node "<wc>" state step <Sn> done',
-			'node "<wc>" state task <Tn>',
-			'node "<wc>" state task final',
-			'node "<wc>" state progress',
-			'node "<wc>" state note -',
-			'node "<wc>" state dispute -',
-			'node "<wc>" state cause confirmed|refuted -',
-			'node "<wc>" scope',
-			'node "<wc>" diffstat',
-			'node "<wc>" metrics record -',
-			'NEXT:',
-			'in one message, so that they run in parallel',
-			'**Quick mode**',
-			'(`plan check`)',
+			'state progress',
+			'node "<wc>" next',
+			'node "<wc>" next --fresh',
+			'node "<wc>" next decide <continue|accept|stop> -',
+			'node "<wc>" result <name> -',
+			'all in one message, so that they run in parallel',
+			'**quick mode**',
 		]) {
 			assert.ok(text.includes(part), part);
 		}
@@ -254,10 +245,6 @@ describe('contracts', () => {
 		assert.ok(planner.includes('## Tests first') && planner.includes('{id}'));
 		assert.ok(read('agents/implementer.md').includes('## Tests first'));
 		assert.ok(read('agents/reviewer.md').includes('stubs only'));
-		const workflow = read('skills/feature-workflow/SKILL.md').replace(/\s+/g, ' ');
-		for (const part of ['node "<wc>" red', 'node "<wc>" red --accept', '## Tests first']) {
-			assert.ok(workflow.includes(part), part);
-		}
 	});
 
 	test('user-only skills disable model invocation', () => {
@@ -272,9 +259,10 @@ describe('contracts', () => {
 		assert.ok(text.includes('Mode: <quick|full>'));
 		assert.ok(text.includes('Kind: <feature|bug>'));
 		assert.ok(text.includes('Plan file: <path>'));
-		assert.ok(text.includes('step 0, then step 2 (start the run)'));
+		assert.ok(text.includes('step 0, then step 2 (`state start`)'));
+		assert.ok(text.includes('`wc.mjs next`'));
 		const workflow = read('skills/feature-workflow/SKILL.md');
-		assert.ok(workflow.includes('## 2. Start the run'));
+		assert.ok(workflow.includes('## 2. Start the run') && workflow.includes('## 3. Loop'));
 	});
 
 	test('the template is a valid v1 config', () => {
@@ -290,7 +278,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.21.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.21.0');
+	test('plugin.json is version 0.22.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.22.0');
 	});
 });

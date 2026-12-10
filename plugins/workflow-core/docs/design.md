@@ -118,7 +118,7 @@ lists all subcommands. The guards are separate hook scripts that use the same li
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files outside the plan, `state round` found no more rounds, `prose --strict` found writing issues); 2 config not valid, or a usage error; 3 no config, or a config without `version: 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files outside the plan, `prose --strict` found writing issues); 2 config not valid, or a usage error; 3 no config, or a config without `version: 1`.
 
 **Touched files.** For each repo, these are the files that are different from `HEAD`: changed, deleted
 or untracked. The script keeps them as `"<sha1> <path>"` entries. With a baseline, an entry counts only
@@ -168,34 +168,34 @@ when it finds an issue. The tests of the plugin use `--strict` on its own prompt
 ## 5. Process
 
 `feature-workflow` runs each phase from the main session. Subagents cannot start subagents, and their
-questions do not always reach the user. The scripts make each decision that they can: the round count,
-the repeated findings, the quick limits and the next step. The skill does what their `NEXT:` and `MODE:`
-lines say.
+questions do not always reach the user. `wc.mjs next` makes each decision of the run: it prints one
+action with a `WHY:` line, and the skill does that action. The skill is a short loop: the model follows
+the action, not its own judgment. Each agent records its own result with `wc.mjs result`, and `next`
+reads it from `run.json`.
 
 0. **Start.** The skill runs `doctor` and `writing`. Then it reads the run state (section 7). If a run is
-   open, the skill asks the user to continue it or to start again. It selects the mode (section 5.1).
+   open, the skill runs `next`. An old run (0.21.0 or older) makes `next` exit 1, and the user runs
+   `state clear`. It selects the mode (section 5.1).
    It selects the kind: `bug` for a bug fix (section 5.4), else `feature`. These steps only read, so
    they are safe in plan mode. Each session does them, also the session that
    starts with "Implement the following plan:".
 1. **Plan.** The main session follows `agents/planner.md` (section 8). The interview has three phases:
    the understanding message (the plan waits for the reply), the approaches (full mode only) and the
    gaps. In quick mode, the understanding message is one of the two questions. The plan records the
-   interview in its `## Interview` part. Each time the user sees a version of the plan, `plan draft`
-   keeps it. The `## Execution` section of the plan gives the mode and the plan file. Plan mode writes
-   no run state, except the drafts.
+   interview in its `## Interview` part. The `## Execution` section of the plan gives the mode and the
+   plan file. Plan mode writes no run state.
 2. **Start the run.** After the approval, `state start` checks the parts of the plan (`plan check`). A
    plan that misses parts does not start a run. A full plan needs `Why:`, `Approach:` and a `Q:` line in
-   its Interview part, and a quick plan needs `Why:`. `state` counts the drafts of the plan file into
-   `planChanges` and `planDiff`, and removes them. Then the script writes the run: the mode, the kind, a
-   copy of the plan and the branch of each repo. This is the first step of the session after plan mode.
-3. **Preflight.** The skill checks the branch, the dirty files and the baseline. With `branchTicket` and
+   its Interview part, and a quick plan needs `Why:`. Then the script writes the run: `engine: 2`, the
+   mode, the kind, a copy of the plan and the branch of each repo. This is the first step of the session after plan mode.
+3. **Preflight.** `next` runs preflight inside. It checks the branch, the dirty files and the baseline. With `branchTicket` and
    a `ticketPattern`, the branch must contain the ticket. The workflow never switches or creates
-   branches. The user tells if the dirty files are part of the task. The skill saves the baseline one
-   time for each task.
+   branches. `next` asks the user if the dirty files are part of the task. It saves the baseline one
+   time for each run.
 4. **Implement.** A full plan with more than five steps has a `## Tasks` part (`T1: S1, S2`). For each
-   task, the skill runs `state task Tn` and starts a fresh `implementer-Tn`, which does only the steps of
-   its task. The implementer runs `state step <Sn> done` after each step. In the fix rounds of the task,
-   the skill continues the same agent with `SendMessage`. Then the tester runs for that task. A plan
+   task, `next` starts a fresh `implementer-Tn`, which does only the steps of its task. The implementer
+   runs `state step <Sn> done` after each step. In the fix rounds of the task, `next` sends a message
+   to the same agent. Then the tester runs for that task, and after each fix round. A plan
    without tasks is one task, with one `implementer`. A bug fix is a tests-first run: T1 writes the test, and `red` runs after it.
 5. **Test.** `tester` runs `wc.mjs check` for the touched units and tags each failure:
 
@@ -212,43 +212,42 @@ lines say.
    `## Flaky` section. It is not a failure, and the skill does not send it to the implementer. A
    `caused` failure stays `caused`, because the change can make a test fail only sometimes.
 
-6. **Scope.** After the last task passes, the skill runs `state task final`. Then it runs `coverage` and
+6. **Scope.** After the last task passes, `next` runs the tester, `red` (tests-first), `coverage` and
    `scope` against the plan of the run.
-7. **Review.** The skill starts all reviewers in one message, so that they run in parallel. These are the
+7. **Review.** `next` prints one `ACTION: agents` for all reviewers, so that they run in parallel. These are the
    generic `reviewer` and each agent in `reviewers[]` whose paths match. Each reviewer gets the plan and
    the scope report. The reply ends with `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.
 8. **Findings.** Each blocking finding has an ID, `B1`, `B2` and so on. A "should fix" finding has an ID
-   `F1`, `F2` and so on. Each one also has a category. The skill adds the name of the reviewer, for
-   example `reviewer B1`. Then `state review -` records all findings of the pass and prints `NEXT:`.
+   `F1`, `F2` and so on. Each one also has a category. `result` records the findings with the name of the
+   reviewer, for example `reviewer B1`. When all results are in, `next` records the pass.
    "Should fix" findings go in the report and never start a round. A fresh `implementer-fix` gets the
-   blocking findings. Later review rounds go to it with `SendMessage`.
+   blocking findings. Later review rounds go to it with a message.
 9. **Loop.** `caused` or `unsure` failures go to the implementer, then the tester runs again. A
-   `BLOCKING` review goes to the implementer, then the tester and the reviewers run again. Before each
-   round, `state round` counts it. The skill stops and asks the user in these cases:
-   - `state round` exits 1: the run has no more rounds;
-   - `state review` prints `NEXT: ask`: the run has no more rounds, or the same blocking finding is in the last
-     three passes, or the reviewer confirms a dispute or lists a disputed finding again without
-     `confirms` (see Disputes below);
-   - `state cause refuted` prints `NEXT: ask`;
-   - the implementer reports that the correct fix changes the plan.
+   `BLOCKING` review goes to the implementer, then the tester and the reviewers run again. `next` counts
+   the rounds, and `process.maxRounds` alone ends a loop. `next` asks the user in these cases:
+   - the run has no more rounds;
+   - a reviewer confirms a dispute, or lists a disputed finding again without `confirms` (see Disputes
+     below);
+   - the T1 implementer refutes the hypothesis of a bug plan;
+   - the implementer reports that the correct fix changes the plan, or that a test is wrong;
+   - `red` asks.
 
-   After the user decides, the skill records the decision with `state note -`.
+   The user answers with `next decide <continue|accept|stop> -`. `next` records the words of the user as a
+   note. `continue` gives the task one more round.
 
    **Disputes.** The implementer may dispute a blocking finding instead of a fix, with evidence that it
-   verified (`path:line`, a test or the output of a command). The skill records it with
-   `state dispute -`: each ID must be a blocking finding of the last pass. The reviewers of the next
+   verified (`path:line`, a test or the output of a command). It lists the dispute in its report, and
+   `result` records it: each ID must be a blocking finding of the last pass. The reviewers of the next
    pass get the disputed findings with the evidence. A reviewer withdraws a finding (does not list
-   it), or confirms it with new evidence and `(confirms <id>)`. The skill gives `"confirms": "<id>"`
-   to `state review -`, which prints `NEXT: ask`, and the user decides. A disputed finding does not
-   count for the rule of the three passes. A disputed finding that the reviewer lists again without
-   `confirms` also prints `NEXT: ask`. The ledger shows each dispute as open, confirmed, unanswered
-   or withdrawn.
+   it), or confirms it with new evidence and `(confirms <id>)`. Then `next` asks, and the user decides.
+   A disputed finding that the reviewer lists again without `confirms` also asks. The ledger shows each
+   dispute as open, confirmed, unanswered or withdrawn.
 
 10. **Report.** The report gives the files per repo and the dependency and lockfile changes. It gives
     the diffstat against the size estimate, the files outside the plan, and the last `RESULT:` and
     `REVIEW:` lines. It also lists the flaky tests, the pre-existing failures, and the **Reused** and
-    **Duplication found** sections of the implementer. Then `metrics record` records the run (section 7)
-    and sets the phase to `done`.
+    **Duplication found** sections of the implementer. Then `next` records the metrics once (section 7),
+    sets the phase to `done` and prints `ACTION: report`. The skill shows the report.
 
 The workflow does not commit, push or write docs. The user does that with `/workflow-core:commit`,
 `/workflow-core:pr` and `/workflow-core:docs`. `pr` opens one PR per touched repo against its
@@ -265,7 +264,7 @@ schema, no security or authorization, and no dependencies. The user starts it wi
 Quick mode asks two questions or fewer. Its plan has the files, the steps, the reuse map, the acceptance
 criteria, the out-of-scope list and the `## Execution` section. It keeps preflight, the implementer, the
 tester, the round limit and the review loop with only the generic reviewer. When the change becomes
-larger, `scope` changes the run to full mode. The skill tells the user and continues in full mode.
+larger, `scope` changes the run to full mode. `next` tells the user and continues in full mode.
 
 ### 5.2 Verify
 
@@ -303,8 +302,7 @@ steps before the fix and after it.
 
 The plan also has a `## Root cause` part: `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`.
 `plan check` needs the part in a bug plan. With a hypothesis, the implementer checks it in the code
-after T1, when `red` prints `NEXT: continue` and before the fix. The skill records the result with
-`state cause confirmed|refuted -`. A refuted hypothesis prints `NEXT: ask`. The reviewer checks that
+in T1, and reports `Root cause: confirmed|refuted`. A refuted hypothesis makes `next` ask. The reviewer checks that
 the fix changes the code of the root cause, not only the symptom.
 
 ### 5.4.1 Tests first
@@ -315,7 +313,7 @@ line for each automatic criterion: `A1 Expect: <text>`, or `A5 (holds)` for a cr
 before the change. The plan also has a `## Tasks` part. T1 has only the steps that write the tests and
 the empty stubs (new exports with their signatures and no logic).
 
-After T1, the skill runs `red` instead of the tester. The first call needs each `Expect:` test to fail
+After T1, `next` runs `red` instead of the tester. The first call needs each `Expect:` test to fail
 with its text and no load error, and each `(holds)` test to pass. The Expect text must be in the
 failure text, not only in the test name, a stack frame or a code frame.
 
@@ -359,7 +357,7 @@ Skipped and todo tests do not count as run.
 
 ### 5.5 Acceptance criteria coverage
 
-After `state task final`, when the tester passes before a review pass, `coverage` lists the acceptance criteria of the plan that no touched test names.
+After the last tester pass and before the review pass, `next` runs `coverage`. It lists the acceptance criteria of the plan that no touched test names.
 It reads the touched test files (by path: a test dir, or a name such as `a.test.ts`, `a_test.go` or
 `test_a.py`) and looks for the ID of each criterion, such as `A1`. The implementer puts the ID in the
 name of the test that checks the criterion. A criterion with "(manual)" after its ID needs no test, and
@@ -435,7 +433,7 @@ baseline/<unit>/<check>.errors     error lines at preflight, with counts
 checked/<unit>.fp                  fingerprint of the last passing state (Stop hook and tester)
 sessions/<session_id>              repo-relative paths the session edited (Stop hook scope)
 tsbuildinfo/<unit>/<check>         incremental tsc state
-run.json                           the open workflow run: mode, kind, phase, round, roundsTotal, task, steps, events, pass, plan, branches, findings, phase times, red, cause
+run.json                           the open workflow run: mode, kind, engine, phase, stage, round, roundsTotal, task, steps, events, pass, plan, branches, findings, results, phase times, red
 progress.md                        the progress ledger of the open run
 plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
@@ -451,26 +449,24 @@ worktrees share (`--git-common-dir`). With Claude Code worktrees, a session work
 away after the task, and its metrics went away with it. An earlier `metrics.path` option gave one file
 for several clones, but nobody used more clones, so we removed it.
 
-- **Run state.** `state start` writes a new run. `preflight` moves it to `implement`, `state round`
-  counts the rounds, and `state review` records the findings of each pass. `state set key=value…` sets
-  values, and `state clear` removes the run. The JSON input comes on stdin, so that quotes in the text
-  cannot break the command.
+- **Run state.** `state start` writes a new run with `engine: 2`. `next` moves it through the phases and
+  keeps the `stage` (what it waits for) and `awaiting` (the agents that owe a result). `result` stores
+  the parsed report of each agent in `results`. `state set key=value…` sets values, and `state clear`
+  removes the run. The input comes on stdin, so that quotes in the text cannot break the command.
 - **Progress ledger.** `run.json` has the finished `steps`, the current `task`, the `events` and
-  `roundsTotal`. An event is `{at, type, text}`. `state start`, `preflight`, `state round`,
-  `state review`, `state step`, `state task`, `state note`, `red` and `metrics record` each add one.
-  Each write of the run also writes `progress.md` from the run and the plan copy. `state clear` removes
-  it, and `metrics record` keeps it. A new session reads it with `state progress`.
-- **Rounds per task.** `state task` adds `round` to `roundsTotal` and sets `round` to 0, unless the task is already the current task (a resumed run). Thus
-  `process.maxRounds` applies to each task and to the final review. `metrics record` gives `rounds` as
-  `roundsTotal` plus `round`.
-- **The next step.** `state review` gives a key to each finding: the reviewer, the file without the line
-  and the category. When the same blocking key is in the last three passes, the next step is `ask`.
-  When the run has no round left, the next step is also `ask`. With no blocking finding, it is
-  `report`. In all other cases, it is `fix`.
+  `roundsTotal`. An event is `{at, type, text}`. `state start`, `preflight`, `state step`, `state note`,
+  `red` and the actions of `next` each add one. Each write of the run also writes `progress.md` from
+  the run and the plan copy. `state clear` removes it, and the report keeps it. A new session reads it
+  with `state progress`.
+- **Rounds per task.** `next` adds `round` to `roundsTotal`, and sets `round` to 0, when a new task starts.
+  A resumed run keeps the rounds of the current task. Thus `process.maxRounds` applies to each
+  task and to the final review. The metrics give `rounds` as `roundsTotal` plus `round`.
+- **The next step.** `next` gives a key to each finding: the reviewer, the file without the line and the
+  category. When the run has no round left, the next step is `ask`. With no blocking finding, it is
+  `report`. In all other cases, it is `fix`. The old rule of three passes with the same finding is gone.
 - **Phase times.** Each write of the run state that changes the phase adds the time of the last phase to
   its total. Thus the run knows the time of each phase without help from the skill.
-- **Metrics.** `metrics record` adds one line for the run. The script adds the mode, the kind, the rounds, the passes and the diffstat. It also adds the size against the estimate, the time of each phase, the stops to ask, the red state, the findings, `planChanges` and `planDiff`. The skill gives only the result, the tester counts and the
-  estimate. `metrics` shows the number of runs per kind, the mean rounds and the stops to ask. It also shows the median size against the estimate, the median of the plan changes before the approval, the mean time per phase, the blocking findings per reviewer and the categories. `/workflow-core:learn` reads them.
+- **Metrics.** `next` records one line for the run at the report. The script adds the mode, the kind, the rounds, the passes and the diffstat. It also adds the size against the estimate, the time of each phase, the stops to ask, the red state and the findings. `metrics` shows the number of runs per kind, the mean rounds and the stops to ask. It also shows the median size against the estimate, the mean time per phase, the blocking findings per reviewer and the categories. `/workflow-core:learn` reads them.
 
 ## 8. Agents
 

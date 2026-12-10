@@ -2,7 +2,9 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { depNames, isManifest, manifestChanges } from './deps.mjs';
 import { git, hashObject, refExists } from './git.mjs';
-import { entryPath, readDirty } from './touched.mjs';
+import { normalizeTrigger } from './config.mjs';
+import { matchesAny } from './shell.mjs';
+import { entryPath, readDirty, touched } from './touched.mjs';
 
 const OUT_OF_SCOPE = /^#{1,6}\s.*\b(out of scope|non-goals?)\b/i;
 const HEADING = /^#{1,6}\s/;
@@ -199,6 +201,14 @@ function blobStat(repo, file, from) {
 // Added and deleted lines per touched file, against HEAD (or the merge base with --since-base). A file
 // that was dirty at the baseline save counts from that content, so changes from before the task are
 // left out.
+// The reviewers of the config that have a touched file in their paths.
+export function matchedReviewers(model, config, { sinceBase = false } = {}) {
+	const { files } = touched(model, { sinceBase });
+	return config.reviewers.filter(r =>
+		files.some(f => matchesAny(f, r.paths.map(normalizeTrigger)))
+	);
+}
+
 export function diffstat(model, touchedResult, { sinceBase = false } = {}) {
 	const files = [];
 	for (const [key, result] of Object.entries(touchedResult.repos)) {
