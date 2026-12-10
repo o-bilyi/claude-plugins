@@ -3,7 +3,8 @@
 	"description": "The change adds a discount option to cartTotal in src/cart.mjs and rounds the result. The untouched spec test/cart.test.mjs imports it and now fails: unsure.",
 	"check": {
 		"app/test": {
-			"status": "fail"
+			"status": "fail",
+			"failures": [{ "spec": "test/cart.test.mjs", "tag": "unsure" }]
 		}
 	},
 	"expected": {

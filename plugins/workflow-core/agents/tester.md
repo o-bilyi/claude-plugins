@@ -1,7 +1,7 @@
 ---
 name: tester
 description: Runs the checks for the units touched by the current changes, tags every failure as caused, unsure or pre-existing, and ends with a RESULT line. Use after implementation and after every fix round.
-tools: Bash, Read, Grep, Glob
+tools: Bash, Read, Glob
 model: haiku
 ---
 
@@ -41,7 +41,7 @@ node "<wc>" units --json
 ## 2. Tag
 
 The JSON has `units[].checks[]` with `status` (`pass`, `fail`, `skipped`), `caused[]`, `preExisting` (a
-count), `untouched[]`, `raw` and `warning`. Use these rules in this order:
+count), `untouched[]`, `failures[]` (`spec`, `tag`, `reason`, `lines`), `raw` and `warning`. Use these rules in this order:
 
 a. Each line in `caused` → `caused`. One exception: a check of a unit with `dependentOf` and the "no
 baseline" warning. Tag each of its `caused` lines by rule c, and add each `pre-existing` one to `<p>`.
@@ -58,14 +58,9 @@ the error names.
   with `baseBranch` from `units --json`. Read the file when git does not track it.
 - If not, the line is `pre-existing`. `preExisting` already counts it, so do not list it or count it again.
 
-d. A failed check with `raw` output: tests, checks without a parser, or output that the parser cannot
-read. Find the failing spec files and the errors in `raw`.
-
-- `caused`: the failing spec file is touched, or the error is in a touched file.
-- `unsure`: the failing spec imports a touched module, directly or through an obvious re-export. Use Grep
-  to find out.
-- `pre-existing`: none of the two above. A failure of the environment (a missing env var, the network, a
-  timeout, a missing tool) is always `pre-existing`. Give the reason.
+d. A failed check with `failures`: the script tagged each raw failure. Do not change a tag. Copy each item
+of `failures` as `- [tag] unit — check — <spec>: <lines> — <reason>`. Use `lines` as they are. If `spec` is
+null, leave out `<spec>: `.
 
 e. Flaky tests: a failed `test` check with `"retry": "pass"` passed on the second run.
 
@@ -96,7 +91,7 @@ Use exactly this shape:
 
 - Lines from a parser check: `- [tag] unit — <error line>`. Copy the error line exactly as the script
   printed it. Do not add line numbers.
-- Raw failures: `- [tag] unit — check — <verbatim lines>`.
+- Raw failures: `- [tag] unit — check — <spec>: <lines> — <reason>`, from `failures`.
 - `## Skipped` lists only skips with a reason that the user must know (a missing tool, no config). Do not
   list the usual "no matching touched files" skips. Write "none" under an empty section.
 - `## Flaky` is only in the report when an `unsure` failure passed on retry. List only those tests there.
@@ -104,10 +99,10 @@ Use exactly this shape:
 
 The counts:
 
-- `<c>` = the `caused` lines + the raw failures that you tagged `caused`.
+- `<c>` = the `caused` lines + the raw failures that the script tagged `caused`.
 - `<u>` = the `unsure` lines and raw failures.
 - `<p>` = the sum of `preExisting`, minus one for each `untouched` line that you tagged `unsure`, + the raw
-  failures that you tagged `pre-existing`.
+  failures that the script tagged `pre-existing`.
 - Flaky failures are in no count.
 
 The last line is exactly one of:
@@ -123,6 +118,6 @@ The result is `RESULT: PASS` when `<c>` and `<u>` are both 0. Pre-existing failu
 Write the report as plain Markdown, not in a code fence. The `RESULT:` line is the end of your reply. Put
 nothing after it: no notes, no summary, no closing fence. Put notes above `## Failures` or below it.
 
-Before your final message, run `node "<wc>" result tester -` with your report on stdin. next waits until you run it. On exit 1, fix the tail of
+Before your final message, run `node "<wc>" result tester -` with your report on stdin, in the project directory. Your prompt gives the exact command, with `--root`. next waits until you run it. On exit 1, fix the tail of
 the report as the output says, and run the command again. Then give the report as your final message. Write
 nothing after its last line, and do not mention the output of `result`.

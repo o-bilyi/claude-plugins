@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { tagFailures } from '../scripts/lib/failures.mjs';
+import { cleanup, createProject } from './helpers.mjs';
+
+after(cleanup);
+
+// The tags without `lines`, so a failed test shows the expected object in the diff.
+const tags = failures => failures.map(({ spec, tag, reason }) => ({ spec, tag, reason }));
+// A unit directory with the given files.
+const unit = files => createProject({ files }).root;
+const vitest = (spec, extra = '') => `FAIL  ${spec} > suite > case\n${extra}`;
+const CART = {
+	'test/cart.test.ts': "import { cartTotal } from '../src/cart';\n",
+	'src/cart.ts': '',
+};
+const cart = extra =>
+	tagFailures(vitest('test/cart.test.ts', extra), unit(CART), ['src/cart.ts'], false);
+
+test('A1: a touched spec is caused', () => {
+	const cwd = unit({ 'test/slug.test.mjs': '' });
+	const output = [
+		'✖ slug (1.2ms)',
+		'  test at test/slug.test.mjs:3:1',
+		'    AssertionError: expected 1',
+	].join('\n');
+	assert.deepEqual(tags(tagFailures(output, cwd, ['test/slug.test.mjs'], false)), [
+		{ spec: 'test/slug.test.mjs', tag: 'caused', reason: 'touched spec' },
+	]);
+});
+
+test('A2: an untouched spec that imports a touched file is unsure', () => {
+	assert.deepEqual(tags(cart('AssertionError\n')), [
+		{ spec: 'test/cart.test.ts', tag: 'unsure', reason: 'imports touched src/cart.ts' },
+	]);
+});
+
+test('A3: a re-export is followed one hop', () => {
+	const cwd = unit({
+		'test/invoice.test.js': "import { roundMoney } from '../src/money/index.js';\n",
+		'src/money/index.js': "export { roundMoney } from './round.js';\n",
+		'src/money/round.js': '',
+	});
+	assert.deepEqual(
+		tags(tagFailures('FAIL test/invoice.test.js\n', cwd, ['src/money/round.js'], false)),
+		[
+			{
+				spec: 'test/invoice.test.js',
+				tag: 'unsure',
+				reason: 'imports touched src/money/round.js through src/money/index.js',
+			},
+		]
+	);
+});
+
+test('A4: an untouched spec with no touched import is pre-existing', () => {
+	const cwd = unit({ 'test/b.test.ts': "import { b } from '../src/b';\n", 'src/b.ts': '' });
+	assert.deepEqual(tags(tagFailures(vitest('test/b.test.ts'), cwd, ['src/cart.ts'], false)), [
+		{ spec: 'test/b.test.ts', tag: 'pre-existing', reason: 'no touched import' },
+	]);
+});
+
+test('A5: a missing env var is pre-existing', () => {
+	assert.deepEqual(tags(cart('Error: DATABASE_URL is not set\n')), [
+		{
+			spec: 'test/cart.test.ts',
+			tag: 'pre-existing',
+			reason: 'environment: missing env var DATABASE_URL',
+		},
+	]);
+});
+
+test('A6: a network error is pre-existing', () => {
+	assert.deepEqual(tags(cart('Error: connect ECONNREFUSED 127.0.0.1:5432\n')), [
+		{
+			spec: 'test/cart.test.ts',
+			tag: 'pre-existing',
+			reason: 'environment: network (ECONNREFUSED)',
+		},
+	]);
+});
+
+test('A7: only the runner timeout text is an environment failure', () => {
+	assert.deepEqual(tags(cart('test timed out after 1000ms\n')), [
+		{ spec: 'test/cart.test.ts', tag: 'pre-existing', reason: 'environment: timeout' },
+	]);
+	assert.deepEqual(tags(cart('AssertionError: timed out: the sample clock\n')), [
+		{ spec: 'test/cart.test.ts', tag: 'unsure', reason: 'imports touched src/cart.ts' },
+	]);
+});
+
+test('A8: a missing tool is pre-existing', () => {
+	assert.deepEqual(tags(cart('sh: psql: command not found\n')), [
+		{
+			spec: 'test/cart.test.ts',
+			tag: 'pre-existing',
+			reason: 'environment: missing tool psql',
+		},
+	]);
+});
+
+test('A9: a touched spec stays caused with an environment failure', () => {
+	const cwd = unit({ 'test/a.test.ts': '' });
+	const output = vitest('test/a.test.ts', 'Error: DATABASE_URL is not set\n');
+	assert.deepEqual(tags(tagFailures(output, cwd, ['test/a.test.ts'], false)), [
+		{ spec: 'test/a.test.ts', tag: 'caused', reason: 'touched spec' },
+	]);
+});
+
+test('A10: output with no spec file gives one unsure failure, or pre-existing for the environment', () => {
+	const cwd = unit({ 'a.py': '' });
+	const output = 'FAILED tests/test_a.py::test_x - assert 1 == 2\n1 failed in 0.1s\n';
+	assert.deepEqual(tags(tagFailures(output, cwd, ['a.py'], false)), [
+		{ spec: null, tag: 'unsure', reason: 'no spec file in the output' },
+	]);
+	const env = tags(tagFailures('sh: psql: command not found\n', cwd, ['a.py'], false));
+	assert.deepEqual(
+		env.map(f => f.tag),
+		['pre-existing']
+	);
+});
+
+test('A11: a TAP location line gives a path relative to the unit', () => {
+	const cwd = unit({ 'test/a.test.mjs': '' });
+	const output = `not ok 1 - a\n  ---\n  location: '${join(cwd, 'test/a.test.mjs')}:3:1'\n  ...\n`;
+	assert.deepEqual(tags(tagFailures(output, cwd, ['test/a.test.mjs'], false)), [
+		{ spec: 'test/a.test.mjs', tag: 'caused', reason: 'touched spec' },
+	]);
+});

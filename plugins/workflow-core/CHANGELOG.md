@@ -4,6 +4,35 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.23.0 - 2026-12-10
+
+### Changed
+
+- **`check --json` tags raw test failures.** Each failed raw check has `failures: [{ spec, tag, reason,
+lines }]`. The script decides the tag: a touched spec is `caused`, an untouched spec that imports a
+  touched file is `unsure`, and an environment failure or no touched import is `pre-existing`. A raw
+  failure of a check without a parser is one `unsure` failure with the reason `no parser`. The tester
+  copies these tags. The Markdown output does not change.
+- **Prompts name the plan file.** The agent prompts of `next` give the path of the plan copy of the run,
+  not the plan text. A message of more than 60 lines goes to a file in the state directory: the agent
+  gets the summary lines and the path.
+- **`state` prints a short view.** It shows the place of the run and its last 8 events. `state --json`
+  gives the full state.
+
+### Fixed
+
+- **An agent outside the project loses no report.** `result` exited 0 with "no config: nothing
+  recorded" when an agent ran it in another directory, and `next` waited for ever. Now it exits 1
+  there. Each `result` command of `next` has `--root <project>`, a new option of every command.
+- **Each start of an agent has its own name.** A second tester in one run is `tester-<tag>-2`.
+- **The Stop hook is silent during an open run.** The tester of the run checks the change, and the
+  tests of a tests-first run fail by design.
+- **`plan check` does not check the paths in the criteria and Tests first parts.** They often name
+  test fixtures that do not exist in the repo.
+- **Coverage counts only the added test lines.** The old tests of a file can name the IDs of an old
+  plan.
+- **The planner runs `say` on its `SAY:` block before it sends it.**
+
 ## 0.22.1 - 2026-12-10
 
 ### Fixed

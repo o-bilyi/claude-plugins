@@ -300,9 +300,10 @@ function compareCheck(c, dir) {
 			preExisting: check.preExisting ?? 0,
 			untouched: check.untouched?.length ?? 0,
 			retry: check.retry ?? null,
+			failures: (check.failures ?? []).map(({ spec, tag }) => ({ spec, tag })),
 		};
 		for (const [field, value] of Object.entries(want)) {
-			if (got[field] !== value) {
+			if (JSON.stringify(got[field]) !== JSON.stringify(value)) {
 				mismatches.push(
 					`${key}: ${field} ${JSON.stringify(got[field])}, want ${JSON.stringify(value)}`
 				);

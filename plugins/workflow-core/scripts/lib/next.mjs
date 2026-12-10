@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentModel } from './config.mjs';
 import { coverage, renderCoverage } from './coverage.mjs';
@@ -13,6 +14,7 @@ import {
 	advancePhase,
 	nextRound,
 	outerName,
+	planPath,
 	progress,
 	projectState,
 	readPlan,
@@ -71,6 +73,25 @@ const context = (model, config, dir) => {
 	return { model, config, dir, plan, list: tasks(plan) };
 };
 
+// A message longer than LONG lines goes to a file. The agent gets the lines that are not indented
+// output, and the path of the full text.
+const LONG = 60;
+function brief(c, run, name, text) {
+	const lines = text.split('\n');
+	if (lines.length <= LONG) return text;
+	const file = join(c.dir, 'messages', `${outerName(run, name)}-${(run.events ?? []).length}.md`);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, text);
+	return [
+		...lines.filter(line => !/^ {4}/.test(line)),
+		`The full text (${lines.length} lines, with the output of each test) is in ${file}. Read it.`,
+	].join('\n');
+}
+
+const resultLine = (c, name) =>
+	`When you finish, run \`node "${WC}" --root "${c.model.root}" result ${name} -\` with your report on stdin. next waits until you run it.`;
+
+// `prompt` is a function of the run: the start is in the events before the prompt names the agent.
 function sendAgent(c, run, { agent, name, stage, why, prompt, message }) {
 	Object.assign(run, { stage, awaiting: [name], message });
 	addEvent(run, 'agent', name);
@@ -83,7 +104,7 @@ function sendAgent(c, run, { agent, name, stage, why, prompt, message }) {
 			MODEL: agentModel(c.config, agent),
 		},
 		why,
-		`PROMPT:\n${prompt}`
+		`PROMPT:\n${prompt(run)}`
 	);
 }
 
@@ -96,7 +117,7 @@ function sendMessage(c, run, { name, stage, why, text }) {
 		'message',
 		{ TO: to },
 		why,
-		`MESSAGE:\n${text}\n\nWhen you finish, run \`node "${WC}" result ${to} -\` with your report on stdin. next waits until you run it.\n\nSend this with SendMessage to ${to}. If that agent is lost, run \`node "${WC}" next --fresh\`.`
+		`MESSAGE:\n${brief(c, run, name, text)}\n\n${resultLine(c, to)}\n\nSend this with SendMessage to ${to}. If that agent is lost, run \`node "${WC}" next --fresh\`.`
 	);
 }
 
@@ -130,8 +151,8 @@ const repoLines = model =>
 
 const promptBase = (c, run) => ({
 	wc: WC,
-	planFile: run.plan ?? '(none: the plan text is below)',
-	plan: c.plan,
+	root: c.model.root,
+	planFile: planPath(c.dir),
 	repos: repoLines(c.model),
 	dirty: (run.dirty ?? []).join(', ') || 'none',
 });
@@ -158,7 +179,7 @@ function startImplementer(c, id) {
 		name: implementerName(id),
 		stage: 'task',
 		why: id ? `task ${id} of the plan starts` : 'the plan has no tasks: it is one task',
-		prompt: implementerPrompt(c, run, id),
+		prompt: r => implementerPrompt(c, r, id),
 	});
 }
 
@@ -167,17 +188,17 @@ function startFresh(c, run) {
 	if (run.stage === 'test') return startTester(c, run);
 	if (run.stage === 'review') return startLostReviewers(c, run);
 	const [name] = run.awaiting;
-	const text = run.message?.text;
+	const text = run.message?.text && brief(c, run, name, run.message.text);
 	const open = text ? `\n\nThe open message for you:\n\n${text}` : '';
 	return sendAgent(c, run, {
 		agent: 'implementer',
 		name,
 		stage: run.stage,
 		why: `the agent ${name} is lost: a new agent gets the finished steps and the open message`,
-		prompt:
+		prompt: r =>
 			name === FIX
-				? fixPrompt(c, run, text)
-				: `${implementerPrompt(c, run, name.slice('implementer'.length + 1) || null)}${open}`,
+				? fixPrompt(c, r, text)
+				: `${implementerPrompt(c, r, name.slice('implementer'.length + 1) || null)}${open}`,
 		message: run.message,
 	});
 }
@@ -198,7 +219,8 @@ function startTester(c, run) {
 		name: 'tester',
 		stage: 'test',
 		why: `${run.task ?? 'the plan'} is implemented: the tester runs the checks`,
-		prompt: fill('tester', { name: outerName(run, 'tester'), wc: WC, expected }),
+		prompt: r =>
+			fill('tester', { name: outerName(r, 'tester'), wc: WC, root: c.model.root, expected }),
 	});
 }
 
@@ -242,7 +264,7 @@ function round(c, run, text, why, stage = 'task') {
 			name,
 			stage,
 			why,
-			prompt: fixPrompt(c, current, message),
+			prompt: r => fixPrompt(c, r, brief(c, r, name, message)),
 			message: { name, text: message },
 		});
 	}
@@ -356,13 +378,14 @@ function reviewerBlocks(c, run) {
 		name: names[n],
 		text: [
 			`AGENT: ${agent}`,
-			`NAME: ${outerName(run, names[n])}`,
+			`NAME: ${outerName(current, names[n], 1)}`,
 			...(agentModel(c.config, agent) ? [`MODEL: ${agentModel(c.config, agent)}`] : []),
 			'PROMPT:',
 			fill('reviewer', {
-				name: outerName(run, names[n]),
+				name: outerName(current, names[n], 1),
 				wc: WC,
-				plan: c.plan,
+				root: c.model.root,
+				planFile: planPath(c.dir),
 				scopeReport: renderScope(found),
 				coverageReport: renderCoverage(coverage(c.model, c.plan)),
 				simplifier: names.includes('simplifier') ? 'The simplifier also reviews this change.' : '',
@@ -408,7 +431,8 @@ function startLostReviewers(c, run) {
 				? { ...b, text: `${b.text}\n\nThe open message for you:\n\n${open.text}` }
 				: b
 		);
-	for (const { name } of lost) addEvent(run, 'agent', name);
+	// A restart keeps the name of the lost agent: it is not a new start.
+	for (const { name } of lost) addEvent(run, 'restart', name);
 	writeRun(c.dir, run);
 	return showAgents(
 		lost,
@@ -569,7 +593,7 @@ function proceed(c, run, fresh) {
 			'wait',
 			{ WAITING: run.awaiting.map(name => outerName(run, name)).join(', ') },
 			'the agents have not given their results: `result` records each one',
-			'Do nothing. Run `next` again when each agent has given its result. If an agent finished and did not run `result`, send it a reminder with SendMessage: run `node "<wc>" result <name> -` with your report on stdin. next waits until you run it.'
+			`Do nothing. Run \`next\` again when each agent has given its result. If an agent finished and did not run \`result\`, send it a reminder with SendMessage: run \`node "${WC}" --root "${c.model.root}" result <name> -\` with your report on stdin. next waits until you run it.`
 		);
 	}
 	if (run.phase === 'preflight') return runPreflight(c);

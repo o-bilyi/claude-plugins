@@ -278,7 +278,15 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.22.1', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.22.1');
+	test('A17: plugin.json is version 0.23.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.23.0');
+	});
+
+	test('A16: tester.md copies the script tags', () => {
+		const text = read('agents/tester.md');
+		assert.ok(
+			text.includes('`failures`') && !text.includes('Use Grep to find out'),
+			'tester.md copies the script tags'
+		);
 	});
 });

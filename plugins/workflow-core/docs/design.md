@@ -203,7 +203,7 @@ reads it from `run.json`.
    the done tasks itself: the script decides which tests must pass, not the tester.
 5. **Test.** `tester` runs `wc.mjs check` for the touched units and tags each failure:
 
-   | Tag            | Parser check, with a baseline | Parser check, without a baseline                                 | Tests and parser-less checks                   |
+   | Tag            | Parser check, with a baseline | Parser check, without a baseline                                 | Tests and parser-less checks (script)          |
    | -------------- | ----------------------------- | ---------------------------------------------------------------- | ---------------------------------------------- |
    | `caused`       | new vs the baseline (script)  | in a touched file (script)                                       | the failing spec is touched, or fails in one   |
    | `unsure`       | –                             | an untouched line that mentions something a touched file defines | the failing spec imports a touched module      |
@@ -274,11 +274,13 @@ larger, `scope` changes the run to full mode. `next` tells the user and continue
 
 `/workflow-core:verify` does not run `check` itself. It starts the tester in "since base" mode, so the
 touched files are the whole branch against its base, and shows the tester's report. We used to have a
-lighter skill that ran `check --since-base` and printed its Markdown. It had no retry, no `unsure` tag
-and no tags for raw test failures, so it could hide a caused error in an untouched file and could fail on
-an old broken test. Keeping the tagging rules in one agent is worth the cost: the tester evals on haiku
-take 6.3 s at the median (p90 10 s, 4 turns, about $0.002 at API prices). The main session also gets a
-shorter text: the report (about 120 tokens at the median) instead of the check output.
+lighter skill that ran `check --since-base` and printed its Markdown. It had no retry and no `unsure`
+tag. It could hide a caused error in an untouched file, and it could fail on an old broken test.
+
+Now the script tags the raw test failures (`failures` in `check --json`). The tester tags the other
+lines by its rules. One agent for the report is worth the cost. The tester evals on haiku take 6.3 s at
+the median (p90 10 s, 4 turns, about $0.002 at API prices). The main session also gets a shorter text:
+the report (about 120 tokens at the median) instead of the check output.
 
 ### 5.3 Commit and learn
 

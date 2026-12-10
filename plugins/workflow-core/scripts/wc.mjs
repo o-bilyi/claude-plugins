@@ -7,6 +7,7 @@ import {
 	ConfigError,
 	findRoot,
 	getValue,
+	isProject,
 	KINDS,
 	loadConfig,
 	MISSING_MESSAGE,
@@ -40,6 +41,7 @@ import {
 	recordMetrics,
 	renderMetrics,
 	renderProgress,
+	renderRun,
 	setRun,
 	startRun,
 	summarizeMetrics,
@@ -82,7 +84,7 @@ const FLAGS = new Set([
 	'--accept',
 	'--fresh',
 ]);
-const VALUE_FLAGS = new Set(['--kind', '--plan']);
+const VALUE_FLAGS = new Set(['--kind', '--plan', '--root']);
 const RULES_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'ste100.md');
 
 // Takes `--name value` pairs out of argv.
@@ -290,7 +292,7 @@ export async function main(rawArgv) {
 		});
 	}
 
-	const root = findRoot();
+	const root = findRoot(values.root);
 	if (command === 'writing') return writing(root);
 	let config;
 	try {
@@ -301,6 +303,13 @@ export async function main(rawArgv) {
 		return err instanceof UnsupportedVersionError ? 3 : 2;
 	}
 	if (!config && command === 'result') {
+		// An agent outside the project would lose its report: it must run `result` in the project.
+		if (!isProject(root)) {
+			console.error(
+				`result: ${root} is not a project, so nothing is recorded. Run it in the project directory, or add \`--root <project>\`.`
+			);
+			return 1;
+		}
 		console.log('no config: nothing recorded');
 		return 0;
 	}
@@ -445,7 +454,7 @@ export async function main(rawArgv) {
 			const [action, ...rest] = args;
 			if (!action) {
 				const run = readRun(dir);
-				print(run, json, () => JSON.stringify(run, null, 2));
+				print(run, json, () => renderRun(run));
 				return 0;
 			}
 			if (action === 'get') {

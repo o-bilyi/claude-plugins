@@ -277,8 +277,13 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 		}
 	}
 
-	// A path that does not exist is new when a line of the plan says so ("(new)", "create").
-	const lines = list.filter(p => p !== outOfScope).flatMap(p => p.body.split('\n'));
+	// A path that does not exist is new when a line of the plan says so ("(new)", "create"). The
+	// criteria and the Tests first part describe behaviour, often with the paths of test fixtures: they
+	// are not checked.
+	const behaviour = /\b(acceptance criteria|tests first)\b/i;
+	const lines = list
+		.filter(p => p !== outOfScope && !behaviour.test(p.title))
+		.flatMap(p => p.body.split('\n'));
 	const pathsOn = line => [...line.matchAll(/`([^`\s]+)`/g)].map(m => asPath(m[1])).filter(Boolean);
 	const marked = new Set(lines.filter(l => /\b(new|create[sd]?)\b/i.test(l)).flatMap(pathsOn));
 	for (const path of new Set(lines.flatMap(pathsOn))) {

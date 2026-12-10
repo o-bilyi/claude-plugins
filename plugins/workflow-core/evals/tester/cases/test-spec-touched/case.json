@@ -3,7 +3,8 @@
 	"description": "The change adds a test to test/slug.test.mjs that fails (slugify does not transliterate). The failing spec is touched: caused. The untouched math test passes.",
 	"check": {
 		"app/test": {
-			"status": "fail"
+			"status": "fail",
+			"failures": [{ "spec": "test/slug.test.mjs", "tag": "caused" }]
 		}
 	},
 	"expected": {

@@ -16,6 +16,11 @@ with exactly one block. Write nothing after it:
   recommended option first.
 - `PLAN:` and then the full plan text.
 
+Before you send a `SAY:` block, run `node "<wc>" say understand -` with its JSON on stdin. A block has
+at most 8 points, and each point and the question have 20 words or fewer. If the block is too long,
+`say` lists the issues and exits 1. Fix the issues, and run it again until it exits 0. Then send the
+block.
+
 The replies of the user come back to you as messages. If the main session sends issues, send the `SAY:`
 block again, fixed. Each point of a `SAY:` block names a file, command, number or decision.
 

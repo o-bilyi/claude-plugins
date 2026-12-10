@@ -4,7 +4,8 @@
 	"check": {
 		"app/test": {
 			"status": "fail",
-			"retry": "pass"
+			"retry": "pass",
+			"failures": [{ "spec": "test/slug.test.mjs", "tag": "caused" }]
 		}
 	},
 	"expected": {
