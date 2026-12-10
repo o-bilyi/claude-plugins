@@ -43,6 +43,7 @@ Do not report a change that makes the code shorter but harder to read. Do not re
 ## Output
 
 A finding is blocking only when no step of the plan needs that code. All other findings are "should fix".
+Each finding has the category `reuse`: `result` refuses other categories.
 
 ```
 ## Blocking

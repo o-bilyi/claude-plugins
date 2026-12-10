@@ -16,15 +16,18 @@ import {
 } from './helpers.mjs';
 import {
 	begin,
+	CLEAN,
 	expect,
 	FAIL,
 	impl,
 	MANY_ROUNDS,
+	names,
 	nx,
 	PASS,
 	result,
 	tester,
 	text,
+	toReview,
 	toTester,
 } from './next-helpers.mjs';
 
@@ -149,4 +152,24 @@ test('F8: coverage counts only the test lines that the change adds', () => {
 test('F2: the planner checks its SAY block with say before it sends it', () => {
 	const planner = readFileSync(new URL('../agents/planner.md', import.meta.url), 'utf8');
 	assert.match(planner, /Before you send a `SAY:` block, run `node "<wc>" say understand -`/);
+});
+
+test('F9: the wait action tells the main session to record a finished agent itself', () => {
+	const p = begin();
+	const [first] = names(toReview(p));
+	const r = nx(p);
+	expect(r, 'ACTION: wait');
+	expect(r, 'yourself, with the final report of that agent on stdin, word for word');
+	expect(r, `--root "${p.realRoot}" result <name> -`);
+	assert.equal(result(p, first, CLEAN).status, 0);
+});
+
+test('F10: the simplifier uses only the category reuse, and the planner puts a criterion after its code', () => {
+	const read = f =>
+		readFileSync(new URL(`../agents/${f}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+	assert.match(read('simplifier.md'), /Each finding has the category `reuse`/);
+	assert.match(
+		read('planner.md'),
+		/Name a criterion in the task that adds the last code that its test uses/
+	);
 });

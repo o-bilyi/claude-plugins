@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { isTestFile } from './coverage.mjs';
+import { errorPath } from './parsers.mjs';
 
 export const MAX_LINES = 8;
 const EXTENSIONS = ['.js', '.mjs', '.cjs', '.ts', '.tsx'];
@@ -66,16 +67,37 @@ function resolveImport(specifier, from, cwd) {
 
 const specifiers = (text, re) => [...text.matchAll(re)].map(m => m[1] ?? m[2] ?? m[3]);
 
-// The reason that a spec imports a touched file, directly or through one `export … from` hop, or null.
-function touchedImport(spec, cwd, touched) {
+// The unit of a bare specifier that names a workspace package, or null.
+const packageUnit = (specifier, packages) =>
+	[...packages].find(([name]) => specifier === name || specifier.startsWith(`${name}/`))?.[1] ??
+	null;
+
+// The workspace packages of the units with touched files: `Map(package name -> unit name)`. `units` are
+// `{ name, path }`, `touched` is a set of absolute paths.
+export function workspacePackages(units, touched) {
+	const packages = new Map();
+	for (const { name, path } of units) {
+		const file = resolve(path, 'package.json');
+		if (!isFile(file) || ![...touched].some(f => f.startsWith(`${path}/`))) continue;
+		const packageName = JSON.parse(readFileSync(file, 'utf8')).name;
+		if (packageName) packages.set(packageName, name);
+	}
+	return packages;
+}
+
+// The reason that a file imports a touched file, directly or through one `export … from` hop, or a
+// touched workspace package, or null. `touched` is a set of absolute paths.
+function touchedImport(spec, cwd, touched, packages) {
 	if (!isFile(resolve(cwd, spec))) return null;
 	for (const specifier of specifiers(readFileSync(resolve(cwd, spec), 'utf8'), IMPORT)) {
+		const unit = packageUnit(specifier, packages);
+		if (unit) return `imports touched unit ${unit}`;
 		const file = resolveImport(specifier, spec, cwd);
 		if (!file) continue;
-		if (touched.has(file)) return `imports touched ${file}`;
+		if (touched.has(resolve(cwd, file))) return `imports touched ${file}`;
 		for (const hop of specifiers(readFileSync(resolve(cwd, file), 'utf8'), REEXPORT)) {
 			const reexported = resolveImport(hop, file, cwd);
-			if (reexported && touched.has(reexported))
+			if (reexported && touched.has(resolve(cwd, reexported)))
 				return `imports touched ${reexported} through ${file}`;
 		}
 	}
@@ -92,10 +114,42 @@ function environmentReason(text) {
 
 const keep = lines => lines.filter(line => line.trim()).slice(0, MAX_LINES);
 
+// A failed test name of a runner: `node --test` (`✖ name`), TAP (`not ok 3 - name`), vitest and jest
+// (`× name`, `✕ name`).
+const FAILED_TEST = /^\s*(?:✖|×|✕|not ok \d+ -)\s+(.+?)(?:\s+\(\d[\d.]*\s*m?s\))?\s*$/;
+
+// The lines of a spec block: each failed test name once, then the other lines, up to `MAX_LINES`. All
+// names stay, so that each failed test of the spec is in the report.
+function specLines(lines) {
+	const names = [...new Set(lines.map(line => line.match(FAILED_TEST)?.[1]).filter(Boolean))].map(
+		name => `✖ ${name}`
+	);
+	const rest = lines.filter(line => line.trim() && !FAILED_TEST.test(line));
+	return [...names, ...rest].slice(0, Math.max(MAX_LINES, names.length));
+}
+
+// A quoted string of a spec that names a touched file by its path: the whole relative path, or its end
+// from a `/` on (`'docs/a.md'` for `plugins/x/docs/a.md`). A spec that reads a touched data file this
+// way depends on it, as a spec that imports it does.
+const QUOTED = /['"`]([^'"`\s]+\.[A-Za-z]\w*)['"`]/g;
+
+function touchedRead(spec, cwd, touched) {
+	if (!isFile(resolve(cwd, spec))) return null;
+	const files = [...touched].map(f => relative(cwd, f)).filter(f => !f.startsWith('..'));
+	for (const [, quoted] of readFileSync(resolve(cwd, spec), 'utf8').matchAll(QUOTED)) {
+		const name = quoted.replace(/^\.\//, '');
+		if (!name.includes('/')) continue;
+		const file = files.find(f => f === name || f.endsWith(`/${name}`));
+		if (file && resolve(cwd, file) !== resolve(cwd, spec)) return `reads touched ${file}`;
+	}
+	return null;
+}
+
 // Tags the failing specs of a test run: `[{ spec, tag, reason, lines }]`. `output` is the full output,
-// `cwd` the unit directory, `paths` the touched paths relative to it.
-export function tagFailures(output, cwd, paths, dependent) {
-	const touched = new Set(paths);
+// `cwd` the unit directory, `paths` the touched paths relative to it, `project` the absolute touched
+// paths of the whole project.
+export function tagFailures(output, cwd, paths, dependent, project = []) {
+	const touched = new Set([...paths.map(p => resolve(cwd, p)), ...project]);
 	const specs = failingSpecs(output, cwd);
 	if (specs.length === 0) {
 		const environment = environmentReason(output);
@@ -109,12 +163,21 @@ export function tagFailures(output, cwd, paths, dependent) {
 		];
 	}
 	return specs.map(({ spec, lines }) => {
-		const tag = (name, reason) => ({ spec, tag: name, reason, lines: keep(lines) });
-		if (touched.has(spec)) return tag('caused', 'touched spec');
+		const tag = (name, reason) => ({ spec, tag: name, reason, lines: specLines(lines) });
+		if (touched.has(resolve(cwd, spec))) return tag('caused', 'touched spec');
 		const environment = environmentReason(lines.join('\n'));
 		if (environment) return tag('pre-existing', environment);
 		if (dependent) return tag('unsure', 'dependent unit');
-		const imported = touchedImport(spec, cwd, touched);
-		return imported ? tag('unsure', imported) : tag('pre-existing', 'no touched import');
+		const linked = touchedImport(spec, cwd, touched, new Map()) ?? touchedRead(spec, cwd, touched);
+		return linked ? tag('unsure', linked) : tag('pre-existing', 'no touched import or read');
 	});
+}
+
+// Tags one parser line by the imports of its file: `{ line, tag, reason }`. `touched` is a set of
+// absolute paths, `packages` the map of `workspacePackages`.
+export function tagLine(line, cwd, touched, packages) {
+	const reason = touchedImport(errorPath(line), cwd, touched, packages);
+	return reason
+		? { line, tag: 'unsure', reason }
+		: { line, tag: 'pre-existing', reason: 'no touched import' };
 }

@@ -4,6 +4,41 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.24.0 - 2026-12-10
+
+### Changed
+
+- **The script writes the tester report.** `check --json` has `summary`: the counts, the flaky
+  failures and `report` (the table, `## Failures`, `## Skipped`, `## Flaky` and the RESULT line). The
+  script tags the untouched lines and the lines of a dependent unit by their imports, including imports
+  of another unit and workspace package names. The tester copies `summary.report`.
+- **`result tester` compares the report with the summary.** `check` without `--stop` saves
+  `tester-summary.json`. `result tester` exits 1 when there is no summary, or when the RESULT line or a
+  `## Failures` line differs, and it prints the right RESULT line. `next` deletes the summary when it
+  starts the tester.
+
+- **A spec that reads a touched file is `unsure`.** A failing spec can name a touched file by a quoted
+  path with a `/`, for example `read('docs/a.md')`. That path links the spec to the file, as an import
+  does.
+  Before, such a failure was `pre-existing`, and a run could end PASS with a red suite.
+- **Each failed test of a spec is in the report.** The lines of a raw failure start with the name of
+  each failed test of the spec, not only the first lines of the output.
+- **The reviewer sees the `pre-existing` failures.** The reviewer prompt lists them, and the reviewer
+  blocks on one that the change caused. The report counts them in its `Tests:` line.
+
+- **The main session records a finished agent.** When an agent finishes without `result`, the `wait`
+  action tells the main session to run `result` itself, with the final report of that agent. Before,
+  the main session sent a reminder, and that cost a round trip.
+- **The simplifier writes the category `reuse`.** Before, it could write the name of a check, such as
+  `[long form]`, and `result` refused it.
+- **The planner names a criterion in the task that adds the last code of its test.** Before, a test
+  could need the code of a later task, and the run asked the user.
+
+### Added
+
+- **`check --also <unit>[,<unit>]`** adds units to the default units, so that one summary covers the
+  units that a note names.
+
 ## 0.23.0 - 2026-12-10
 
 ### Changed

@@ -140,17 +140,15 @@ describe('contracts', () => {
 		}
 	});
 
-	test('the tester handles a missing config and untouched lines', () => {
+	test('the tester handles a missing config', () => {
 		const text = read('agents/tester.md').replace(/\s+/g, ' ');
 		assert.ok(text.includes('no workflow config: checks not run'));
-		assert.ok(text.includes('`untouched`'));
 	});
 
-	test('tester ends with the exact RESULT formats', () => {
-		const text = read('agents/tester.md');
-		assert.ok(text.includes('RESULT: PASS\n'));
-		assert.ok(text.includes('RESULT: FAIL (<c> caused, <u> unsure, <p> pre-existing)\n'));
-		assert.ok(text.includes('| unit | check | result |'));
+	test('the tester copies the report and the RESULT line that the script wrote', () => {
+		const text = read('agents/tester.md').replace(/\s+/g, ' ');
+		assert.ok(text.includes('Copy `summary.report` exactly'));
+		assert.ok(!text.includes('RESULT: FAIL (<c> caused'));
 	});
 
 	test('reviewer and simplifier end with the exact REVIEW formats and number findings', () => {
@@ -168,7 +166,7 @@ describe('contracts', () => {
 	test('the tester lets check --retry re-run failing tests and lists flaky ones', () => {
 		const text = read('agents/tester.md');
 		assert.ok(text.includes('check --retry --json'));
-		assert.ok(text.includes('"retry": "pass"'));
+		assert.ok(text.includes('`--retry` runs a failed test check one more time'));
 		assert.ok(text.includes('## Flaky'));
 	});
 
@@ -278,15 +276,15 @@ describe('contracts', () => {
 		}
 	});
 
-	test('A17: plugin.json is version 0.23.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.23.0');
+	test('plugin.json is version 0.24.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.24.0');
 	});
 
-	test('A16: tester.md copies the script tags', () => {
+	test('tester.md does not tag failures itself', () => {
 		const text = read('agents/tester.md');
 		assert.ok(
-			text.includes('`failures`') && !text.includes('Use Grep to find out'),
-			'tester.md copies the script tags'
+			text.includes('`summary.report`') && !text.includes('Use Grep to find out'),
+			'tester.md copies the script report'
 		);
 	});
 });

@@ -128,8 +128,9 @@ metrics.jsonl                   one line per finished run (project-wide)
 than in the baseline. The report shows it once, with `(+N)` when N is more than 1.
 
 Without a baseline, a check runs `changed` (if set). An error is `caused` when it is in a touched file
-of the unit. The check returns errors in other files as `untouched` lines, up to 200. The tester tags them
-`unsure` or `pre-existing`.
+of the unit. The check returns errors in other files as `untouched` lines, up to 200. The script tags
+each of them by its imports: `unsure` when the file imports a touched file (or a touched workspace
+package), else `pre-existing`. The tags are in `tags` of the check.
 
 Tests have no baseline. A test check runs `run` when a touched file matches `fullWhen`. If not, it runs
 `related`, and if there is no `related`, it runs `run`.
@@ -154,8 +155,11 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   older) makes `next` exit 1: the user runs `state clear`.
 - Each agent records its own result with `result <name> -` (its report on stdin). The script checks the
   format of the last lines, and keeps the result in `run.results`. It exits 1 with the expected tail on a
-  broken format. Without a run, it exits 0 and records nothing. When `next` waits for exactly one agent
-  of a type, the type is a valid name.
+  broken format. `result tester` also compares the report with the summary that `check` saved. It exits
+  1 when there is no summary, or when the RESULT line or a `## Failures` line differs. Then it prints
+  the right RESULT line. `next` deletes the summary when it starts the tester. Without a run, `result`
+  exits 0 and records nothing. When `next` waits for exactly one agent of a type, the type is a valid
+  name.
 - A review pass asks in three cases. The run has no round left. A reviewer confirms a dispute
   (`(confirms <id>)`). A reviewer lists a disputed finding again without `confirms`. The tester
   runs again after each fix round. The `maxRounds` limit alone ends a loop.
@@ -214,7 +218,7 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   shows the means and the median size against the estimate.
 
 **Flaky tests.** `check --retry` runs a failed test check one more time and puts the result in `retry`.
-The tester calls an `unsure` failure that passed on the second run flaky. A `caused` failure stays
+The script calls an `unsure` failure that passed on the second run flaky (`summary.flaky`). A `caused` failure stays
 `caused`.
 
 ## Single app vs monorepo vs workspace
@@ -235,7 +239,8 @@ and `ui` depends on `lib`, a change in `lib` also checks `ui` and `web`.
   check has a warning: some errors can be from before the change.
 - The report shows `## web (depends on lib)`, and the JSON has `dependentOf`.
 - The Stop hook does not check dependent units, because full runs are too slow for each stop.
-- `check <unit>…` checks only the named units.
+- `check <unit>…` checks only the named units. `check --also <unit>[,<unit>]` adds units to the default
+  units, for example the unit that a note names.
 - The config is not valid when `dependsOn` names an unknown unit or the unit itself, or makes a cycle.
 
 A multi-repo workspace is a project root that is not a git repo. It lists one unit for each repo dir.
@@ -290,37 +295,37 @@ The tests also run `wc.mjs prose --strict` on the prompts and docs of the plugin
 
 Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUDE_PROJECT_DIR` wins.
 
-| Command                                                                | Does                                                                                                                                                               |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `doctor`                                                               | units outside git, unknown `repos` keys, missing binaries, unresolved bases                                                                                        |
-| `units`                                                                | units grouped by repo, with base branch, PR target and state dir                                                                                                   |
-| `touched [--since-base]`                                               | touched files per repo and the touched units                                                                                                                       |
-| `table`                                                                | the verify table: one row per unit, then notes and `other` checks                                                                                                  |
-| `get <dot.path>`                                                       | one normalized config value                                                                                                                                        |
-| `config`                                                               | the normalized config as JSON                                                                                                                                      |
-| `reviewers [--since-base]`                                             | `reviewers[]` agents whose paths are touched                                                                                                                       |
-| `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry]`      | runs checks (default: touched units); `--kind` runs the kinds of a comma list; `--retry` runs a failed test check again                                            |
-| `plan check [--plan <file\|->]`                                        | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                                   |
-| `red [--accept]`                                                       | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                                        |
-| `coverage [--plan <file\|->]`                                          | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                                       |
-| `scope [--plan <file\|->] [--since-base]`                              | touched files and dependency changes that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run            |
-| `diffstat [--since-base]`                                              | added and deleted lines per repo, untracked files included; a file dirty at the baseline counts from its baseline content                                          |
-| `preflight [unit…] [--force]`                                          | branch, ticket match, dirty files, then `baseline save`                                                                                                            |
-| `baseline save [unit…] [--force]` / `status` / `clear [unit…]`         | records, shows or removes the baseline                                                                                                                             |
-| `docs [--staged]`                                                      | docs check for the branch (default) or the staged commit; see [Docs](extras.md#docs)                                                                               |
-| `state` / `state get <key>` / `state set <key=value…>` / `state clear` | the open workflow run: a short view (place and last events); `--json` gives the full state                                                                         |
-| `state start [quick\|full] [--plan <file\|->]`                         | starts a run after the approval of the plan                                                                                                                        |
-| `state step <Sn> done`                                                 | records a step of the plan as done, prints `NEXT:` with the next step of the task (exit 2: not a step of the plan)                                                 |
-| `state note -`                                                         | records a note, for example a decision of the user (text on stdin)                                                                                                 |
-| `state progress [--json]`                                              | the ledger: done steps, next step, current task, open blocking findings                                                                                            |
-| `next [--fresh]`                                                       | the next action of the run (`ACTION:`, `WHY:`); `--fresh` starts a new agent when the agent of a message is lost; exit 1: an old run                               |
-| `next decide <continue\|accept\|stop> -`                               | records the decision of the user at an `ACTION: ask` (his words on stdin); exit 2: a wrong choice; exit 1: no open question                                        |
-| `result <agent name> -`                                                | records the report of an agent (on stdin); exit 1 with the expected tail on a broken format; exit 0 with no run; exit 1 outside a project (use `--root <project>`) |
-| `metrics` / `metrics record -`                                         | summary of finished runs / record the run (JSON on stdin)                                                                                                          |
-| `writing`                                                              | the writing rules for the prompts: STE rules and the project guide (no config needed)                                                                              |
-| `say <understand\|ask\|report> -`                                      | check a message (JSON `{points, question?, details?}` on stdin) against `writing.limits` and print it. `report` writes `details` to `report.md` in the state dir   |
-| `model <agent>`                                                        | print the model of the agent from `models`, or nothing (exit 0)                                                                                                    |
-| `prose <file\|-…> [--strict]` / `prose --rules`                        | STE-lite writing check (no config needed) / print the rules                                                                                                        |
+| Command                                                                             | Does                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doctor`                                                                            | units outside git, unknown `repos` keys, missing binaries, unresolved bases                                                                                                                                                                                 |
+| `units`                                                                             | units grouped by repo, with base branch, PR target and state dir                                                                                                                                                                                            |
+| `touched [--since-base]`                                                            | touched files per repo and the touched units                                                                                                                                                                                                                |
+| `table`                                                                             | the verify table: one row per unit, then notes and `other` checks                                                                                                                                                                                           |
+| `get <dot.path>`                                                                    | one normalized config value                                                                                                                                                                                                                                 |
+| `config`                                                                            | the normalized config as JSON                                                                                                                                                                                                                               |
+| `reviewers [--since-base]`                                                          | `reviewers[]` agents whose paths are touched                                                                                                                                                                                                                |
+| `check [unit…] [--stop] [--since-base] [--kind <kind>] [--retry] [--also <unit,…>]` | runs checks (default: touched units); `--kind` runs the kinds of a comma list; `--retry` runs a failed test check again; `--also` adds units. `--json` has `summary` (counts, `flaky`, `report`); a call without `--stop` saves it as `tester-summary.json` |
+| `plan check [--plan <file\|->]`                                                     | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                                                                                                                            |
+| `red [--accept]`                                                                    | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                                                                                                                                 |
+| `coverage [--plan <file\|->]`                                                       | the acceptance criteria that no touched test names; prints `COVERAGE:`; always exit 0 (the reviewer decides)                                                                                                                                                |
+| `scope [--plan <file\|->] [--since-base]`                                           | touched files and dependency changes that the plan does not name or puts out of scope; exit 1 when there are any. Without `--plan`, the plan of the run                                                                                                     |
+| `diffstat [--since-base]`                                                           | added and deleted lines per repo, untracked files included; a file dirty at the baseline counts from its baseline content                                                                                                                                   |
+| `preflight [unit…] [--force]`                                                       | branch, ticket match, dirty files, then `baseline save`                                                                                                                                                                                                     |
+| `baseline save [unit…] [--force]` / `status` / `clear [unit…]`                      | records, shows or removes the baseline                                                                                                                                                                                                                      |
+| `docs [--staged]`                                                                   | docs check for the branch (default) or the staged commit; see [Docs](extras.md#docs)                                                                                                                                                                        |
+| `state` / `state get <key>` / `state set <key=value…>` / `state clear`              | the open workflow run: a short view (place and last events); `--json` gives the full state                                                                                                                                                                  |
+| `state start [quick\|full] [--plan <file\|->]`                                      | starts a run after the approval of the plan                                                                                                                                                                                                                 |
+| `state step <Sn> done`                                                              | records a step of the plan as done, prints `NEXT:` with the next step of the task (exit 2: not a step of the plan)                                                                                                                                          |
+| `state note -`                                                                      | records a note, for example a decision of the user (text on stdin)                                                                                                                                                                                          |
+| `state progress [--json]`                                                           | the ledger: done steps, next step, current task, open blocking findings                                                                                                                                                                                     |
+| `next [--fresh]`                                                                    | the next action of the run (`ACTION:`, `WHY:`); `--fresh` starts a new agent when the agent of a message is lost; exit 1: an old run                                                                                                                        |
+| `next decide <continue\|accept\|stop> -`                                            | records the decision of the user at an `ACTION: ask` (his words on stdin); exit 2: a wrong choice; exit 1: no open question                                                                                                                                 |
+| `result <agent name> -`                                                             | records the report of an agent (on stdin); exit 1 with the expected tail on a broken format; exit 0 with no run; exit 1 outside a project (use `--root <project>`)                                                                                          |
+| `metrics` / `metrics record -`                                                      | summary of finished runs / record the run (JSON on stdin)                                                                                                                                                                                                   |
+| `writing`                                                                           | the writing rules for the prompts: STE rules and the project guide (no config needed)                                                                                                                                                                       |
+| `say <understand\|ask\|report> -`                                                   | check a message (JSON `{points, question?, details?}` on stdin) against `writing.limits` and print it. `report` writes `details` to `report.md` in the state dir                                                                                            |
+| `model <agent>`                                                                     | print the model of the agent from `models`, or nothing (exit 0)                                                                                                                                                                                             |
+| `prose <file\|-…> [--strict]` / `prose --rules`                                     | STE-lite writing check (no config needed) / print the rules                                                                                                                                                                                                 |
 
 <!-- prose-ignore -->
 

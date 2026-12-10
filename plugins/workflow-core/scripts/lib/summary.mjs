@@ -1,0 +1,108 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ICON } from './check.mjs';
+
+const SUMMARY_FILE = 'tester-summary.json';
+
+const COUNTER = { caused: 'caused', unsure: 'unsure', 'pre-existing': 'preExisting' };
+
+// The counts of a check report by the tester rules: `{ caused, unsure, preExisting, flaky, failures,
+// result }`. `failures` are the items of `## Failures`: `{ tag, unit, check, ... }`. A parser line has
+// `line`, a raw failure has `spec` and `lines`. A raw `unsure` failure of a test check that passed on
+// retry is flaky. A line of a dependent unit without a baseline is never caused.
+export function summarize(report) {
+	const sum = { caused: 0, unsure: 0, preExisting: 0, flaky: [], failures: [] };
+	const add = (item, tag) => {
+		sum[COUNTER[tag]]++;
+		if (tag !== 'pre-existing' || item.spec !== undefined) sum.failures.push({ ...item, tag });
+	};
+	for (const unit of report.units) {
+		for (const check of unit.checks) {
+			const where = { unit: unit.name, check: check.name };
+			const dependentLines = unit.dependentOf && !check.baseline && check.tags;
+			if (dependentLines) {
+				for (const { line, tag, reason, count = 1 } of check.tags) {
+					if (tag === 'unsure') add({ ...where, line, reason }, tag);
+					else sum.preExisting += count;
+				}
+			} else {
+				for (const line of check.caused ?? []) add({ ...where, line }, 'caused');
+				for (const { line, tag, reason, count } of check.tags ?? []) {
+					if (tag !== 'unsure') continue;
+					add({ ...where, line, reason }, tag);
+					sum.preExisting -= count;
+				}
+				sum.preExisting += check.preExisting ?? 0;
+			}
+			for (const failure of check.failures ?? []) {
+				const item = { ...where, ...failure };
+				if (check.retry === 'pass' && failure.tag === 'unsure') sum.flaky.push(item);
+				else
+					add(
+						check.retry === 'pass' && failure.tag === 'caused'
+							? { ...item, passedOnRetry: true }
+							: item,
+						failure.tag
+					);
+			}
+		}
+	}
+	const { caused, unsure, preExisting } = sum;
+	sum.result =
+		caused || unsure
+			? `RESULT: FAIL (${caused} caused, ${unsure} unsure, ${preExisting} pre-existing)`
+			: 'RESULT: PASS';
+	return sum;
+}
+
+const failureLine = ({ tag, unit, check, spec, lines, line, reason, passedOnRetry }) => {
+	const what = line ?? `${check} — ${spec ? `${spec}: ` : ''}${lines.join('; ')}`;
+	const note = [tag === 'caused' ? null : reason, passedOnRetry && 'passed on retry'].filter(
+		Boolean
+	);
+	return `${tag ? `[${tag}] ` : ''}${unit} — ${what}${note.map(n => ` — ${n}`).join('')}`;
+};
+
+const section = (title, items) => [`## ${title}`, '', ...(items.length ? items : ['none']), ''];
+
+// The tester report of a check report: the table, `## Failures`, `## Flaky` (only when not empty),
+// `## Skipped` and the RESULT line.
+export function renderReport(summary, report) {
+	const rows = report.units.flatMap(unit =>
+		unit.checks.map(c => `| ${unit.name} | ${c.name} | ${ICON[c.status]} ${c.status} |`)
+	);
+	const failures = summary.failures.map(f => `- ${failureLine(f)}`);
+	const flaky = summary.flaky.map(
+		f => `- ${failureLine({ ...f, tag: null, passedOnRetry: true })}`
+	);
+	return [
+		'| unit | check | result |',
+		'| --- | --- | --- |',
+		...rows,
+		'',
+		...section('Failures', failures),
+		...(flaky.length ? section('Flaky', flaky) : []),
+		...section(
+			'Skipped',
+			report.missing.map(m => `- ${m}`)
+		),
+		summary.result,
+		'',
+	].join('\n');
+}
+
+const summaryFile = dir => join(dir, SUMMARY_FILE);
+
+export function saveSummary(dir, summary) {
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(summaryFile(dir), JSON.stringify(summary, null, 2));
+}
+
+export function readSummary(dir) {
+	const file = summaryFile(dir);
+	return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+}
+
+export function clearSummary(dir) {
+	rmSync(summaryFile(dir), { force: true });
+}

@@ -26,6 +26,7 @@ import {
 	writeRun,
 } from './runstate.mjs';
 import { matchedReviewers, renderScope, scope } from './scope.mjs';
+import { clearSummary } from './summary.mjs';
 import { touched } from './touched.mjs';
 
 const WC = fileURLToPath(new URL('../wc.mjs', import.meta.url));
@@ -211,6 +212,7 @@ function midTask(c, run) {
 }
 
 function startTester(c, run) {
+	clearSummary(c.dir);
 	const expected = midTask(c, run)
 		? `\nTask ${run.task} is not the last task of a tests-first run: the tests of later tasks still fail. Add \`--kind typecheck,lint,other\` to \`check\`. The script runs the tests of this task.\n`
 		: '';
@@ -351,6 +353,15 @@ async function afterTester(c, run) {
 	return run.task === 'final' ? finalCheck(c, run) : advance(c, run);
 }
 
+// The `## Failures` lines tagged pre-existing in the last tester result of the run.
+function preExistingLines(run) {
+	const last = Object.values(run.results ?? {})
+		.filter(r => r.kind === 'tester')
+		.sort((a, b) => a.at.localeCompare(b.at))
+		.at(-1);
+	return (last?.failures ?? []).filter(f => f.tag === 'pre-existing').map(f => f.line);
+}
+
 const disputeLines = run =>
 	(run.findings ?? [])
 		.filter(f => f.disputed && f.pass === run.pass)
@@ -374,6 +385,7 @@ function reviewerBlocks(c, run) {
 		names.push(name);
 	}
 	const disputes = disputeLines(current);
+	const preExisting = preExistingLines(current);
 	const blocks = agents.map((agent, n) => ({
 		name: names[n],
 		text: [
@@ -389,6 +401,7 @@ function reviewerBlocks(c, run) {
 				scopeReport: renderScope(found),
 				coverageReport: renderCoverage(coverage(c.model, c.plan)),
 				simplifier: names.includes('simplifier') ? 'The simplifier also reviews this change.' : '',
+				preExisting: preExisting.length ? preExisting.join('\n') : 'none',
 				disputes: disputes.length
 					? `${disputes.join('\n')}\nIf you still find a disputed finding wrong in the code, list it again and end its line with \`(confirms <id>)\` and your new evidence.`
 					: 'none',
@@ -593,7 +606,7 @@ function proceed(c, run, fresh) {
 			'wait',
 			{ WAITING: run.awaiting.map(name => outerName(run, name)).join(', ') },
 			'the agents have not given their results: `result` records each one',
-			`Do nothing. Run \`next\` again when each agent has given its result. If an agent finished and did not run \`result\`, send it a reminder with SendMessage: run \`node "${WC}" --root "${c.model.root}" result <name> -\` with your report on stdin. next waits until you run it.`
+			`Do nothing. Run \`next\` again when each agent has given its result. If an agent finished and did not run \`result\`, run \`node "${WC}" --root "${c.model.root}" result <name> -\` yourself, with the final report of that agent on stdin, word for word. On exit 1, send the output to that agent with SendMessage.`
 		);
 	}
 	if (run.phase === 'preflight') return runPreflight(c);

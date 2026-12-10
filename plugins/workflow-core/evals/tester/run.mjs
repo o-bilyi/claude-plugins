@@ -243,9 +243,11 @@ function writeOutputs(c, dir, entries) {
 }
 
 function runWc(dir, args) {
+	// A parent `node --test` sets NODE_TEST_CONTEXT, which makes a nested `node --test` print no results.
+	const { NODE_TEST_CONTEXT, ...env } = process.env;
 	return spawnSync(process.execPath, [WC, ...args], {
 		cwd: dir,
-		env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+		env: { ...env, CLAUDE_PROJECT_DIR: dir },
 		encoding: 'utf8',
 		timeout: WC_TIMEOUT_MS,
 	});
@@ -283,6 +285,17 @@ function compareCheck(c, dir) {
 	if (r.status === 3) return expectations.map(([key]) => `${key}: no workflow config (exit 3)`);
 	const report = JSON.parse(r.stdout);
 	const mismatches = [];
+	const expected = c.expected.result;
+	const { caused, unsure, preExisting } = report.summary;
+	const wantResult =
+		expected === 'PASS'
+			? 'RESULT: PASS'
+			: `RESULT: FAIL (${expected.caused} caused, ${expected.unsure} unsure, ${expected.preExisting} pre-existing)`;
+	if (report.summary.result !== wantResult) {
+		mismatches.push(
+			`summary: ${report.summary.result} (${caused}/${unsure}/${preExisting}), want ${wantResult}`
+		);
+	}
 	for (const [key, want] of expectations) {
 		const slash = key.indexOf('/');
 		const unitName = key.slice(0, slash);
@@ -338,7 +351,14 @@ function dryRunReport(records) {
 		lines.push(`${caseOk ? 'ok  ' : 'FAIL'} ${r.case} (${r.metrics.result})`);
 		for (const p of problems) lines.push(`  ! ${p}`);
 	}
-	lines.push('', ok ? 'dry-run reference: all cases as expected' : 'dry-run reference: MISMATCH');
+	const summaryMismatches = records.reduce(
+		(n, r) => n + (r.checkMismatches ?? []).filter(m => m.startsWith('summary:')).length,
+		0
+	);
+	lines.push(
+		'',
+		`${ok ? 'dry-run reference: all cases as expected' : 'dry-run reference: MISMATCH'} (${summaryMismatches} summary mismatches)`
+	);
 	return { ok, text: lines.join('\n') };
 }
 
