@@ -4,6 +4,33 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.22.0 - 2026-12-09
+
+### Changed
+
+- **`wc.mjs next` drives the run.** After `state start`, the main session runs `next`, does the action
+  that it prints (`ACTION: agent`, `agents`, `message`, `ask`, `wait`, `report` or `none`), and runs
+  `next` again. Each action has a `WHY:` line. `next` runs preflight, `red`, `coverage`, `scope`,
+  `diffstat` and the metrics inside, and it builds the report.
+- **The agents record their own results** with `wc.mjs result <name> -`. The script checks the format
+  of the last lines and exits 1 with the expected tail. The main session never pipes agent text.
+- **`next decide <continue|accept|stop> -`** gives the decision of the user back to the run.
+  `next --fresh` starts a new agent when the agent of a message does not answer.
+- **The `feature-workflow` skill is a loop of 800 words or fewer.** The prompts of the implementer and the
+  tester and the reviewer start are in `templates/prompts/`.
+- **The tester runs again after each fix round.**
+- A bug plan with `Hypothesis:` has the check in T1: the implementer reports `Root cause:`.
+
+### Removed (breaking)
+
+- **Old runs.** A run of 0.21.0 or older has no `engine: 2`. `next` refuses it and tells the user to run
+  `state clear`. There is no migration.
+- The commands `state round`, `state review`, `state dispute`, `state cause`, `state task` and
+  `plan draft` now exit 2.
+- Plan drafts, `planChanges` and `planDiff` in the metrics.
+- The rule of three passes with the same blocking finding. Only `process.maxRounds` ends a loop.
+- The "check the hypothesis only" mode of the implementer.
+
 ## 0.21.0 - 2026-12-09
 
 ### Changed

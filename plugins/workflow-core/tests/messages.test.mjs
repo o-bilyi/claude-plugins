@@ -101,16 +101,16 @@ test('A8: the planner has no AskUserQuestion tool and names the SAY, ASK and PLA
 	assert.ok(!tools.includes('AskUserQuestion'), `tools still has AskUserQuestion: ${tools}`);
 });
 
-test('A9: feature-workflow starts the planner as an agent and uses say, model and SendMessage', () => {
+test('A9: feature-workflow starts the planner as an agent and uses say and SendMessage', () => {
 	const text = read('skills/feature-workflow/SKILL.md');
 	for (const part of [
-		'wc.mjs" model',
 		'say understand',
 		'say ask',
 		'say report',
 		'SendMessage',
 		'workflow-core:planner',
 		'names a file, command, number or decision',
+		'AskUserQuestion',
 	]) {
 		assert.ok(text.includes(part), `SKILL.md misses "${part}"`);
 	}

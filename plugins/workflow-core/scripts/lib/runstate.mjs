@@ -1,14 +1,13 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {
 	appendFileSync,
 	existsSync,
 	mkdirSync,
-	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { commonGitPath, git } from './git.mjs';
 import { stepIds, tasks } from './plan.mjs';
 
@@ -16,9 +15,7 @@ const RUN_FILE = 'run.json';
 const PLAN_FILE = 'plan.md';
 const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
-const DRAFTS_DIR = 'drafts';
 const MODES = ['quick', 'full'];
-const REPEAT_PASSES = 3;
 const SNAPSHOT_REFS = ['red'];
 
 // The ref of a snapshot of the run. Each run has its own refs: the worktrees of a repo share them.
@@ -131,66 +128,22 @@ export function repoBranches(model) {
 	return branches;
 }
 
-// The drafts of a plan: one file for each version that the user saw, in the order of saving.
-// The file name starts with a hash of the plan path, so a plan file has its own drafts.
-const draftPrefix = plan =>
-	`${createHash('sha1')
-		.update(plan ? resolve(plan) : '')
-		.digest('hex')
-		.slice(0, 12)}-`;
-
-function draftFiles(dir, plan) {
-	const drafts = join(dir, DRAFTS_DIR);
-	if (!existsSync(drafts)) return [];
-	const prefix = draftPrefix(plan);
-	return readdirSync(drafts)
-		.filter(name => name.startsWith(prefix))
-		.sort()
-		.map(name => join(drafts, name));
-}
-
-export function saveDraft(dir, plan, text) {
-	if (!dir) throw new Error('no git state directory for the plan drafts');
-	const next = draftFiles(dir, plan).length + 1;
-	const file = join(dir, DRAFTS_DIR, `${draftPrefix(plan)}${String(next).padStart(4, '0')}.md`);
-	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, text);
-	return next;
-}
-
-// The lines that differ between two texts, counted both ways.
-function changedLines(a, b) {
-	const counts = new Map();
-	for (const line of a.split('\n')) counts.set(line, (counts.get(line) ?? 0) + 1);
-	for (const line of b.split('\n')) counts.set(line, (counts.get(line) ?? 0) - 1);
-	return [...counts.values()].reduce((n, c) => n + Math.abs(c), 0);
-}
-
-// Starts a new run after the plan is approved. It keeps a copy of the plan for `scope`. The drafts of
-// the same plan file give `planChanges` and `planDiff`, and go away; the drafts of other plan files stay.
+// Starts a new run after the plan is approved. It keeps a copy of the plan for `scope`.
 export function startRun(dir, model, { mode, plan, planText, kind = 'feature' }) {
 	const chosen = mode ?? planMode(planText) ?? 'full';
 	if (!MODES.includes(chosen)) throw new Error(`mode must be one of ${MODES.join(', ')}`);
-	const drafts = draftFiles(dir, plan);
-	const planChanges = drafts.length ? drafts.length - 1 : null;
-	const planDiff =
-		drafts.length && planText !== undefined
-			? changedLines(readFileSync(drafts[0], 'utf8'), planText)
-			: null;
-	for (const file of drafts) rmSync(file, { force: true });
 	clearRun(dir);
 	mkdirSync(dir, { recursive: true });
 	if (planText) writeFileSync(join(dir, PLAN_FILE), planText);
 	const run = {
 		id: randomBytes(4).toString('hex'),
+		engine: 2,
 		mode: chosen,
 		kind,
 		phase: 'preflight',
 		round: 0,
 		pass: 0,
 		plan: plan ?? null,
-		planChanges,
-		planDiff,
 		branches: repoBranches(model),
 		findings: [],
 		startedAt: new Date().toISOString(),
@@ -269,6 +222,7 @@ export function startTask(dir, id) {
 	if (run.task !== id) {
 		run.roundsTotal = (run.roundsTotal ?? 0) + (run.round ?? 0);
 		run.round = 0;
+		run.extraRounds = 0;
 	}
 	run.task = id;
 	run.phase = id === 'final' ? 'review' : 'implement';
@@ -367,32 +321,13 @@ export function renderProgress(run, planText) {
 	].join('\n');
 }
 
-const SEVERITIES = ['blocking', 'should-fix'];
-
-function validFinding(f) {
-	return (
-		isObject(f) &&
-		typeof f.reviewer === 'string' &&
-		typeof f.id === 'string' &&
-		SEVERITIES.includes(f.severity) &&
-		typeof f.path === 'string' &&
-		(f.confirms === undefined || typeof f.confirms === 'string')
-	);
-}
-
 // The same finding: the same reviewer, file and category. A line number does not count.
 const findingKey = f => [f.reviewer, f.path.replace(/:\d.*$/, ''), f.category ?? ''].join(' | ');
 
 // Records the findings of one review pass, and decides the next step:
-// report (no blocking finding), fix (another round), or ask (the same blocking finding in the last
-// three passes, or no round left).
-export function recordReview(dir, text, maxRounds) {
-	const findings = parseJson(text, 'state review');
-	if (!Array.isArray(findings) || !findings.every(validFinding)) {
-		throw new Error(
-			`state review needs a JSON array of {"reviewer","id","severity","path","category","summary"}; severity is ${SEVERITIES.join(' or ')}`
-		);
-	}
+// report (no blocking finding), fix (another round), or ask (a confirmed or unanswered dispute, or no
+// round left). A finding is {reviewer, id, severity, path, category, summary, confirms?}.
+export function recordReview(dir, findings, maxRounds) {
 	const run = readRun(dir);
 	for (const f of findings) {
 		if (
@@ -405,17 +340,7 @@ export function recordReview(dir, text, maxRounds) {
 	const pass = (run.pass ?? 0) + 1;
 	const round = run.round ?? 0;
 	const all = [...(run.findings ?? []), ...findings.map(f => ({ ...f, pass, round }))];
-	// A disputed finding does not count: the reviewer had to withdraw it or confirm it.
-	const blockingKeys = p =>
-		new Set(
-			all.filter(f => f.pass === p && f.severity === 'blocking' && !f.disputed).map(findingKey)
-		);
 	const blocking = findings.filter(f => f.severity === 'blocking');
-	let repeated = [];
-	if (pass >= REPEAT_PASSES) {
-		const earlier = Array.from({ length: REPEAT_PASSES - 1 }, (_, i) => blockingKeys(pass - 1 - i));
-		repeated = [...blockingKeys(pass)].filter(key => earlier.every(keys => keys.has(key)));
-	}
 	let next;
 	let reason;
 	const confirmed = blocking.find(f => f.confirms !== undefined);
@@ -430,9 +355,6 @@ export function recordReview(dir, text, maxRounds) {
 	} else if (unanswered) {
 		next = 'ask';
 		reason = `the reviewer lists the disputed finding ${unanswered.id} again without confirms`;
-	} else if (repeated.length) {
-		next = 'ask';
-		reason = `the same blocking finding in the last ${REPEAT_PASSES} review passes`;
 	} else if (round >= maxRounds) {
 		next = 'ask';
 		reason = `no round left (${round} of ${maxRounds})`;
@@ -448,7 +370,6 @@ export function recordReview(dir, text, maxRounds) {
 		pass,
 		blocking: blocking.length,
 		shouldFix: findings.length - blocking.length,
-		repeated,
 		next,
 		reason,
 	};
@@ -457,23 +378,17 @@ export function recordReview(dir, text, maxRounds) {
 	return result;
 }
 
-export function renderReview(result) {
+function renderReview(result) {
 	const lines = [
 		`pass ${result.pass}: ${result.blocking} blocking, ${result.shouldFix} should fix`,
 	];
-	if (result.repeated.length) lines.push('repeated:', ...result.repeated.map(k => `  ${k}`));
 	lines.push(`NEXT: ${result.next}${result.reason ? ` (${result.reason})` : ''}`);
 	return lines.join('\n');
 }
 
-// Records the disputes of the implementer: each ID must be a blocking finding of the last review pass.
-export function recordDisputes(dir, text) {
-	const disputes = parseJson(text, 'state dispute');
-	const valid = d =>
-		isObject(d) && typeof d.id === 'string' && typeof d.evidence === 'string' && d.evidence.trim();
-	if (!Array.isArray(disputes) || !disputes.every(valid)) {
-		throw new Error('state dispute needs a JSON array of {"id","evidence"}');
-	}
+// Records the disputes of the implementer, as [{id, evidence}]: each ID must be a blocking finding of the
+// last review pass.
+export function recordDisputes(dir, disputes) {
 	const run = readRun(dir);
 	const targets = disputes.map(d => {
 		const found = (run.findings ?? []).find(
@@ -481,29 +396,12 @@ export function recordDisputes(dir, text) {
 		);
 		if (!found)
 			throw new Error(`state dispute: ${d.id} is not a blocking finding of the last pass`);
-		return [found, d.evidence.trim()];
+		return [found, d.evidence];
 	});
 	for (const [found, evidence] of targets) found.disputed = { evidence, round: run.round ?? 0 };
 	addEvent(run, 'dispute', targets.map(([f]) => f.id).join(', '));
 	writeRun(dir, run);
 	return targets.map(([f]) => f.id);
-}
-
-const CAUSES = ['confirmed', 'refuted'];
-
-// Records the check of the root cause of a bug: a refuted cause asks the user.
-export function recordCause(dir, status, text) {
-	if (!CAUSES.includes(status)) throw new Error(`state cause needs ${CAUSES.join(' or ')}`);
-	const evidence = text.trim().replace(/\n/g, '; ');
-	if (!evidence) throw new Error('state cause needs the evidence on stdin');
-	const run = readRun(dir);
-	if (run.kind !== 'bug') throw new Error('state cause needs a bug run');
-	run.cause = { status, evidence, at: new Date().toISOString() };
-	const next = status === 'refuted' ? 'ask' : 'fix';
-	if (next === 'ask') run.asked = true;
-	addEvent(run, 'cause', `${status}: ${evidence}`);
-	writeRun(dir, run);
-	return { status, evidence, next };
 }
 
 const METRIC_INPUT = ['result', 'caused', 'unsure', 'flaky', 'estimate'];
@@ -531,8 +429,6 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 		kind: run.kind ?? 'feature',
 		rounds: (run.roundsTotal ?? 0) + (run.round ?? 0),
 		passes: run.pass ?? 0,
-		planChanges: run.planChanges ?? null,
-		planDiff: run.planDiff ?? null,
 		...input,
 		added: size.added,
 		deleted: size.deleted,
@@ -598,7 +494,6 @@ export function summarizeMetrics(entries) {
 	const kinds = {};
 	for (const e of entries) kinds[e.kind ?? 'feature'] = (kinds[e.kind ?? 'feature'] ?? 0) + 1;
 	const ratios = entries.map(e => e.ratio).filter(r => typeof r === 'number');
-	const planChanges = entries.map(e => e.planChanges).filter(n => typeof n === 'number');
 	const timed = entries.filter(e => typeof e.seconds === 'number');
 	const phases = {};
 	for (const e of timed) {
@@ -615,7 +510,6 @@ export function summarizeMetrics(entries) {
 		disputes,
 		confirmedDisputes,
 		medianRatio: median(ratios),
-		medianPlanChanges: median(planChanges),
 		meanSeconds: timed.length ? timed.reduce((n, e) => n + e.seconds, 0) / timed.length : null,
 		meanPhaseSeconds: phases,
 		blockingByReviewer: blocking,
@@ -641,9 +535,6 @@ export function renderMetrics(summary) {
 	];
 	if (summary.medianRatio !== null) {
 		lines.push(`size against the estimate (median): ${summary.medianRatio.toFixed(2)}x`);
-	}
-	if (summary.medianPlanChanges !== null) {
-		lines.push(`plan changes before the approval (median): ${summary.medianPlanChanges}`);
 	}
 	if (summary.meanSeconds !== null) {
 		lines.push(`mean time: ${minutes(summary.meanSeconds)}`);

@@ -96,9 +96,8 @@ correct fix changes the plan. Do not improvise.
 - T1 of a bug plan writes only the test that shows the bug (see "Tests first"). After `red`, you can
   change a test only when it still fails without the code. The main session replays it against the code
   of the first run. A weaker test stops the run. If the test is wrong, stop and report.
-- When the Root cause part of the plan has `Hypothesis:`, check the hypothesis in the code before you
-  write the fix. Report `Root cause: confirmed|refuted — <path>:<line> — <evidence>`. If you refute it,
-  stop and do not fix. When the prompt tells you to check the hypothesis only, stop after the report.
+- When the Root cause part of the plan has `Hypothesis:`, T1 checks the hypothesis in the code. Report
+  `Root cause: confirmed|refuted — <path>:<line> — <evidence>`.
 
 ## Tests first
 
@@ -147,4 +146,8 @@ End with these sections:
 - **Fixed findings** (fix mode only): the IDs of the findings that you fixed.
 - **Disputed findings** (fix mode only): one line for each, in this form:
   `<id> — <evidence> — why the finding is wrong`.
-- **Uncertainties**: what you guessed, what the plan must change, and open questions.
+- **Uncertainties**: what you guessed, what the plan must change, and open questions. When the correct fix changes the plan, or a test is wrong, add a line `Stop: plan change — <reason>` or `Stop: wrong test — <reason>`.
+
+Before your final message, run `node "<wc>" result <your name> -` with your report on stdin. On exit 1, fix the tail of
+the report as the output says, and run the command again. Then give the report as your final message. Write
+nothing after its last line, and do not mention the output of `result`.

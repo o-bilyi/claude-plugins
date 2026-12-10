@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+	agentModel,
 	ConfigError,
 	findRoot,
 	getValue,
 	KINDS,
 	loadConfig,
 	MISSING_MESSAGE,
-	normalizeTrigger,
 	UnsupportedVersionError,
 } from './lib/config.mjs';
 import { baselineStatus, clearBaseline, saveBaseline } from './lib/baseline.mjs';
@@ -18,39 +18,35 @@ import { coverage, renderCoverage } from './lib/coverage.mjs';
 import { checkDocs, renderDocs } from './lib/docs.mjs';
 import { refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
+import { decide, next } from './lib/next.mjs';
 import { preflight, renderBaselineSave, renderPreflight } from './lib/preflight.mjs';
 import { checkPlan, needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
 import { lintProse, renderProse } from './lib/prose.mjs';
 import { renderRed, runRed } from './lib/red.mjs';
+import { saveDetails } from './lib/report.mjs';
+import { recordResult } from './lib/result.mjs';
 import { say } from './lib/say.mjs';
 import {
 	addNote,
 	advancePhase,
 	clearRun,
 	markStep,
-	nextRound,
 	progress,
 	projectState,
 	metricsFile,
 	readMetrics,
 	readPlan,
 	readRun,
-	recordCause,
-	recordDisputes,
 	recordMetrics,
-	recordReview,
 	renderMetrics,
 	renderProgress,
-	renderReview,
-	saveDraft,
 	setRun,
 	startRun,
 	summarizeMetrics,
-	startTask,
 	switchMode,
 } from './lib/runstate.mjs';
-import { diffstat, renderDiffstat, renderScope, scope } from './lib/scope.mjs';
-import { missingOnPath, missingTool, matchesAny } from './lib/shell.mjs';
+import { diffstat, matchedReviewers, renderDiffstat, renderScope, scope } from './lib/scope.mjs';
+import { missingOnPath, missingTool } from './lib/shell.mjs';
 import { renderTable } from './lib/table.mjs';
 import { touched } from './lib/touched.mjs';
 
@@ -60,20 +56,20 @@ const USAGE = `usage: wc.mjs <command> [--json]
   check [unit...] [--stop] [--since-base] [--kind <kind>] [--retry]
   scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
   plan check [--plan <file|->] | coverage [--plan <file|->]   (without --plan: the plan of the run)
-  plan draft <file|->   (keeps the plan version that the user sees; prints the plan check result)
   red [--accept]   (--accept: the user agreed to a changed test file)
   docs [--staged]
   preflight [unit...] [--force]
   baseline save [unit...] [--force] | baseline status | baseline clear [unit...]
   state | state get <key> | state set <key=value...> | state clear
-  state start [quick|full] [--plan <file|->] | state round | state review -   (JSON on stdin)
-  state step <Sn> done | state task <Tn|final> | state note -   (text on stdin) | state progress
-  state dispute -   (JSON on stdin) | state cause confirmed|refuted -   (evidence on stdin)
+  state start [quick|full] [--plan <file|->] | state step <Sn> done | state note -   (text on stdin)
+  state progress
+  next [--fresh] | next decide <continue|accept|stop> -   (the words of the user on stdin)
+  result <agent name> -   (the report of the agent on stdin)
   metrics | metrics record -   (JSON on stdin)
   say <understand|ask|report> -   (JSON {points, question?, details?} on stdin; prints the message)
   model <agent>   (the model of the agent from the config models, or nothing)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
-exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; red: a test fails for the wrong reason or does not pass after the code; state round: no round left; prose --strict: writing issues), 2 invalid config or usage (state step and state task: an ID that is not in the plan; state dispute: an ID that is not a blocking finding of the last pass; state review: a confirms ID that nobody disputed; state cause: not a bug run; red: the run is not tests-first, or the plan has no Tests first part; red --accept: no changed test file to accept), 3 no config or unsupported config version`;
+exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; red: a test fails for the wrong reason or does not pass after the code; prose --strict: writing issues; next: an old run, or no open question for next decide; result: a report in the wrong format), 2 invalid config or usage (state step: an ID that is not in the plan; next decide: a wrong choice; red: the run is not tests-first, or the plan has no Tests first part; red --accept: no changed test file to accept), 3 no config or unsupported config version`;
 const FLAGS = new Set([
 	'--json',
 	'--since-base',
@@ -84,6 +80,7 @@ const FLAGS = new Set([
 	'--rules',
 	'--retry',
 	'--accept',
+	'--fresh',
 ]);
 const VALUE_FLAGS = new Set(['--kind', '--plan']);
 const RULES_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'ste100.md');
@@ -302,8 +299,12 @@ export async function main(rawArgv) {
 		console.error(err.message);
 		return err instanceof UnsupportedVersionError ? 3 : 2;
 	}
+	if (!config && command === 'result') {
+		console.log('no config: nothing recorded');
+		return 0;
+	}
 	if (!config) {
-		console.error(MISSING_MESSAGE);
+		console.error(command === 'next' ? `next: no config. ${MISSING_MESSAGE}` : MISSING_MESSAGE);
 		return 3;
 	}
 
@@ -395,24 +396,17 @@ export async function main(rawArgv) {
 			return result.ok ? 0 : 1;
 		},
 		plan: model => {
-			if (args[0] !== 'check' && args[0] !== 'draft') {
+			if (args[0] !== 'check') {
 				console.error(USAGE);
 				return 2;
 			}
-			const draft = args[0] === 'draft';
-			const source = draft ? args[1] : values.plan;
-			if (draft && !source) {
-				console.error(`plan draft needs a plan file or -\n${USAGE}`);
-				return 2;
-			}
-			const text = source ? readInput(source) : readPlan(projectState(model));
+			const text = values.plan ? readInput(values.plan) : readPlan(projectState(model));
 			if (text === null) {
 				console.error(`plan check needs --plan <file|->: the run has no plan\n${USAGE}`);
 				return 2;
 			}
-			if (draft) saveDraft(projectState(model), source === '-' ? null : source, text);
 			const result = checkPlan(model, text, {
-				mode: draft ? undefined : readRun(projectState(model)).mode,
+				mode: readRun(projectState(model)).mode,
 				config,
 			});
 			print(result, json, () => renderPlanCheck(result));
@@ -494,24 +488,6 @@ export async function main(rawArgv) {
 				);
 				return 0;
 			}
-			if (action === 'round') {
-				const result = nextRound(dir, config.process.maxRounds);
-				print(result, json, () =>
-					result.ok
-						? `round ${result.round} of ${result.maxRounds}`
-						: `NEXT: ask (no round left: ${result.round} of ${result.maxRounds})`
-				);
-				return result.ok ? 0 : 1;
-			}
-			if (action === 'review') {
-				const result = recordReview(
-					dir,
-					readStdin(rest[0], 'state review'),
-					config.process.maxRounds
-				);
-				print(result, json, () => renderReview(result));
-				return 0;
-			}
 			if (action === 'step') {
 				if (!rest[0] || rest[1] !== 'done') throw new UsageError('usage: state step <Sn> done');
 				const result = markStep(dir, rest[0]);
@@ -520,25 +496,9 @@ export async function main(rawArgv) {
 				);
 				return 0;
 			}
-			if (action === 'task') {
-				if (!rest[0]) throw new UsageError('usage: state task <Tn|final>');
-				const run = startTask(dir, rest[0]);
-				print(run, json, () => `Task ${run.task} started: phase=${run.phase}, round=0.`);
-				return 0;
-			}
 			if (action === 'note') {
 				const run = addNote(dir, readStdin(rest[0], 'state note'));
 				print(run, json, () => 'Noted.');
-				return 0;
-			}
-			if (action === 'dispute') {
-				const ids = recordDisputes(dir, readStdin(rest[0], 'state dispute'));
-				print({ disputed: ids }, json, () => `Disputed: ${ids.join(', ')}.`);
-				return 0;
-			}
-			if (action === 'cause') {
-				const result = recordCause(dir, rest[0], readStdin(rest[1], 'state cause'));
-				print(result, json, () => `NEXT: ${result.next} (root cause ${result.status})`);
 				return 0;
 			}
 			if (action === 'progress') {
@@ -583,26 +543,21 @@ export async function main(rawArgv) {
 			}
 			let text = result.text;
 			if (kind === 'report' && message.details) {
-				const dir = projectState(model);
-				mkdirSync(dir, { recursive: true });
-				const file = join(dir, 'report.md');
-				writeFileSync(file, `${message.details}\n`);
-				text += `\n\nDetails: ${file}`;
+				text += `\n\nDetails: ${saveDetails(projectState(model), message.details)}`;
 			}
 			console.log(text);
 		},
+		next: model =>
+			args[0] === 'decide'
+				? decide(model, config, args[1], readStdin(args[2], 'next decide'))
+				: next(model, config, { fresh: argv.includes('--fresh') }),
+		result: model => recordResult(projectState(model), args[0], readStdin(args[1], 'result')),
 		model: () => {
-			const name = args[0] ?? '';
-			const short = name.slice(name.lastIndexOf(':') + 1);
-			const key = [name, short].find(k => Object.hasOwn(config.models, k));
-			const model = config.models[key];
+			const model = agentModel(config, args[0] ?? '');
 			if (model) console.log(model);
 		},
 		reviewers: model => {
-			const { files } = touched(model, { sinceBase });
-			const matched = config.reviewers.filter(r =>
-				files.some(f => matchesAny(f, r.paths.map(normalizeTrigger)))
-			);
+			const matched = matchedReviewers(model, config, { sinceBase });
 			print(matched, json, () => matched.map(r => r.agent).join('\n'));
 		},
 	};

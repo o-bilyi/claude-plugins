@@ -159,7 +159,7 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
 Mode: <quick|full>
 Kind: <feature|bug>
 Plan file: <path>
-Continue with `workflow-core:feature-workflow`: step 0, then step 2 (start the run), preflight, implement, test and review in a loop of at most `process.maxRounds` rounds, then report.
+Continue with `workflow-core:feature-workflow`: step 0, then step 2 (`state start`), then run `wc.mjs next` and do its action, again and again, until `ACTION: report`.
 ```
 
 ## Rules

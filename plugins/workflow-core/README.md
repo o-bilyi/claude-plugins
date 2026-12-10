@@ -73,24 +73,26 @@ only. See [docs/extras.md](docs/extras.md).
       You select one or correct it.
    3. Gaps: questions about the points that the code and your replies do not answer.
 
-   The plan records the interview in its `## Interview` part. Each time you see a version of the plan,
-   the workflow runs `plan draft`. It keeps the version, so that the metrics can count the plan changes
-   before your approval. Approve the plan.
+   The plan records the interview in its `## Interview` part. Approve the plan.
 
-3. The workflow implements, tests and reviews the change. A full plan with more than five steps has
+3. The workflow implements, tests and reviews the change. The main session runs `wc.mjs next` again and
+   again. The script prints one action each time: start an agent, send a message, ask you or show
+   the report. Each agent records its own result with `wc.mjs result`. A full plan with more than five steps has
    tasks (`## Tasks`). Each task gets a fresh implementer and a tester run. The review comes after the
    last task. In a tests-first run, T1 writes the tests and the empty stubs, and `red` proves that the
    tests fail. Later `red` runs replay the tests against the code of the first run. They must still fail
    there. Then `red` runs them on the real code, where they must pass. The workflow stops and
    asks you in these cases:
    - the run has no more rounds;
-   - the same blocking finding comes back three times;
    - a reviewer confirms a dispute of the implementer;
    - a check shows that the hypothesis of a bug plan is wrong (refuted);
    - an implementer says that the correct fix changes the plan;
    - a test passes without the code, or no test runs for a criterion, after `red`;
    - the replay cannot run and a test file changed;
    - an implementer says that a test is wrong.
+
+   You answer with `next decide <continue|accept|stop>`, and the main session sends your words.
+
 4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
    and `REVIEW:` lines, and the open questions.
 5. Run `/workflow-core:commit`, then `/workflow-core:pr`. See [the extras](docs/extras.md).

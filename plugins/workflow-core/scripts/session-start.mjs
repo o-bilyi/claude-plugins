@@ -51,7 +51,7 @@ function main() {
 			? ` on another branch (${other.map(([key, b]) => `${key}: ${b}`).join(', ')})`
 			: '';
 		console.log(
-			`workflow run in progress${where}: mode=${run.mode ?? '?'}${run.kind === 'bug' ? ' kind=bug' : ''} phase=${run.phase}${round}${plan}${done}${task} (wc.mjs state shows it; ledger ${progressFile(dir)}; resume or clear it)`
+			`workflow run in progress${where}: mode=${run.mode ?? '?'}${run.kind === 'bug' ? ' kind=bug' : ''} phase=${run.phase}${round}${plan}${done}${task} (run wc.mjs next to continue it, or wc.mjs state clear; ledger ${progressFile(dir)})`
 		);
 	}
 }
