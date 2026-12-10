@@ -41,8 +41,7 @@ import { buildModel } from '../../scripts/lib/model.mjs';
 const { checkPlan } = await import('../../scripts/lib/plan.mjs').catch(() => ({}));
 
 // A graded agent suite: each case is a repo, an optional change and setup, a prompt and graders.
-// The implementer, reviewer and planner evals use it as is. The tester gives its own case check,
-// setup, grading, dry-run report and summary (see runSuite).
+// The implementer, reviewer and planner evals use it as is.
 
 const TEST_TIMEOUT_MS = 2 * 60 * 1000;
 const PASS_RATE_TARGET = 0.9;

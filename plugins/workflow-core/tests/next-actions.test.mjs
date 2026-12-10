@@ -9,17 +9,17 @@ import {
 	decide,
 	expect,
 	impl,
+	failChecks,
+	finishT2,
 	MANY_ROUNDS,
 	nx,
-	PASS,
 	GREEN,
 	RED,
 	result,
 	text,
+	toFailure,
 	toReview,
-	tester,
 	toT2,
-	toTester,
 } from './next-helpers.mjs';
 
 after(cleanup);
@@ -42,7 +42,7 @@ test('A1: a Stop of the implementer makes next print one ask, and the stage stay
 	one(r, 'after a Stop');
 	expect(r, 'ACTION: ask');
 	assert.equal(wc(p, ['state', 'get', 'stage']).stdout.trim(), 'task');
-	assert.doesNotMatch(text(r), /NAME: (tester|implementer-T2)/);
+	assert.doesNotMatch(text(r), /NAME: implementer-T2/);
 });
 
 test('A2: decide continue after a Stop messages the same implementer, and next does not crash', () => {
@@ -59,24 +59,24 @@ test('A2: decide continue after a Stop messages the same implementer, and next d
 	assert.equal(r.status, 0, text(r));
 });
 
-test('A3: a Stop of implementer-fix makes next print one ask and start no tester', () => {
+test('A3: a Stop of implementer-fix makes next print one ask and run no check', () => {
 	const p = begin({ config: MANY_ROUNDS });
 	answer(p, toReview(p), blockingFor);
 	result(p, 'implementer-fix', impl('Stop: wrong test — x'));
 	const r = nx(p);
 	one(r, 'after a fix Stop');
 	expect(r, 'ACTION: ask');
-	assert.doesNotMatch(text(r), /NAME: tester/);
+	assert.doesNotMatch(text(r), /ACTION: agents/);
 });
 
 test('A4: a red ask at the final check prints one action and starts no reviewer', () => {
 	const p = begin();
-	toTester(p);
+	toT2(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'a weaker test\n');
-	result(p, 'tester', PASS);
+	finishT2(p);
 	const r = nx(p);
 	one(r, 'at the final red');
-	assert.doesNotMatch(text(r), /reviewer|simplifier/);
+	assert.doesNotMatch(text(r), /reviewer|style/);
 });
 
 test('A5: a second show() in one call throws', () => {
@@ -90,10 +90,10 @@ test('A5: a second show() in one call throws', () => {
 	}
 });
 
-test('A6: a run at stage test with no tester result exits 1, names state clear and keeps the state', () => {
+test('A6: a run at stage fix with no fix result exits 1, names state clear and keeps the state', () => {
 	const p = begin();
 	nx(p);
-	wc(p, ['state', 'set', 'stage=test', 'awaiting=[]']);
+	wc(p, ['state', 'set', 'stage=fix', 'awaiting=[]']);
 	const before = wc(p, ['state', '--json']).stdout;
 	const r = nx(p);
 	expect(r, 'state clear');
@@ -129,10 +129,7 @@ test('A11: the prompt of implementer-T1 has no result command', () => {
 const THREE = plan()
 	.replace('- S2 edit `a.ts`', '- S2 edit `a.ts`\n- S3 edit `a.ts` again')
 	.replace('- T2: S2', '- T2: S2\n- T3: S3');
-const failed = line =>
-	tester('## Failures', line, '', 'RESULT: FAIL (1 caused, 0 unsure, 0 pre-existing)');
-
-// T2 of the three-task plan is done. Returns the output of the next action (the tester).
+// T2 of the three-task plan is done. Returns the output of the next action (the checks run in it).
 function t2Done(p) {
 	toT2(p);
 	writeFile(p.root, 'a.ts', 'export const x = 1;\n');
@@ -140,40 +137,29 @@ function t2Done(p) {
 	return nx(p);
 }
 
-test('A13: before the last task, the tester runs no tests, and a later criterion does not use a round', () => {
+test('A13: before the last task, next runs no test check, and a later criterion does not use a round', () => {
 	const p = begin({ plan: THREE });
+	failChecks(p);
 	const r = t2Done(p);
-	expect(r, 'NAME: tester');
-	expect(r, '--kind typecheck,lint,other');
-	result(p, 'tester', PASS);
-	const next = nx(p);
-	expect(next, 'NAME: implementer-T3');
-	assert.doesNotMatch(text(next), /round 1/);
+	expect(r, 'NAME: implementer-T3');
+	assert.doesNotMatch(text(r), /round 1/);
 });
 
 test('A14: before the last task, a failed criterion test of a done task goes to the implementer', () => {
 	const p = begin({ plan: THREE.replace('- T2: S2', '- T2: S2 (A1)') });
-	t2Done(p);
-	result(p, 'tester', PASS);
-	const next = nx(p);
+	const next = t2Done(p);
 	expect(next, 'ACTION: message');
 	expect(next, 'A1: the test fails');
 	assert.doesNotMatch(text(next), /- A2:/);
 	results(p, { ...RED, A1: ['ok', 0] });
 	result(p, 'implementer-T2', impl());
-	nx(p);
-	result(p, 'tester', PASS);
 	expect(nx(p), 'NAME: implementer-T3');
 });
 
-test('A15: at the last task, the tester runs every check, and its failures go to the implementer', () => {
-	const p = begin();
-	const r = toTester(p);
-	assert.doesNotMatch(text(r), /--kind/);
-	result(p, 'tester', failed('- [caused] app — test — ✖ A1 boom'));
-	const next = nx(p);
+test('A15: at the last task, next runs every check, and its failures go to the implementer', () => {
+	const next = toFailure(begin());
 	expect(next, 'ACTION: message');
-	expect(next, 'A1 boom');
+	expect(next, 'boom');
 });
 
 const nameOf = r => text(r).match(/^NAME: (\S+)/m)[1];
@@ -206,8 +192,6 @@ test('A18: a task whose steps an earlier implementer did is skipped', () => {
 	results(p, GREEN);
 	wc(p, ['state', 'step', 'S3', 'done']);
 	result(p, 'implementer-T2', impl());
-	nx(p);
-	result(p, 'tester', PASS);
 	const r = nx(p);
 	assert.doesNotMatch(text(r), /implementer-T3/);
 	expect(r, 'ACTION: agents');

@@ -1,2 +1,0 @@
-src/cart.tsx(1,10): error TS2305: Module '"@shop/lib"' has no exported member 'formatPrice'.
-src/legacy.tsx(5,2): error TS2304: Cannot find name 'jQuery'.

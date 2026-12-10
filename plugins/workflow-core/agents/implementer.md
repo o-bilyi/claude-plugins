@@ -65,7 +65,7 @@ code.
 - If that needs an extraction that the plan does not have, stop and report it.
 - Follow `CLAUDE.md` and the `.claude/rules/` files of the units that you change, and their comment rules.
 - Follow the project skill that the plan names for a step.
-- Do not run the checks (lint, typecheck, tests). The `workflow-core:tester` agent runs them.
+- Do not run the checks (lint, typecheck, tests). `next` runs the checks.
 
 ### Writing
 
@@ -121,7 +121,7 @@ When the plan has a `## Tests first` part, T1 writes the tests and the empty stu
 
 ## Fix mode
 
-In later rounds, you get the failures from the tester and the blocking findings from the reviewers. Each
+In later rounds, you get the failures from the checks and the blocking findings from the reviewers. Each
 finding has an ID, for example `reviewer B2`.
 
 - Fix every `caused` failure and every blocking finding that you do not dispute.

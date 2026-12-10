@@ -11,6 +11,7 @@ import {
 	plan,
 	results,
 	runScript,
+	stubOutput,
 	wc,
 	writeFile,
 } from './helpers.mjs';
@@ -18,17 +19,13 @@ import {
 	begin,
 	CLEAN,
 	expect,
-	FAIL,
 	impl,
 	MANY_ROUNDS,
 	names,
 	nx,
-	PASS,
 	result,
-	tester,
 	text,
 	toReview,
-	toTester,
 } from './next-helpers.mjs';
 
 after(cleanup);
@@ -75,35 +72,20 @@ test('F5: a prompt names the plan file and does not repeat the plan text', () =>
 
 test('F5: a message of more than 60 lines goes to a file, and the message names the file', () => {
 	const p = begin({ config: MANY_ROUNDS });
-	toTester(p);
+	nx(p);
+	for (let i = 0; i < 70; i++) writeFile(p.root, `tests/s${i}.test.mjs`, 'x\n');
 	const many = Array.from(
 		{ length: 70 },
-		(_, i) => `- [caused] app — tsc: a.ts: TS2322: error ${i}`
-	);
-	result(
-		p,
-		'tester',
-		tester('## Failures', ...many, '', 'RESULT: FAIL (70 caused, 0 unsure, 0 pre-existing)')
-	);
-	const r = nx(p);
+		(_, i) => `test at tests/s${i}.test.mjs:1:1\n✖ error ${i} (1ms)\n`
+	).join('');
+	stubOutput(p, 't', many, 1);
+	const r = toReview(p);
 	expect(r, 'ACTION: message');
 	const file = text(r).match(
 		/The full text \(\d+ lines, with the output of each test\) is in (\S+)\. Read it\./
 	)?.[1];
 	assert.ok(file && existsSync(file), text(r));
 	assert.match(readFileSync(file, 'utf8'), /error 69/);
-});
-
-test('F6: a second tester in one run gets a new name', () => {
-	const p = begin({ config: MANY_ROUNDS });
-	const first = nameOf(toTester(p));
-	result(p, 'tester', FAIL);
-	nx(p);
-	result(p, 'implementer-T2', impl());
-	const second = nameOf(nx(p));
-	assert.match(first, /^tester-[0-9a-f]{4}$/);
-	assert.equal(second, `${first}-2`);
-	assert.equal(result(p, second, PASS).status, 0);
 });
 
 test('F7: the Stop hook is silent while a run is open', () => {
@@ -164,12 +146,10 @@ test('F9: the wait action tells the main session to record a finished agent itse
 	assert.equal(result(p, first, CLEAN).status, 0);
 });
 
-test('F10: the simplifier uses only the category reuse, and the planner puts a criterion after its code', () => {
-	const read = f =>
-		readFileSync(new URL(`../agents/${f}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
-	assert.match(read('simplifier.md'), /Each finding has the category `reuse`/);
+test('F10: the planner puts a criterion after its code', () => {
+	const planner = readFileSync(new URL('../agents/planner.md', import.meta.url), 'utf8');
 	assert.match(
-		read('planner.md'),
+		planner.replace(/\s+/g, ' '),
 		/Name a criterion in the task that adds the last code that its test uses/
 	);
 });

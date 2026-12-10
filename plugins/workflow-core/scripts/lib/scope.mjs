@@ -204,8 +204,10 @@ function blobStat(repo, file, from) {
 // The reviewers of the config that have a touched file in their paths.
 export function matchedReviewers(model, config, { sinceBase = false } = {}) {
 	const { files } = touched(model, { sinceBase });
-	return config.reviewers.filter(r =>
-		files.some(f => matchesAny(f, r.paths.map(normalizeTrigger)))
+	return config.reviewers.filter(
+		r =>
+			r.agent !== 'workflow-core:simplifier' &&
+			files.some(f => matchesAny(f, r.paths.map(normalizeTrigger)))
 	);
 }
 

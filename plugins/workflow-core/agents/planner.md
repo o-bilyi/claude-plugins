@@ -115,7 +115,7 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
 - **Tasks** (full mode only, when the plan has more than five steps or a Tests first part). A bug plan
   with an automatic criterion always has it, also in quick mode. It is a `## Tasks` part that groups
   the steps. Write one line for each task, for example `T1: S1, S2, S3`.
-  - Each task ends with a result that a tester can check.
+  - Each task ends with a result that the checks of `next` can test.
   - Each step is in exactly one task. `wc.mjs plan check` reports a step in no task and a step in two
     tasks. It also reports a task with an unknown step and a task ID that you use two times.
   - In a tests-first plan, write after the steps of a task the criteria that the task makes pass, for
@@ -160,7 +160,7 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
   change to them.
 - **Size estimate:** the estimated number of changed lines for the plan.
 - **Tests** to add or change, and the checks for each unit. The notes of a unit can add another unit to
-  verify.
+  verify. If a note asks for that, write a line `Also check: <unit>[, <unit>]`.
 - **Decisions** from the interview. Write the **open questions** as questions, not as guesses.
 - A last `## Execution` section with these lines. Use the mode of the workflow, and the path of the
   plan file when there is one:

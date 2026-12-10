@@ -7,7 +7,7 @@ A Claude Code plugin marketplace. It currently holds one plugin, **workflow-core
 A config-driven plan → preflight → implement → test → review → PR workflow for Claude Code. It works
 the same way in a single repo, a monorepo or a workspace of several git repos.
 
-- **Agents:** a planner the main session follows, plus implementer, tester and reviewer subagents with
+- **Agents:** a planner the main session follows, plus implementer and reviewer subagents with
   fixed output contracts (`RESULT:` and `REVIEW:` lines).
 - **Core skills:** `feature-workflow` (the whole loop), `quick`, `bugfix`, `verify` (checks for the
   touched units).

@@ -37,6 +37,5 @@
 			}
 		]
 	},
-	"reviewers": [{ "agent": "workflow-core:simplifier", "paths": [""] }],
 	"writing": { "style": "ste100" }
 }

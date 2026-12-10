@@ -1,12 +1,26 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
-import { saveSummary } from '../scripts/lib/summary.mjs';
-import { APP, createProject, plan, results, RUNNER, wc, writeFile } from './helpers.mjs';
+import {
+	APP,
+	createProject,
+	plan,
+	results,
+	RUNNER,
+	stubOutput,
+	wc,
+	writeFile,
+} from './helpers.mjs';
+
+// The test check of these projects is a script: it prints out/t.out and exits with out/t.code.
+const CHECK_SH = `[ -f "$STUB_DIR/t.out" ] && cat "$STUB_DIR/t.out"
+exit "$(cat "$STUB_DIR/t.code" 2>/dev/null || echo 0)"
+`;
+const BOOM = 'test at tests/a.test.mjs:1:1\n✖ boom (1ms)\n';
 
 export const CONFIG = {
 	...APP,
+	app: { checks: [{ kind: 'test', run: 'sh check.sh' }] },
 	models: { implementer: 'sonnet', tester: 'haiku' },
-	reviewers: [{ agent: 'workflow-core:simplifier', paths: ['a.ts'] }],
+	reviewers: [{ agent: 'acme:style', paths: ['a.ts'] }],
 };
 export const FEW_ROUNDS = { ...CONFIG, process: { maxRounds: 1 } };
 export const MANY_ROUNDS = { ...CONFIG, process: { maxRounds: 5 } };
@@ -23,16 +37,7 @@ export const names = r => [...text(r).matchAll(/^NAME: (\S+)/gm)].map(m => m[1])
 export const expect = (r, want) => assert.ok(text(r).includes(want), `Expect: ${want}\n${text(r)}`);
 export const nx = (p, ...args) => wc(p, ['next', ...args], '');
 export const decide = (p, choice, words) => wc(p, ['next', 'decide', choice, '-'], words);
-// A tester report is valid when it matches the saved summary, so the helper saves one that matches it.
-export const result = (p, name, report) => {
-	if (name.includes('tester')) {
-		saveSummary(join(p.root, '.git', 'workflow-core'), {
-			result: report.trimEnd().split('\n').pop().trim(),
-			report,
-		});
-	}
-	return wc(p, ['result', name, '-'], report);
-};
+export const result = (p, name, report) => wc(p, ['result', name, '-'], report);
 
 export const impl = extra =>
 	[
@@ -52,18 +57,6 @@ export const impl = extra =>
 		extra ?? '',
 		'',
 	].join('\n');
-export const tester = (...lines) =>
-	`| unit | check | result |\n| --- | --- | --- |\n| app | test | x |\n\n${lines.join('\n')}\n`;
-export const PASS = tester('## Failures', 'none', '', 'RESULT: PASS');
-export const FAIL = tester(
-	'## Failures',
-	'- [caused] app — tsc: a.ts: TS2322: bad type here',
-	'',
-	'## Flaky',
-	'- app — flaky.spec.ts passes on retry',
-	'',
-	'RESULT: FAIL (1 caused, 0 unsure, 0 pre-existing)'
-);
 export const review = (blocking, verdict) =>
 	`## Blocking\n${blocking}\n\n## Should fix\nnone\n\n## Nits\nnone\n\n## Checked and fine\n- a.ts:1\n\n${verdict}\n`;
 export const CLEAN = review('none', 'REVIEW: CLEAN');
@@ -71,7 +64,10 @@ const B1 = '- B1 [correctness] a.ts:1 — it breaks — a call fails — fix it'
 export const BLOCKING = review(B1, 'REVIEW: BLOCKING (1)');
 
 export function begin({ plan: planText = plan(), config = CONFIG } = {}) {
-	const p = createProject({ config, files: { 'a.ts': '', 'runner.sh': RUNNER } });
+	const p = createProject({
+		config,
+		files: { 'a.ts': '', 'runner.sh': RUNNER, 'check.sh': CHECK_SH },
+	});
 	wc(p, ['state', 'start', '--plan', '-'], planText);
 	return p;
 }
@@ -85,20 +81,27 @@ export function toT2(p, report = impl()) {
 	return nx(p);
 }
 
-// T2 is done, so the tester is next. Returns the output of the next action.
-export function toTester(p) {
-	toT2(p);
+// The implementer of T2 gives its result, with the code that makes the tests pass.
+export function finishT2(p) {
 	writeFile(p.root, 'a.ts', 'export const x = 1;\n');
 	results(p, GREEN);
 	result(p, 'implementer-T2', impl());
+}
+
+// T2 is done and the checks pass. Returns the output of the next action (the reviewers).
+export function toReview(p) {
+	toT2(p);
+	finishT2(p);
 	return nx(p);
 }
 
-// The tester passes. Returns the output of the review action.
-export function toReview(p) {
-	toTester(p);
-	result(p, 'tester', PASS);
-	return nx(p);
+// The test check fails in a touched spec from now on.
+export const failChecks = p => stubOutput(p, 't', BOOM, 1);
+
+// T2 is done and the test check fails. Returns the output of the next action (a round).
+export function toFailure(p) {
+	failChecks(p);
+	return toReview(p);
 }
 
 // Each reviewer in the output of `next` gives its report. Returns the output of the next action.

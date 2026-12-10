@@ -19,7 +19,7 @@ export const planPath = dir => join(dir, PLAN_FILE);
 const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
-const SNAPSHOT_REFS = ['red'];
+const SNAPSHOT_REFS = ['red', 'preflight'];
 
 // The ref of a snapshot of the run. Each run has its own refs: the worktrees of a repo share them.
 // The name of an agent outside the run state: the name with a tag of the run, so that the agents of two

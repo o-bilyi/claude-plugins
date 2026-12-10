@@ -6,25 +6,20 @@ model: haiku
 
 # Verify touched units
 
-The checks must pass for each touched unit before the work is complete. The `workflow-core:tester` agent
-runs them and tags each failure. Do not run `wc.mjs check` yourself.
+The checks must pass for each touched unit before the work is complete. The script runs them and tags
+each failure.
 
-Start `workflow-core:tester` one time with this prompt:
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/wc.mjs" check --since-base --retry --report` with a Bash timeout
+of 600000 ms. Add `--units <the units that the user names>` or `--kind <the kind that the user names>`
+when the user names them.
 
-```
-wc.mjs: ${CLAUDE_PLUGIN_ROOT}/scripts/wc.mjs
-Mode: since base.
-Units: <the units that the user names, or "the touched units">
-Kind: <the kind that the user names, or "all">
-```
-
-- If the reply has the `## Skipped` line "no workflow config", tell the user to run `/workflow-core:init`,
-  and stop.
-- Show the reply of the tester word for word: the table, the sections and the `RESULT:` line.
+- If the output has the `## Skipped` line "no workflow config", tell the user to run
+  `/workflow-core:init`, and stop.
+- Show the output word for word: the table, the sections and the `RESULT:` line.
 
 ## Report
 
-Under the reply of the tester, write one or two sentences:
+Under the output, write one or two sentences:
 
 - `RESULT: PASS`: the checks pass. Name the pre-existing failures and the `## Flaky` tests, if there are
   any.

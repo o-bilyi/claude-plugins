@@ -17,7 +17,7 @@ import { baselineStatus, clearBaseline, saveBaseline } from './lib/baseline.mjs'
 import { renderChecks, runChecks } from './lib/check.mjs';
 import { coverage, renderCoverage } from './lib/coverage.mjs';
 import { checkDocs, renderDocs } from './lib/docs.mjs';
-import { refExists } from './lib/git.mjs';
+import { git, refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
 import { decide, next } from './lib/next.mjs';
 import { preflight, renderBaselineSave, renderPreflight } from './lib/preflight.mjs';
@@ -49,15 +49,14 @@ import {
 } from './lib/runstate.mjs';
 import { diffstat, matchedReviewers, renderDiffstat, renderScope, scope } from './lib/scope.mjs';
 import { missingOnPath, missingTool } from './lib/shell.mjs';
-import { saveSummary } from './lib/summary.mjs';
 import { renderTable } from './lib/table.mjs';
-import { touched } from './lib/touched.mjs';
+import { mergeBase, touched } from './lib/touched.mjs';
 
 const USAGE = `usage: wc.mjs <command> [--json]
   doctor | units | table | get <dot.path> | config
   touched [--since-base] | reviewers [--since-base] | diffstat [--since-base]
   check [unit...] [--stop] [--since-base] [--kind <kind>[,<kind>]] [--retry]
-        [--also <unit>[,<unit>]]   (an unknown unit exits 2; a call without --stop saves the tester summary)
+        [--also <unit>[,<unit>]] [--report]   (an unknown unit exits 2; --report prints the report of the checks with the RESULT line)
   scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
   plan check [--plan <file|->] | coverage [--plan <file|->]   (without --plan: the plan of the run)
   red [--accept]   (--accept: the user agreed to a changed test file)
@@ -83,6 +82,7 @@ const FLAGS = new Set([
 	'--strict',
 	'--rules',
 	'--retry',
+	'--report',
 	'--accept',
 	'--fresh',
 ]);
@@ -191,6 +191,12 @@ function doctor(model) {
 				}
 			}
 		}
+	}
+	if (model.config.reviewers.some(r => r.agent === 'workflow-core:simplifier')) {
+		add(
+			'reviewers',
+			'reviewers: workflow-core:simplifier is removed; the reviewer and the script facts do its checks'
+		);
 	}
 	return problems;
 }
@@ -356,9 +362,32 @@ export async function main(rawArgv) {
 		check: async model => {
 			const retry = argv.includes('--retry');
 			const also = values.also ? values.also.split(',') : [];
-			const report = await runChecks(model, { units: args, stop, sinceBase, kinds, retry, also });
-			if (!stop) saveSummary(projectState(model), report.summary);
-			print(report, json, () => renderChecks(report));
+			// The reference of the pre-existing tags: the run snapshot, else the merge base, else HEAD.
+			const run = readRun(projectState(model));
+			const open = run.phase && run.phase !== 'done';
+			const reference = stop
+				? null
+				: ((open ? run.reference : null) ??
+					Object.fromEntries(
+						Object.entries(model.repos).map(([key, repo]) => [
+							key,
+							sinceBase
+								? mergeBase(repo)
+								: git(repo.path, ['rev-parse', '--verify', '-q', 'HEAD'])?.trim(),
+						])
+					));
+			const report = await runChecks(model, {
+				units: args,
+				stop,
+				sinceBase,
+				kinds,
+				retry,
+				also,
+				reference,
+			});
+			print(report, json, () =>
+				argv.includes('--report') ? report.summary.report : renderChecks(report)
+			);
 			return report.ok ? 0 : 1;
 		},
 		docs: model => {

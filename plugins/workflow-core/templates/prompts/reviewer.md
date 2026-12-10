@@ -12,7 +12,7 @@ The coverage report:
 
 {{coverageReport}}
 
-{{simplifier}}
+{{facts}}
 
 The test failures that the script tagged pre-existing. If the change caused one of them, list it as a
 blocking finding, with the file that the change touched:

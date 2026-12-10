@@ -5,9 +5,8 @@ import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as runstate from '../scripts/lib/runstate.mjs';
-import { saveSummary } from '../scripts/lib/summary.mjs';
 import { cleanup, createProject, runScript, wc } from './helpers.mjs';
-import { begin, CLEAN, nx, PASS, text, toReview, toTester } from './next-helpers.mjs';
+import { begin, CLEAN, impl, nx, text, toReview } from './next-helpers.mjs';
 
 after(cleanup);
 
@@ -187,12 +186,10 @@ describe('agent-hook', () => {
 
 	test('A8: without a meta file the agent type maps to the one awaited agent: recorded by agent_type', () => {
 		const p = begin();
-		toTester(p);
-		saveSummary(stateDir(p), { result: 'RESULT: PASS', report: PASS });
-		const r = stop(p, agent(p, { type: 'workflow-core:tester' }), PASS);
+		nx(p);
+		const r = stop(p, agent(p, { type: 'workflow-core:implementer' }), impl());
 		assert.equal(r.status, 0, r.stderr);
-		assert.ok(runOf(p).results?.tester, 'recorded by agent_type');
-		assert.equal(runOf(p).results.tester.result, 'PASS');
+		assert.ok(runOf(p).results?.['implementer-T1'], 'recorded by agent_type');
 
 		const q = begin();
 		toReview(q);
@@ -207,15 +204,19 @@ describe('agent-hook', () => {
 
 	test('A9: the usage of a transcript is recorded: tokens 1234 output 34, the gap between prompts not counted', () => {
 		const p = begin();
-		toTester(p);
+		nx(p);
 		const tag = `-${runOf(p).id.slice(0, 4)}`;
 		const r = stop(
 			p,
-			agent(p, { fixture: 'usage', name: `tester${tag}`, type: 'workflow-core:tester' }),
+			agent(p, {
+				fixture: 'usage',
+				name: `implementer-T1${tag}`,
+				type: 'workflow-core:implementer',
+			}),
 			BAD
 		);
 		assert.equal(r.status, 0, r.stderr);
-		const entry = runOf(p).agents?.[`tester${tag}`];
+		const entry = runOf(p).agents?.[`implementer-T1${tag}`];
 		assert.ok(entry, 'tokens 1234 output 34');
 		assert.equal(entry.tokens, 1234, 'tokens 1234 output 34');
 		assert.equal(entry.output, 34, 'tokens 1234 output 34');
@@ -228,17 +229,20 @@ describe('agent-hook', () => {
 		const tag = `-${runOf(p).id.slice(0, 4)}`;
 		changeRun(p, run => {
 			run.agents = {
-				[`tester${tag}`]: { seconds: 192, tokens: 412000, output: 6000 },
+				[`implementer-T1${tag}`]: { seconds: 192, tokens: 412000, output: 6000 },
 				[`reviewer${tag}`]: { seconds: 60, tokens: 8000, output: 1000 },
 			};
 		});
 		wc(p, ['result', 'reviewer', '-'], CLEAN);
-		wc(p, ['result', 'simplifier', '-'], CLEAN);
+		wc(p, ['result', 'style', '-'], CLEAN);
 		const r = nx(p);
 		assert.match(text(r), /ACTION: report/);
 		const details = readFileSync(join(stateDir(p), 'report.md'), 'utf8');
 		assert.match(details, /## Agents/, '## Agents');
-		assert.match(details, new RegExp(`tester${tag} — 3m 12s — 412k tokens \\(6k output\\)`));
+		assert.match(
+			details,
+			new RegExp(`implementer-T1${tag} — 3m 12s — 412k tokens \\(6k output\\)`)
+		);
 		assert.match(details, /Total/);
 		const lines = readFileSync(join(stateDir(p), 'metrics.jsonl'), 'utf8')
 			.trim()

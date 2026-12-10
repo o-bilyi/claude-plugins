@@ -4,6 +4,30 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.26.0 - 2026-12-10
+
+### Changed
+
+- **`next` runs the checks.** It runs `check --retry` itself and records the `tester` result. No tester
+  agent starts. A check that started and has no result makes `next` ask, so a run longer than the
+  600000 ms Bash limit does not loop. The main session runs `next` with that timeout.
+- **A reference for `pre-existing`.** A failure with no touched import or read runs again at the
+  preflight snapshot (the merge base with `--since-base`, else `HEAD`). It stays `pre-existing` only
+  when the same test names fail there. Else it is `unsure`. When the copy at the reference fails, the
+  failure is `unsure` with the reason `reference unavailable`. Outside an open run, `check` does not use
+  the snapshot of an old run.
+- **Script facts replace the simplifier.** `duplicates.mjs` lists added duplicate function bodies and
+  unused exports of JS/TS files. The reviewer gets them as facts, and each added duplicate is a blocking
+  finding `script D<n>`. The reviewer has the reuse rules of the simplifier.
+- `result tester` exits 1. `check --report` prints the report. `check` no longer saves
+  `tester-summary.json`.
+- The plan line `Also check: <unit>` adds units to the checks.
+
+### Removed
+
+- The `tester` and `simplifier` agents, the tester prompt, and their evals. `doctor` warns about a
+  config that names `workflow-core:simplifier`; `next` ignores it.
+
 ## 0.25.0 - 2026-12-10
 
 ### Changed

@@ -1,6 +1,6 @@
 ---
 name: quick
-description: Quick mode of the feature workflow for a small change - a short plan without the full interview, the implementer, the tester and one generic review. Use when the user types /workflow-core:quick or asks for a quick or small fix.
+description: Quick mode of the feature workflow for a small change - a short plan without the full interview, the implementer and one generic review. Use when the user types /workflow-core:quick or asks for a quick or small fix.
 ---
 
 # Quick change
@@ -14,7 +14,7 @@ Quick mode is for a task that changes one unit and three files or fewer. The tas
 between units, no data or schema, no security or authorization, and no dependencies.
 
 1. If the task does not fit these limits, tell the user. Then ask if you can use full mode.
-2. `node "<wc>" next` counts the touched units and files after each tester pass. It also finds the
+2. `node "<wc>" next` counts the touched units and files after each check. It also finds the
    dependency changes. When the run becomes full mode, tell the user, and continue in full mode.
 
 Quick mode asks at most two questions. The understanding message that starts the interview counts as one
@@ -26,6 +26,6 @@ What quick mode keeps from the full workflow:
 - the reuse map, the reference implementation and the acceptance criteria in the plan;
 - the approval of the plan by the user;
 - preflight and the baseline;
-- the `workflow-core:implementer` agent for the code, and the `workflow-core:tester` agent;
-- the coverage check after each tester pass;
+- the `workflow-core:implementer` agent for the code;
+- the checks that `next` runs, and the coverage check after each one;
 - the review loop with only `workflow-core:reviewer` in each pass, and the same round limit.

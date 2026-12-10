@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { normalizeTrigger } from './config.mjs';
-import { gitList, hashObject, refExists } from './git.mjs';
+import { git, gitList, hashObject, refExists } from './git.mjs';
 import { hasExt, matchesAny } from './shell.mjs';
 
 export const DIRTY_FILE = 'baseline/dirty';
@@ -41,9 +41,17 @@ export function readDirty(state) {
 	return new Set(readFileSync(file, 'utf8').split('\n').filter(Boolean));
 }
 
+const baseRef = (repoPath, base) => (refExists(repoPath, base) ? base : `origin/${base}`);
+
 function sinceBaseFiles(repoPath, base) {
-	const ref = refExists(repoPath, base) ? base : `origin/${base}`;
-	return gitList(repoPath, ['diff', '--name-only', `${ref}...HEAD`]);
+	return gitList(repoPath, ['diff', '--name-only', `${baseRef(repoPath, base)}...HEAD`]);
+}
+
+// The merge base of HEAD and the base branch of `repo`, or null.
+export function mergeBase(repo) {
+	return (
+		git(repo.path, ['merge-base', baseRef(repo.path, repo.baseBranch), 'HEAD'])?.trim() ?? null
+	);
 }
 
 export function currentEntries(repo) {

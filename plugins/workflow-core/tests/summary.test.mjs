@@ -1,26 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { renderReport, summarize } from '../scripts/lib/summary.mjs';
-import { cleanup, createProject, runScript, stubOutput, writeFile } from './helpers.mjs';
-import {
-	begin,
-	CLEAN,
-	CONFIG,
-	nx as nextOf,
-	PASS,
-	result as resultOf,
-	tester,
-	toTester,
-} from './next-helpers.mjs';
+import { renderReport, summarize, testerResult } from '../scripts/lib/summary.mjs';
+import { cleanup, createProject, git, runScript, stubOutput, writeFile } from './helpers.mjs';
+import { begin, CLEAN, nx as nextOf, result as resultOf, toReview } from './next-helpers.mjs';
 
 after(cleanup);
 
 const TSC = { kind: 'typecheck', run: './node_modules/.bin/tsc --noEmit', parser: 'tsc' };
-const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
 const env = p => ({ STUB_LOG: p.log, STUB_DIR: join(p.sandbox, 'out') });
 const wc = (p, args, input) => runScript('wc.mjs', args, { root: p.root, input, env: env(p) });
 const check = (p, ...args) => {
@@ -227,82 +215,21 @@ test('A7: --also adds the named units to the checked units', () => {
 	assert.equal(wc(p, ['check', '--also', 'nope', '--json']).status, 2);
 });
 
-test('A8: check saves the summary; check --stop does not change it', () => {
+test('A8: check saves no summary file, and testerResult gives the tester result of the report', () => {
 	const p = appProject();
 	touch(p, 'src/user.ts');
 	stubOutput(p, 'tsc', tscLines(['src/card.ts', 'TS2339']), 2);
-	check(p);
-	assert.ok(existsSync(savedFile(p)), 'tester-summary.json');
-	const saved = readFileSync(savedFile(p), 'utf8');
-	stubOutput(p, 'tsc', '', 0);
-	check(p, '--stop');
-	assert.equal(readFileSync(savedFile(p), 'utf8'), saved);
-});
-
-// A run at the tester action, with a unit check that has one caused error.
-function testerWithCaused() {
-	const p = begin({
-		config: { ...CONFIG, app: { checks: [{ ...TSC, run: 'sh tsc.sh' }] } },
-	});
-	toTester(p);
-	writeFile(p.root, 'tsc.sh', 'cat "$STUB_DIR/tsc.out"\nexit 2\n');
-	stubOutput(p, 'tsc', tscLines(['a.ts', 'TS2322']), 2);
-	return p;
-}
-const result = (p, report) => wc(p, ['result', 'tester', '-'], report);
-
-test('A9: a report that differs from the saved summary is refused with the right RESULT line', () => {
-	const p = testerWithCaused();
 	const { report } = check(p);
-	const r = result(p, PASS);
-	assert.match(
-		r.stderr,
-		/RESULT: FAIL \(1 caused, 0 unsure, 0 pre-existing\)/,
-		'RESULT: FAIL (1 caused, 0 unsure, 0 pre-existing)'
-	);
-	assert.equal(r.status, 1);
-	assert.equal(report.summary.caused, 1);
-});
-
-test('A10: a changed ## Failures line is refused', () => {
-	const p = testerWithCaused();
-	const { report } = check(p);
-	const saved = report.summary?.report ?? '';
-	const changed = saved.replace(/(- \[caused\] app — ).*/, '$1tsc: something else');
-	const r = result(p, changed);
-	assert.match(r.stderr, /## Failures/);
-	assert.equal(r.status, 1);
-	assert.notEqual(changed, saved);
-});
-
-test('A11: with no saved summary, result tester asks for check first', () => {
-	const p = begin();
-	toTester(p);
-	const r = result(p, tester('## Failures', 'none', '', 'RESULT: PASS'));
-	assert.match(r.stderr, /run `check --json` first/);
-	assert.equal(r.status, 1);
-});
-
-test('A12: next deletes the saved summary when it starts the tester', () => {
-	const p = begin();
-	check(p);
-	const before = existsSync(savedFile(p));
-	toTester(p);
+	assert.ok(!existsSync(savedFile(p)), 'tester-summary.json');
+	const tester = testerResult(report.summary);
 	assert.deepEqual(
-		[before, existsSync(savedFile(p))],
-		[true, false],
-		'no saved summary after next starts the tester'
+		{ kind: tester.kind, result: tester.result, caused: tester.caused, unsure: tester.unsure },
+		{ kind: 'tester', result: 'FAIL', caused: 0, unsure: 1 }
 	);
-});
-
-test('A13: the tester eval dry run shows no summary mismatches', () => {
-	const r = spawnSync(
-		process.execPath,
-		[join(PLUGIN, 'evals', 'tester', 'run.mjs'), '--dry-run', 'reference'],
-		{ encoding: 'utf8' }
-	);
-	assert.match(r.stdout, /\b0 summary mismatches\b/);
-	assert.equal(r.status, 0, r.stdout + r.stderr);
+	assert.match(tester.failures[0].line, /^- \[unsure\] app — .*src\/card\.ts/);
+	assert.equal(tester.failures[0].tag, 'unsure');
+	assert.match(tester.table, /^\| unit \| check \| result \|/);
+	assert.deepEqual(testerResult({ ...report.summary, failures: [], unsure: 0 }).failures, []);
 });
 
 test('A14: a repeated pre-existing line of a dependent unit counts each time', () => {
@@ -332,13 +259,13 @@ test('A14: a repeated pre-existing line of a dependent unit counts each time', (
 
 test('A15: the reviewer gets the pre-existing failures, and the report counts them', () => {
 	const p = begin();
-	toTester(p);
-	const line =
-		'- [pre-existing] app — test — test/docs.test.mjs: ✖ docs — no touched import or read';
-	const report = tester('## Failures', line, '', 'RESULT: PASS');
-	assert.equal(resultOf(p, 'tester', report).status, 0);
-	const review = nextOf(p);
-	assert.ok(review.stdout.includes(line), review.stdout);
+	nextOf(p);
+	writeFile(p.root, 'test/docs.test.mjs', 'x\n');
+	git(p.root, ['add', '-A']);
+	git(p.root, ['commit', '-q', '-m', 'docs test']);
+	stubOutput(p, 't', 'test at test/docs.test.mjs:1:1\n✖ docs (1ms)\n', 1);
+	const review = toReview(p);
+	assert.match(review.stdout, /- \[pre-existing\] app — test — test\/docs\.test\.mjs: ✖ docs/);
 	for (const name of review.stdout.match(/^NAME: \S+/gm).map(n => n.slice(6))) {
 		resultOf(p, name, CLEAN);
 	}
