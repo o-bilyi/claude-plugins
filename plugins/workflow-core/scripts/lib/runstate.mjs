@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -18,7 +19,7 @@ export const planPath = dir => join(dir, PLAN_FILE);
 const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
-const SNAPSHOT_REFS = ['red'];
+const SNAPSHOT_REFS = ['red', 'preflight'];
 
 // The ref of a snapshot of the run. Each run has its own refs: the worktrees of a repo share them.
 // The name of an agent outside the run state: the name with a tag of the run, so that the agents of two
@@ -85,6 +86,50 @@ export function readRun(dir) {
 		return JSON.parse(readFileSync(file, 'utf8'));
 	} catch {
 		return {};
+	}
+}
+
+const LOCK_DIR = 'run.lock';
+const LOCK_WAIT_MS = 5000;
+const LOCK_STALE_MS = 30000;
+
+// The sums of the seconds, tokens and output tokens of the agents of a run.
+export function agentTotals(run) {
+	return Object.values(run.agents ?? {}).reduce(
+		(t, a) => ({
+			seconds: t.seconds + a.seconds,
+			tokens: t.tokens + a.tokens,
+			output: t.output + a.output,
+		}),
+		{ seconds: 0, tokens: 0, output: 0 }
+	);
+}
+
+// Runs `fn` while the process holds `run.lock`, so that parallel hooks do not lose each other's write.
+// The lock is a directory: `mkdir` fails when it exists. A lock older than 30 s is a dead owner's.
+export function withRunLock(dir, fn) {
+	mkdirSync(dir, { recursive: true });
+	const lock = join(dir, LOCK_DIR);
+	const until = Date.now() + LOCK_WAIT_MS;
+	for (;;) {
+		try {
+			mkdirSync(lock);
+			break;
+		} catch (err) {
+			if (err.code !== 'EEXIST') throw err;
+			if (Date.now() - statSync(lock, { throwIfNoEntry: false })?.mtimeMs > LOCK_STALE_MS) {
+				rmSync(lock, { recursive: true, force: true });
+			} else if (Date.now() > until) {
+				throw new Error(`run.lock is held: ${lock}`);
+			} else {
+				Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+			}
+		}
+	}
+	try {
+		return fn();
+	} finally {
+		rmSync(lock, { recursive: true, force: true });
 	}
 }
 
@@ -474,6 +519,8 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 		asked: Boolean(run.asked),
 		seconds: run.startedAt ? Math.round((now - Date.parse(run.startedAt)) / 1000) : null,
 		times: run.times ?? {},
+		tokens: agentTotals(run).tokens,
+		agentSeconds: agentTotals(run).seconds,
 		red: run.red ? { status: run.red.status, changed: run.red.changed ?? [] } : null,
 		cause: run.cause ? { status: run.cause.status, evidence: run.cause.evidence } : null,
 		findings: run.findings ?? [],

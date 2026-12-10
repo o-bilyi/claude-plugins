@@ -2,15 +2,7 @@
 import { findRoot, loadConfig } from './lib/config.mjs';
 import { buildModel } from './lib/model.mjs';
 import { recordEdit } from './lib/session.mjs';
-
-function readStdin() {
-	return new Promise(done => {
-		if (process.stdin.isTTY) return done('');
-		const chunks = [];
-		process.stdin.on('data', chunk => chunks.push(chunk));
-		process.stdin.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
-	});
-}
+import { readStdin } from './lib/stdin.mjs';
 
 try {
 	const payload = JSON.parse((await readStdin()) || '{}') ?? {};

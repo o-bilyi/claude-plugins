@@ -1,8 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { ICON } from './check.mjs';
-
-const SUMMARY_FILE = 'tester-summary.json';
 
 const COUNTER = { caused: 'caused', unsure: 'unsure', 'pre-existing': 'preExisting' };
 
@@ -63,6 +59,10 @@ const failureLine = ({ tag, unit, check, spec, lines, line, reason, passedOnRetr
 	return `${tag ? `[${tag}] ` : ''}${unit} — ${what}${note.map(n => ` — ${n}`).join('')}`;
 };
 
+const failureLines = summary => summary.failures.map(f => `- ${failureLine(f)}`);
+const flakyLines = summary =>
+	summary.flaky.map(f => `- ${failureLine({ ...f, tag: null, passedOnRetry: true })}`);
+
 const section = (title, items) => [`## ${title}`, '', ...(items.length ? items : ['none']), ''];
 
 // The tester report of a check report: the table, `## Failures`, `## Flaky` (only when not empty),
@@ -71,16 +71,13 @@ export function renderReport(summary, report) {
 	const rows = report.units.flatMap(unit =>
 		unit.checks.map(c => `| ${unit.name} | ${c.name} | ${ICON[c.status]} ${c.status} |`)
 	);
-	const failures = summary.failures.map(f => `- ${failureLine(f)}`);
-	const flaky = summary.flaky.map(
-		f => `- ${failureLine({ ...f, tag: null, passedOnRetry: true })}`
-	);
+	const flaky = flakyLines(summary);
 	return [
 		'| unit | check | result |',
 		'| --- | --- | --- |',
 		...rows,
 		'',
-		...section('Failures', failures),
+		...section('Failures', failureLines(summary)),
 		...(flaky.length ? section('Flaky', flaky) : []),
 		...section(
 			'Skipped',
@@ -91,18 +88,21 @@ export function renderReport(summary, report) {
 	].join('\n');
 }
 
-const summaryFile = dir => join(dir, SUMMARY_FILE);
-
-export function saveSummary(dir, summary) {
-	mkdirSync(dir, { recursive: true });
-	writeFileSync(summaryFile(dir), JSON.stringify(summary, null, 2));
-}
-
-export function readSummary(dir) {
-	const file = summaryFile(dir);
-	return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
-}
-
-export function clearSummary(dir) {
-	rmSync(summaryFile(dir), { force: true });
+// The tester result of a run, from the summary of a check report (`summary.report` is its text).
+export function testerResult(summary) {
+	const { caused, unsure, preExisting } = summary;
+	return {
+		kind: 'tester',
+		at: new Date().toISOString(),
+		result: caused || unsure ? 'FAIL' : 'PASS',
+		caused,
+		unsure,
+		preExisting,
+		table: summary.report
+			.split('\n')
+			.filter(l => l.startsWith('|'))
+			.join('\n'),
+		failures: summary.failures.map(f => ({ tag: f.tag, line: `- ${failureLine(f)}` })),
+		flaky: flakyLines(summary),
+	};
 }

@@ -12,7 +12,7 @@ The coverage report:
 
 {{coverageReport}}
 
-{{simplifier}}
+{{facts}}
 
 The test failures that the script tagged pre-existing. If the change caused one of them, list it as a
 blocking finding, with the file that the change touched:
@@ -22,5 +22,3 @@ blocking finding, with the file that the change touched:
 The disputed findings, with the evidence of the implementer:
 
 {{disputes}}
-
-When you finish, run `node "<wc>" --root "{{root}}" result {{name}} -` with your report on stdin. next waits until you run it.

@@ -1,1 +1,0 @@
-export { formatPrice } from './price';

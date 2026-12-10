@@ -1,9 +1,18 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { baselineSignature, buildInfoFile, head, parseOutput, readBaseline } from './baseline.mjs';
-import { MAX_LINES, tagFailures, tagLine, workspacePackages } from './failures.mjs';
+import {
+	MAX_LINES,
+	NO_LINK,
+	retagByReference,
+	tagFailures,
+	tagLine,
+	withoutReference,
+	workspacePackages,
+} from './failures.mjs';
 import { compareCounts, errorPath } from './parsers.mjs';
+import { withCopy } from './replay.mjs';
 import { excerpt, runCommand, safeName, withIncremental } from './run.mjs';
 import { expand, hasExt, matchesAny, missingTool } from './shell.mjs';
 import { renderReport, summarize } from './summary.mjs';
@@ -178,6 +187,22 @@ async function runCheck(model, unit, check, ctx) {
 		scope: ctx.scope,
 	};
 	const verdict = judge(check, result, judgeCtx);
+	if (ctx.reference && verdict.failures?.some(f => f.reason === NO_LINK)) {
+		// The same command at the reference: a spec that passes there is not pre-existing. Without a
+		// reference commit, or when the copy fails, such a failure is `unsure`.
+		const commit = ctx.reference[unit.repo];
+		try {
+			verdict.failures = commit
+				? await withCopy(repo.path, commit, [], async copy => {
+						const dir = join(copy, relative(repo.path, cwd));
+						const there = await runCommand(command, dir);
+						return retagByReference(verdict.failures, there.output, dir);
+					})
+				: withoutReference(verdict.failures);
+		} catch {
+			verdict.failures = withoutReference(verdict.failures);
+		}
+	}
 	// A failed test check runs one more time. The status stays `fail`: the tester decides with
 	// `retry` which failures are flaky.
 	if (ctx.retry && check.kind === 'test' && verdict.status === 'fail') {
@@ -187,7 +212,11 @@ async function runCheck(model, unit, check, ctx) {
 	return { ...base, label, mode, command, baseline: Boolean(baseline), ...verdict };
 }
 
-async function checkUnit(model, unit, { stop, touchedResult, kinds, retry, dependentOf, scope }) {
+async function checkUnit(
+	model,
+	unit,
+	{ stop, touchedResult, kinds, retry, dependentOf, scope, reference }
+) {
 	const repo = model.repos[unit.repo];
 	const fp = fingerprint(model, unit, touchedResult);
 	const file = fpFile(repo, unit.name);
@@ -202,6 +231,7 @@ async function checkUnit(model, unit, { stop, touchedResult, kinds, retry, depen
 		retry,
 		dependent: Boolean(dependentOf),
 		scope,
+		reference,
 	};
 	const checks = [];
 	const selected = unit.checks.filter(
@@ -237,6 +267,7 @@ export async function runChecks(
 		kinds = null,
 		retry = false,
 		also = [],
+		reference = null,
 	} = {}
 ) {
 	const touchedResult = touched(model, { sinceBase, only });
@@ -269,6 +300,7 @@ export async function runChecks(
 				kinds,
 				retry,
 				scope,
+				reference,
 				dependentOf: dependentOf.get(unit.name),
 			})
 		)

@@ -91,23 +91,19 @@ Git always runs per repo: `git -C <repo> …`.
    - For `ste100`, add `"writing": {"style": "ste100"}`. If the project has a writing guide, add its path as
      `writing.guide`.
 
-9. **Reviewers:** ask if the user wants the `workflow-core:simplifier` reviewer. It looks only for code
-   that the change can remove. If yes, add `{"agent": "workflow-core:simplifier", "paths": [""]}` to
-   `reviewers`.
+9. **Docs** (optional): ask if the project keeps docs that must follow the code. If not, skip this step,
+   and leave `docs` out. If yes, look for area or feature docs: `docs/`, ADR folders, and files with
+   `code_paths` frontmatter. Then add a `docs` section:
+   - `areas`: the glob of the docs that tell how things work now. Each one lists its code in a
+     `code_paths` frontmatter list.
+   - `changes` and `newChange`: the folder of the records for each change, and the files that a new
+     record needs, for example `["README.md", "adr/*.md"]`.
+   - `guide`: the file with the rules for writing docs.
+   - `ignore`: globs that never need docs, for example tests, lockfiles and generated code.
+   - `mode` (`warn` or `require`) and `enforceAt` (`pr` or `commit`).
+   - Suggest `requireCoverage: false` while some code has no area doc.
 
-10. **Docs** (optional): ask if the project keeps docs that must follow the code. If not, skip this step,
-    and leave `docs` out. If yes, look for area or feature docs: `docs/`, ADR folders, and files with
-    `code_paths` frontmatter. Then add a `docs` section:
-    - `areas`: the glob of the docs that tell how things work now. Each one lists its code in a
-      `code_paths` frontmatter list.
-    - `changes` and `newChange`: the folder of the records for each change, and the files that a new
-      record needs, for example `["README.md", "adr/*.md"]`.
-    - `guide`: the file with the rules for writing docs.
-    - `ignore`: globs that never need docs, for example tests, lockfiles and generated code.
-    - `mode` (`warn` or `require`) and `enforceAt` (`pr` or `commit`).
-    - Suggest `requireCoverage: false` while some code has no area doc.
-
-11. **Write and check:** write `.claude/workflow.config.json` with tabs. Start from
+10. **Write and check:** write `.claude/workflow.config.json` with tabs. Start from
     `${CLAUDE_PLUGIN_ROOT}/templates/workflow.config.json`, and remove the empty parts.
     - Run `node "<wc>" doctor` and `node "<wc>" table`.
     - Fix each validation error, and run them again.

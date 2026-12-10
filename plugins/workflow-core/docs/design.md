@@ -56,8 +56,8 @@ The config must have `"version": 1`. For other files, `wc.mjs` exits 3 and tells
 decisions.
 
 - **Unit.** A unit must have a `dir`. The `triggers` are path prefixes from the project root. The
-  default is `<dir>/`, and `""` means the whole repo. `notes` is text for the planner and the tester,
-  for example "also verify web when an API type changes". `dependsOn` names the units that a unit uses.
+  default is `<dir>/`, and `""` means the whole repo. `notes` is text for the planner,
+  for example "also verify web when an API type changes". The planner writes it as an `Also check: web` plan line, and `next` gives it to `check --also`. `dependsOn` names the units that a unit uses.
   A change in one of them makes `check` also check the unit, with full commands; the Stop hook leaves
   dependents out because full runs on each stop are too slow. A dependent unit has no touched files, so
   without a baseline every error in it counts, with a warning. We chose an explicit list over reading
@@ -81,7 +81,7 @@ decisions.
 - **Writing.** `writing.style` is `plain` (default) or `ste100`. `writing.guide` is an optional path to
   the writing rules of the project. Section 9 tells how the agents use it.
 
-**Which command runs.** Verify, the tester and the Stop hook use the same rule:
+**Which command runs.** Verify, `next` and the Stop hook use the same rule:
 
 | Check                    | With a baseline for this check                                                  | Without a baseline                                                                   |
 | ------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -93,7 +93,7 @@ lint files that `run` does not cover.
 
 `check --kind <kind>[,<kind>]` runs only the checks of the kinds in the list. A run with `--kind` does not read or write the
 fingerprint of the Stop hook. `check --retry` runs a failed test check one more time. The status stays
-`fail`, and `retry` gives the result of the second run. The tester uses it for the flaky check.
+`fail`, and `retry` gives the result of the second run. `next` and `verify` use it for the flaky check.
 
 ### 3.1 Parsers and error identity
 
@@ -152,7 +152,7 @@ outside the plan. In a quick run, any dependency change prints `MODE: full`, bec
 none. The tool finds the manifest by its file name, so it needs no language setting.
 
 **Diffstat.** `diffstat [--since-base]` counts the added and deleted lines per repo. It also counts the
-lines of untracked files. The report and the simplifier compare it with the size estimate of the plan.
+lines of untracked files. The report and the reviewer compare it with the size estimate of the plan.
 
 `baseline save` stores the content of each dirty file in the git object database. Thus `diffstat` counts
 a file that was dirty before the task from that content, not from `HEAD`. With `--since-base`, it counts
@@ -170,8 +170,8 @@ when it finds an issue. The tests of the plugin use `--strict` on its own prompt
 `feature-workflow` runs each phase from the main session. Subagents cannot start subagents, and their
 questions do not always reach the user. `wc.mjs next` makes each decision of the run: it prints one
 action with a `WHY:` line, and the skill does that action. The skill is a short loop: the model follows
-the action, not its own judgment. Each agent records its own result with `wc.mjs result`, and `next`
-reads it from `run.json`.
+the action, not its own judgment. The hooks record the result of each agent (`result` is the manual fallback),
+and `next` reads it from `run.json`.
 
 0. **Start.** The skill runs `doctor` and `writing`. Then it reads the run state (section 7). If a run is
    open, the skill runs `next`. An old run (0.21.0 or older) makes `next` exit 1, and the user runs
@@ -195,13 +195,13 @@ reads it from `run.json`.
 4. **Implement.** A full plan with more than five steps has a `## Tasks` part (`T1: S1, S2`). For each
    task, `next` starts a fresh `implementer-Tn`, which does only the steps of its task. The implementer
    runs `state step <Sn> done` after each step. In the fix rounds of the task, `next` sends a message
-   to the same agent. Then the tester runs for that task, and after each fix round. A plan
+   to the same agent. Then `next` runs the checks for that task, and after each fix round. A plan
    without tasks is one task, with one `implementer`. A bug fix is a tests-first run: T1 writes the test, and `red` runs after it. A task line
    of a tests-first plan can name the criteria that the task makes pass (`T2: S2 (A1)`). A criterion
    that no task names belongs to the last task. The tests of later tasks fail by design. So before the
-   last task, the tester runs only `--kind typecheck,lint,other`. `next` runs the criterion tests of
-   the done tasks itself: the script decides which tests must pass, not the tester.
-5. **Test.** `tester` runs `wc.mjs check` for the touched units. The script tags each failure and writes the report (`summary.report`):
+   last task, `next` runs only `--kind typecheck,lint,other`. It also runs the criterion tests of
+   the done tasks: the script decides which tests must pass.
+5. **Test.** `next` runs `wc.mjs check --retry` for the touched units, with a Bash timeout of 600000 ms, and records the `tester` result itself. No agent runs the checks. The script tags each failure and writes the report (`summary.report`):
 
    | Tag            | Parser check, with a baseline | Parser check, without a baseline                                | Tests and parser-less checks (script)           |
    | -------------- | ----------------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
@@ -209,17 +209,21 @@ reads it from `run.json`.
    | `unsure`       | –                             | an untouched line in a file that imports a touched file or unit | the spec imports or reads a touched file        |
    | `pre-existing` | in the baseline (script)      | every other untouched line (script)                             | the spec does not import or read a touched file |
 
-   The tester copies the report. `result tester` compares it with the summary that `check` saved, and
-   refuses a changed line. The reply ends with `RESULT: PASS` or `RESULT: FAIL (<c> caused, <u> unsure, <p> pre-existing)`.
+   `next` keeps the report in `run.json`. It ends with `RESULT: PASS` or `RESULT: FAIL (<c> caused, <u> unsure, <p> pre-existing)`.
    PASS means no `caused` and no `unsure` failures. A spec reads a touched file when a quoted path in
    it, with a `/`, is the end of the path of that file (`'docs/a.md'`). The reviewer prompt lists the
    `pre-existing` failures, and the reviewer blocks on one that the change caused.
 
-   The tester runs `check --retry`. An `unsure` failure that passes the second time goes in the
+   A failure of a test that no touched file reaches could be `pre-existing` by mistake. So `check`
+   runs the same command once at a reference commit (the preflight snapshot in a run, the merge base
+   with `--since-base`, else `HEAD`). A spec that fails there with the same test names stays
+   `pre-existing`, and one that passes there becomes `unsure`.
+
+   `check --retry` runs a failed test again. An `unsure` failure that passes the second time goes in the
    `## Flaky` section. It is not a failure, and the skill does not send it to the implementer. A
    `caused` failure stays `caused`, because the change can make a test fail only sometimes.
 
-6. **Scope.** After the last task passes, `next` runs the tester, `red` (tests-first), `coverage` and
+6. **Scope.** After the last task passes, `next` runs the checks, `red` (tests-first), `coverage` and
    `scope` against the plan of the run.
 7. **Review.** `next` prints one `ACTION: agents` for all reviewers, so that they run in parallel. These are the
    generic `reviewer` and each agent in `reviewers[]` whose paths match. Each reviewer gets the plan and
@@ -229,8 +233,8 @@ reads it from `run.json`.
    reviewer, for example `reviewer B1`. When all results are in, `next` records the pass.
    "Should fix" findings go in the report and never start a round. A fresh `implementer-fix` gets the
    blocking findings. Later review rounds go to it with a message.
-9. **Loop.** `caused` or `unsure` failures go to the implementer, then the tester runs again. A
-   `BLOCKING` review goes to the implementer, then the tester and the reviewers run again. `next` counts
+9. **Loop.** `caused` or `unsure` failures go to the implementer, then the checks run again. A
+   `BLOCKING` review goes to the implementer, then the checks and the reviewers run again. `next` counts
    the rounds, and `process.maxRounds` alone ends a loop. `next` asks the user in these cases:
    - the run has no more rounds;
    - a reviewer confirms a dispute, or lists a disputed finding again without `confirms` (see Disputes
@@ -270,19 +274,19 @@ schema, no security or authorization, and no dependencies. The user starts it wi
 
 Quick mode asks two questions or fewer. Its plan has the files, the steps, the reuse map, the acceptance
 criteria, the out-of-scope list and the `## Execution` section. It keeps preflight, the implementer, the
-tester, the round limit and the review loop with only the generic reviewer. When the change becomes
+checks, the round limit and the review loop with only the generic reviewer. When the change becomes
 larger, `scope` changes the run to full mode. `next` tells the user and continues in full mode.
 
 ### 5.2 Verify
 
-`/workflow-core:verify` does not run `check` itself. It starts the tester in "since base" mode, so the
-touched files are the whole branch against its base, and shows the tester's report. We used to have a
-lighter skill that ran `check --since-base` and printed its Markdown. It had no retry and no `unsure`
-tag. It could hide a caused error in an untouched file, and it could fail on an old broken test.
+`/workflow-core:verify` runs `check --since-base --retry --report` and shows the report, so the touched
+files are the whole branch against its base. No agent runs it. We used to have a lighter skill that ran
+`check --since-base` and printed its Markdown. It had no retry and no `unsure` tag. It could hide a
+caused error in an untouched file, and it could fail on an old broken test.
 
-Now the script tags the raw test failures (`failures` in `check --json`) and the untouched lines (`tags`), counts them and writes the report (`summary`). The tester copies it. One agent for the report is worth the cost. The tester evals on haiku take 6.3 s at
-the median (p90 10 s, 4 turns, about $0.002 at API prices). The main session also gets a shorter text:
-the report (about 120 tokens at the median) instead of the check output.
+The script tags the raw test failures (`failures` in `check --json`) and the untouched lines (`tags`),
+counts them and writes the report (`summary`). A tester agent only copied that report, so 0.26.0 removed
+it: `next` runs the checks itself, and the main session gets the same short report.
 
 ### 5.3 Commit and learn
 
@@ -321,7 +325,7 @@ line for each automatic criterion: `A1 Expect: <text>`, or `A5 (holds)` for a cr
 before the change. The plan also has a `## Tasks` part. T1 has only the steps that write the tests and
 the empty stubs (new exports with their signatures and no logic).
 
-After T1, `next` runs `red` instead of the tester. The first call needs each `Expect:` test to fail
+After T1, `next` runs `red` instead of the checks. The first call needs each `Expect:` test to fail
 with its text and no load error, and each `(holds)` test to pass. The Expect text must be in the
 failure text, not only in the test name, a stack frame or a code frame.
 
@@ -334,7 +338,7 @@ script replays the tests. At the first call, it saves a snapshot commit of the w
 the work tree, the index, `HEAD` and the branches do not change. The script also keeps the hash of
 each touched test file, and lists the other touched files, which the reviewer checks as stubs.
 
-After the final tester PASS, `red` runs again. It makes a temporary git worktree of the snapshot, copies
+After the final PASS of the checks, `red` runs again. It makes a temporary git worktree of the snapshot, copies
 the current test files into it, and removes the test files that are now deleted. It links the ignored
 dependency dirs (`node_modules`, `.venv`, `venv`, `.pnp.cjs`, `.pnp.loader.mjs`) at any depth. It does
 not link `dist`, `build` or `.next`.
@@ -365,13 +369,13 @@ Skipped and todo tests do not count as run.
 
 ### 5.5 Acceptance criteria coverage
 
-After the last tester pass and before the review pass, `next` runs `coverage`. It lists the acceptance criteria of the plan that no touched test names.
+After the last PASS of the checks and before the review pass, `next` runs `coverage`. It lists the acceptance criteria of the plan that no touched test names.
 It reads the touched test files (by path: a test dir, or a name such as `a.test.ts`, `a_test.go` or
 `test_a.py`) and looks for the ID of each criterion, such as `A1`. The implementer puts the ID in the
 name of the test that checks the criterion. A criterion with "(manual)" after its ID needs no test, and
 the report lists it for the user.
 
-The problem it solves: a tester PASS means that the checks are green, not that the new behavior has a
+The problem it solves: a PASS of the checks means that the checks are green, not that the new behavior has a
 test. A first version blocked: each criterion without a named test printed `NEXT: fix` and cost a round.
 That judged the name, not the test. A test that checks A2 under another name cost a round for a rename,
 and it pushed the implementer to write one test for each criterion when one test can check three. Both
@@ -390,6 +394,8 @@ missing.
 | PostToolUse `Edit\|Write\|NotebookEdit` | track-edit     | append the edited path to `sessions/<session_id>` of its repo; never blocks                                   |
 | Pre/PostToolUse `Bash`                  | track-bash     | snapshot of the changed files before the command; after it, append and format each changed file; never blocks |
 | Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output    |
+| PreToolUse `SubagentHandback`           | agent-hook     | auto mode: record the report with `recordResult`; deny a bad report                                           |
+| SubagentStop                            | agent-hook     | record tokens and duration; outside auto mode, also record and check the report                               |
 | SessionStart                            | session-start  | one line per repo: `branch=… changed=N baseline=yes/no`; one line for an open workflow run                    |
 
 - The Stop hook checks only the edits of the session. Thus the uncommitted work of the user never blocks
@@ -398,10 +404,10 @@ missing.
   the changed files of each repo and their hashes before the command, and compares after it. A
   snapshot costs about 55 ms with 100 changed files, and 105 ms in a repo of 20,000 files. Commands
   that only read (`git status`, `grep`, `ls`, `cat`, `wc.mjs`) get no snapshot. A command with
-  `run_in_background` changes files after the hook runs, so the tester finds those changes. An edit of
+  `run_in_background` changes files after the hook runs, so the checks find those changes. An edit of
   another session during the command also counts for this session: then the Stop hook checks one file
   too many.
-- The Stop hook and the tester share a fingerprint, so each state gets one check.
+- The Stop hook and the checks share a fingerprint, so each state gets one check.
 - Guard globs are relative to the project root, and they support `*`, `**` and `?`. `when: "tracked"`
   blocks only files that git tracks. Thus the agents can still create new files.
 - The guard tests a command regex on each segment of the command. The segments are split on newlines,
@@ -438,7 +444,7 @@ For each repo, the state is under `$(git -C <repo> rev-parse --git-path workflow
 baseline/dirty                     "<sha1> <path>" for files dirty at preflight
 baseline/meta.json                 when it was saved, HEAD, per-check counts or skip reasons
 baseline/<unit>/<check>.errors     error lines at preflight, with counts
-checked/<unit>.fp                  fingerprint of the last passing state (Stop hook and tester)
+checked/<unit>.fp                  fingerprint of the last passing state (Stop hook and checks)
 sessions/<session_id>              repo-relative paths the session edited (Stop hook scope)
 tsbuildinfo/<unit>/<check>         incremental tsc state
 run.json                           the open workflow run: mode, kind, engine, phase, stage, round, roundsTotal, task, steps, events, pass, plan, branches, findings, results, phase times, red
@@ -482,9 +488,7 @@ for several clones, but nobody used more clones, so we removed it.
 | -------------------------------------------- | ------------------- | --------------------------- | ---------------------------- |
 | planner (procedure the main session follows) | opus                | read-only + AskUserQuestion | plan parts below             |
 | implementer                                  | sonnet              | edit                        | prohibitions below; fix mode |
-| tester                                       | haiku               | read-only + Bash            | `RESULT:` line               |
 | reviewer                                     | sonnet              | read-only + Bash            | `REVIEW:` line               |
-| simplifier (optional reviewer)               | sonnet              | read-only + Bash            | `REVIEW:` line               |
 | documenter                                   | sonnet              | edit                        | `DOCS:` line                 |
 
 **Planner.** The main session follows `agents/planner.md`. It reads `CLAUDE.md`, the `.claude/rules/` of
@@ -537,13 +541,11 @@ own agent.
 Then it checks correctness, data, contracts, security, tests, structure, reuse, conventions and writing.
 Each finding has an ID and a `path:line`.
 
-**Simplifier.** This optional reviewer looks only for code that the change can remove or make simpler.
-It looks for duplicates, code that a library already does, unused options, wrappers with one caller,
-checks for impossible states and dead code. It compares the diffstat with the size estimate. A finding
-blocks only when no plan step needs that code. `/workflow-core:init` can add it to `reviewers[]`.
-
-When the simplifier runs, the generic reviewer checks only the duplicates of its reuse item. Thus the
-two reviewers do not report the same finding.
+**Script facts.** There is no simplifier agent. Before the review, `next` runs `scripts/lib/duplicates.mjs`
+on the JS/TS files of the change. It finds added function bodies of five or more lines that another file
+already has. It also finds exports that the change adds and no other file names. The reviewer gets both lists as
+facts, and its reuse rules cover libraries, impossible states and long forms. Each added duplicate is
+also a blocking finding `script D<n>` in the category `reuse`. The implementer can dispute it.
 
 ## 9. Writing style
 
@@ -568,7 +570,7 @@ agent layer has evals in `evals/`. An eval is a fixture scenario with a known an
 it several times per model. The evals cover only what the model decides. Evals call the real `claude`
 CLI, so they run on demand, never in CI.
 
-All suites use `evals/lib/suite.mjs`. The tester gives its own case check, setup and grading. A case has
+All suites use `evals/lib/suite.mjs`. A case has
 a `repo/`, a `prompt.md` and a `case.json` with graders. It
 can also have a `change/` that the suite copies after the first commit, and a `reference-output.md`.
 `--dry-run reference` checks the graders against the reference output. `--dry-run baseline` checks that
@@ -592,23 +594,10 @@ test.
 duplicate validation, a missing owner check, a file outside the plan and a swallowed error. It must
 report a speculative option, and it must say CLEAN for a clean change.
 
-**Simplifier** (5 cases × 3 runs, sonnet). It must name a copied helper, block a one-caller wrapper, and
-report checks for a state that cannot occur. It must say CLEAN for a clean change and for an option that
-the plan asks for.
-
 **Planner** (5 cases × 2 runs, opus). The planner must find the existing helper, the reference
 implementation, the no-code option and the standard-library answer. It must ask about a policy that the
 code does not answer. Each plan must have acceptance criteria, an out-of-scope list and the exact
 `## Execution` section, and the planner must change no files.
-
-**Tester** (15 cases on the real `wc.mjs check`, with stubbed tsc and eslint and real `node --test`).
-The suite measures false PASS (must be 0), tag accuracy (target 90% or more) and the exact `RESULT:`
-format (100%). In the first run, both models had 0 false PASS and 98% tag accuracy. Some replies had text
-after the `RESULT:` line, or a report in a code fence. Thus `agents/tester.md` got an explicit format
-rule. After that, haiku passed 65 of 65 runs on each metric, so the tester stays on haiku. 0.14.0 adds
-two cases for `check --retry`, where a test times out on the first run and passes on the second.
-`flaky-unsure` is a spec that imports the touched file: it goes under `## Flaky`, and the result is
-PASS. `flaky-caused` is a touched spec: it stays `caused`, with "passed on retry".
 
 ## Appendix: example configs
 

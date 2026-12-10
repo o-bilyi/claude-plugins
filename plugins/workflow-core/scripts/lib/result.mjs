@@ -1,6 +1,5 @@
 import { rootCause } from './plan.mjs';
-import { addEvent, innerName, readPlan, readRun, writeRun } from './runstate.mjs';
-import { readSummary } from './summary.mjs';
+import { addEvent, innerName, readPlan, readRun, withRunLock, writeRun } from './runstate.mjs';
 
 const CATEGORIES = [
 	'plan',
@@ -18,8 +17,6 @@ const REQUIRED_SECTIONS = ['Steps', 'Reused', 'Duplication found', 'Uncertaintie
 const SECTIONS = [...REQUIRED_SECTIONS, 'Disputed findings'];
 
 const TAILS = {
-	tester:
-		'The last line of the report is `RESULT: PASS` or `RESULT: FAIL (<c> caused, <u> unsure, <p> pre-existing)`. Put nothing after it.',
 	reviewer:
 		'Each finding is `- B1 [<category>] <path:line> — <problem> — <scenario> — <fix>` (`F1` under "## Should fix"). The last line is `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.',
 	implementer: `The report has the sections ${REQUIRED_SECTIONS.map(s => `**${s}**`).join(', ')}, and **Disputed findings** in a fix round. Each dispute is \`- <id> — <evidence> — <why the finding is wrong>\`. An optional \`Stop: plan change — <reason>\` or \`Stop: wrong test — <reason>\` line makes the user decide. A bug T1 report with a hypothesis also has \`Root cause: confirmed|refuted — <path>:<line> — <evidence>\`.`,
@@ -36,7 +33,7 @@ const kindOf = name => {
 
 // A name with no `:` that the run awaits is that agent. Else the name is an agent type, and it works
 // when the run awaits exactly one agent of that type.
-function resolveName(name, awaiting) {
+export function resolveName(name, awaiting) {
 	if (!name.includes(':') && awaiting.includes(name)) return name;
 	const type = short(name);
 	const same = awaiting.filter(n => short(n) === type || short(n).startsWith(`${type}-`));
@@ -61,49 +58,6 @@ function part(text, heading) {
 }
 
 const lastLine = text => text.trimEnd().split('\n').pop().trim();
-
-function parseTester(text, dir) {
-	const m = lastLine(text).match(
-		/^RESULT: (?:PASS|FAIL \((\d+) caused, (\d+) unsure, (\d+) pre-existing\))$/
-	);
-	if (!m) throw new FormatError('the last line is not a RESULT line');
-	const saved = readSummary(dir);
-	if (!saved) throw new FormatError('there is no saved summary: run `check --json` first');
-	if (lastLine(text) !== saved.result) {
-		throw new FormatError(
-			`the RESULT line differs from the saved summary. The right line is: ${saved.result}`
-		);
-	}
-	const lines = part(text, 'Failures') ?? [];
-	const want = (part(saved.report, 'Failures') ?? []).sort();
-	if (want.join('\n') !== [...lines].sort().join('\n')) {
-		throw new FormatError(
-			`the "## Failures" lines differ from the saved summary. Copy the report of \`check --json\` (\`summary.report\`) exactly:\n${saved.report}`
-		);
-	}
-	const failures = lines.map(line => ({
-		tag: line.match(/^- \[([\w-]+)\]/)?.[1] ?? null,
-		line,
-	}));
-	const sent = failures.filter(f => ['caused', 'unsure'].includes(f.tag)).length;
-	if (Number(m[1] ?? 0) + Number(m[2] ?? 0) > sent) {
-		throw new FormatError(
-			'the RESULT line counts more caused and unsure failures than the "## Failures" part lists as `- [caused] …` or `- [unsure] …`'
-		);
-	}
-	return {
-		result: m[1] === undefined ? 'PASS' : 'FAIL',
-		caused: Number(m[1] ?? 0),
-		unsure: Number(m[2] ?? 0),
-		preExisting: Number(m[3] ?? failures.filter(f => f.tag === 'pre-existing').length),
-		table: text
-			.split('\n')
-			.filter(l => l.startsWith('|'))
-			.join('\n'),
-		failures,
-		flaky: part(text, 'Flaky') ?? [],
-	};
-}
 
 function parseReview(text) {
 	const m = lastLine(text).match(/^REVIEW: (?:CLEAN|BLOCKING \((\d+)\))$/);
@@ -190,20 +144,20 @@ function parseImplementer(text, { needsCause }) {
 	};
 }
 
-// Parses and records the report of one agent in the run. Returns the exit code.
+// Parses and records the report of one agent in the run. Returns the exit code, the name that it
+// recorded and the message for the caller to print.
 export function recordResult(dir, name, text) {
-	const run = readRun(dir);
-	if (!run.phase) {
-		console.log('no run: nothing recorded');
-		return 0;
-	}
-	try {
-		const resolved = resolveName(innerName(run, name), run.awaiting ?? []);
-		const kind = kindOf(resolved);
-		const parsed =
-			kind === 'tester'
-				? parseTester(text, dir)
-				: kind === 'reviewer'
+	return withRunLock(dir, () => {
+		const run = readRun(dir);
+		if (!run.phase) return { code: 0, name, message: 'no run: nothing recorded' };
+		try {
+			const resolved = resolveName(innerName(run, name), run.awaiting ?? []);
+			const kind = kindOf(resolved);
+			if (kind === 'tester') {
+				throw new FormatError('the script records the tester result; no agent reports it');
+			}
+			const parsed =
+				kind === 'reviewer'
 					? parseReview(text)
 					: parseImplementer(text, {
 							needsCause:
@@ -212,15 +166,22 @@ export function recordResult(dir, name, text) {
 								!run.cause &&
 								Boolean(rootCause(readPlan(dir))?.hypothesis),
 						});
-		run.results = { ...run.results, [resolved]: { kind, at: new Date().toISOString(), ...parsed } };
-		run.awaiting = (run.awaiting ?? []).filter(n => n !== resolved);
-		addEvent(run, 'result', resolved);
-		writeRun(dir, run);
-		console.log(`Recorded the result of ${resolved}.`);
-		return 0;
-	} catch (err) {
-		if (!(err instanceof FormatError)) throw err;
-		console.error(`result ${name}: ${err.message}\nExpected: ${TAILS[kindOf(name)]}`);
-		return 1;
-	}
+			run.results = {
+				...run.results,
+				[resolved]: { kind, at: new Date().toISOString(), ...parsed },
+			};
+			run.awaiting = (run.awaiting ?? []).filter(n => n !== resolved);
+			addEvent(run, 'result', resolved);
+			writeRun(dir, run);
+			return { code: 0, name: resolved, message: `Recorded the result of ${resolved}.` };
+		} catch (err) {
+			if (!(err instanceof FormatError)) throw err;
+			const tail = TAILS[kindOf(name)];
+			return {
+				code: 1,
+				name,
+				message: `result ${name}: ${err.message}${tail ? `\nExpected: ${tail}` : ''}`,
+			};
+		}
+	});
 }

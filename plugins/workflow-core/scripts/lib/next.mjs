@@ -2,12 +2,23 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentModel } from './config.mjs';
+import { runChecks } from './check.mjs';
 import { coverage, renderCoverage } from './coverage.mjs';
-import { criteriaUpTo, needsTestsFirst, rootCause, stepIds, tasks, testsFirst } from './plan.mjs';
+import { duplicates, unusedExports } from './duplicates.mjs';
+import {
+	alsoCheck,
+	criteriaUpTo,
+	needsTestsFirst,
+	rootCause,
+	stepIds,
+	tasks,
+	testsFirst,
+} from './plan.mjs';
 import { branchTicket, preflight } from './preflight.mjs';
 import { fill } from './prompts.mjs';
 import { buildReport, reportFile } from './report.mjs';
 import { renderRed, runCriteria, runRed } from './red.mjs';
+import { snapshotTree } from './replay.mjs';
 import {
 	addEvent,
 	addNote,
@@ -21,12 +32,13 @@ import {
 	readRun,
 	recordDisputes,
 	recordReview,
+	snapshotRef,
 	startTask,
 	switchMode,
 	writeRun,
 } from './runstate.mjs';
 import { matchedReviewers, renderScope, scope } from './scope.mjs';
-import { clearSummary } from './summary.mjs';
+import { testerResult } from './summary.mjs';
 import { touched } from './touched.mjs';
 
 const WC = fileURLToPath(new URL('../wc.mjs', import.meta.url));
@@ -43,6 +55,7 @@ const VALID = {
 	preflight: ['continue', 'stop'],
 	plan: ['continue', 'stop'],
 	test: ['continue', 'stop'],
+	check: ['continue', 'stop'],
 	cause: ['continue', 'stop'],
 	red: CHOICES,
 	round: CHOICES,
@@ -89,9 +102,6 @@ function brief(c, run, name, text) {
 	].join('\n');
 }
 
-const resultLine = (c, name) =>
-	`When you finish, run \`node "${WC}" --root "${c.model.root}" result ${name} -\` with your report on stdin. next waits until you run it.`;
-
 // `prompt` is a function of the run: the start is in the events before the prompt names the agent.
 function sendAgent(c, run, { agent, name, stage, why, prompt, message }) {
 	Object.assign(run, { stage, awaiting: [name], message });
@@ -118,7 +128,7 @@ function sendMessage(c, run, { name, stage, why, text }) {
 		'message',
 		{ TO: to },
 		why,
-		`MESSAGE:\n${brief(c, run, name, text)}\n\n${resultLine(c, to)}\n\nSend this with SendMessage to ${to}. If that agent is lost, run \`node "${WC}" next --fresh\`.`
+		`MESSAGE:\n${brief(c, run, name, text)}\n\nSend this with SendMessage to ${to}. If that agent is lost, run \`node "${WC}" next --fresh\`.`
 	);
 }
 
@@ -152,7 +162,6 @@ const repoLines = model =>
 
 const promptBase = (c, run) => ({
 	wc: WC,
-	root: c.model.root,
 	planFile: planPath(c.dir),
 	repos: repoLines(c.model),
 	dirty: (run.dirty ?? []).join(', ') || 'none',
@@ -186,7 +195,6 @@ function startImplementer(c, id) {
 
 // A new agent for a lost one: it gets its start prompt, the finished steps and the open message.
 function startFresh(c, run) {
-	if (run.stage === 'test') return startTester(c, run);
 	if (run.stage === 'review') return startLostReviewers(c, run);
 	const [name] = run.awaiting;
 	const text = run.message?.text && brief(c, run, name, run.message.text);
@@ -205,25 +213,38 @@ function startFresh(c, run) {
 }
 
 // A task before the last one of a tests-first run: the tests of later tasks still fail by design. The
-// tester runs only the checks that are not tests, and `next` runs the criterion tests of the done tasks.
+// check runs only the checks that are not tests, and `next` runs the criterion tests of the done tasks.
 function midTask(c, run) {
 	if (!c.list.length || !needsTestsFirst(c.config, run.mode, run.kind)) return false;
 	return run.task !== 'final' && run.task !== c.list.at(-1).id;
 }
 
-function startTester(c, run) {
-	clearSummary(c.dir);
-	const expected = midTask(c, run)
-		? `\nTask ${run.task} is not the last task of a tests-first run: the tests of later tasks still fail. Add \`--kind typecheck,lint,other\` to \`check\`. The script runs the tests of this task.\n`
-		: '';
-	return sendAgent(c, run, {
-		agent: 'tester',
-		name: 'tester',
-		stage: 'test',
-		why: `${run.task ?? 'the plan'} is implemented: the tester runs the checks`,
-		prompt: r =>
-			fill('tester', { name: outerName(r, 'tester'), wc: WC, root: c.model.root, expected }),
+// Runs the checks of the change and records the result as the tester result. `checkStartedAt` marks a
+// check that has no end: a next call that finds it asks the user and does not run the checks again.
+async function runTester(c, run) {
+	if (run.checkStartedAt) {
+		return ask(
+			c,
+			run,
+			'check',
+			`No result: the checks did not end. They started at ${run.checkStartedAt}, and they may take longer than the 600000 ms limit of one Bash call. Run \`node "${WC}" check --retry --report\` by hand and show the report to the user.`,
+			'a check that did not end could loop: the user decides'
+		);
+	}
+	run.checkStartedAt = new Date().toISOString();
+	writeRun(c.dir, run);
+	const { summary } = await runChecks(c.model, {
+		retry: true,
+		kinds: midTask(c, run) ? ['typecheck', 'lint', 'other'] : null,
+		also: alsoCheck(c.plan),
+		reference: run.reference,
 	});
+	const current = readRun(c.dir);
+	delete current.checkStartedAt;
+	current.results = { ...current.results, tester: testerResult(summary) };
+	addEvent(current, 'check', summary.result);
+	writeRun(c.dir, current);
+	return afterTester(c, current);
 }
 
 // The task is done: the next task starts. After the last task, the final check starts.
@@ -305,7 +326,7 @@ async function afterImplementer(c, run) {
 	if (stopped !== null) return stopped;
 	const first = c.list[0]?.id;
 	if (!first || run.task !== first || !needsTestsFirst(c.config, run.mode, run.kind)) {
-		return startTester(c, run);
+		return runTester(c, run);
 	}
 	if (run.kind === 'bug' && rootCause(c.plan)?.hypothesis && !run.cause) {
 		run.cause = run.results[implementerName(run.task)].rootCause;
@@ -332,7 +353,7 @@ async function afterTester(c, run) {
 			c,
 			run,
 			lines.join('\n'),
-			'the tester found failures that the change caused',
+			'the checks found failures that the change caused',
 			stage
 		);
 	}
@@ -367,10 +388,24 @@ const disputeLines = run =>
 		.filter(f => f.disputed && f.pass === run.pass)
 		.map(f => `- ${f.id} (${f.path}): ${f.disputed.evidence}`);
 
+function renderFacts({ duplicates: dups, unusedExports: unused }) {
+	const lines = [
+		...dups.map(
+			d => `- duplicate: ${d.name} (${d.path}:${d.line}) has the same body as ${d.other}`
+		),
+		...unused.map(
+			u => `- unused export: ${u.name} (${u.path}:${u.line}) is named in no other file`
+		),
+	];
+	if (!lines.length) return 'The script found no duplicate function bodies and no unused exports.';
+	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export.\n${lines.join('\n')}`;
+}
+
 // The reviewers of the pass: `reviewer`, and in full mode each matched reviewer of the config. A name
 // that repeats gets a number, so that `result` can tell the agents apart.
 function reviewerBlocks(c, run) {
-	const found = scope(c.model, touched(c.model), c.plan, { mode: run.mode });
+	const changed = touched(c.model);
+	const found = scope(c.model, changed, c.plan, { mode: run.mode });
 	if (found.quickExceeded) switchMode(c.dir, 'full');
 	const current = readRun(c.dir);
 	const agents = [
@@ -386,6 +421,10 @@ function reviewerBlocks(c, run) {
 	}
 	const disputes = disputeLines(current);
 	const preExisting = preExistingLines(current);
+	const facts = {
+		duplicates: duplicates(c.model, changed),
+		unusedExports: unusedExports(c.model, changed),
+	};
 	const blocks = agents.map((agent, n) => ({
 		name: names[n],
 		text: [
@@ -396,11 +435,10 @@ function reviewerBlocks(c, run) {
 			fill('reviewer', {
 				name: outerName(current, names[n], 1),
 				wc: WC,
-				root: c.model.root,
 				planFile: planPath(c.dir),
 				scopeReport: renderScope(found),
 				coverageReport: renderCoverage(coverage(c.model, c.plan)),
-				simplifier: names.includes('simplifier') ? 'The simplifier also reviews this change.' : '',
+				facts: renderFacts(facts),
 				preExisting: preExisting.length ? preExisting.join('\n') : 'none',
 				disputes: disputes.length
 					? `${disputes.join('\n')}\nIf you still find a disputed finding wrong in the code, list it again and end its line with \`(confirms <id>)\` and your new evidence.`
@@ -408,7 +446,7 @@ function reviewerBlocks(c, run) {
 			}),
 		].join('\n'),
 	}));
-	return { current, names, blocks };
+	return { current, names, blocks, facts };
 }
 
 function showAgents(blocks, why) {
@@ -421,8 +459,9 @@ function showAgents(blocks, why) {
 }
 
 function startReview(c, run) {
-	const { current, names, blocks } = reviewerBlocks(c, run);
+	const { current, names, blocks, facts } = reviewerBlocks(c, run);
 	Object.assign(current, {
+		facts,
 		stage: 'review',
 		awaiting: names,
 		reviewers: names,
@@ -477,6 +516,16 @@ function afterReview(c, run) {
 			`${bad.id} confirms ${bad.confirms}, and the implementer did not dispute that finding. Use \`(confirms <id>)\` only for a finding in the disputed list.`
 		);
 	}
+	found.push(
+		...(run.facts?.duplicates ?? []).map((d, n) => ({
+			reviewer: 'script',
+			id: `script D${n + 1}`,
+			severity: 'blocking',
+			category: 'reuse',
+			path: d.path,
+			summary: `${d.name} (line ${d.line}) has the same body as ${d.other}; use that code`,
+		}))
+	);
 	const result = recordReview(c.dir, found, roundLimit(c, run));
 	const current = readRun(c.dir);
 	if (result.next === 'report') return toReport(c, current, 'PASS');
@@ -511,7 +560,7 @@ function refuse(c, run, name, stage, error) {
 	});
 }
 
-// The fix is done: its disputes are recorded, then the tester runs again.
+// The fix is done: its disputes are recorded, then the checks run again.
 function afterFix(c, run) {
 	const stopped = askStop(c, run, FIX);
 	if (stopped !== null) return stopped;
@@ -529,7 +578,7 @@ function afterFix(c, run) {
 			);
 		}
 	}
-	return startTester(c, readRun(c.dir));
+	return runTester(c, readRun(c.dir));
 }
 
 // The run ends here with its result. `buildReport` records the metrics, and the phase becomes `done`.
@@ -560,6 +609,12 @@ async function runPreflight(c) {
 	advancePhase(c.dir, 'implement');
 	const current = readRun(c.dir);
 	current.dirty = Object.values(result.repos).flatMap(repo => repo.dirty);
+	current.reference = Object.fromEntries(
+		Object.entries(c.model.repos).map(([key, repo]) => [
+			key,
+			snapshotTree(repo.path, snapshotRef(current, 'preflight')),
+		])
+	);
 	const noTicket = Object.entries(result.repos).filter(([, r]) => r.ticketChecked && !r.ticket);
 	const problems = [
 		...(current.dirty.length ? [`There are dirty files: ${current.dirty.join(', ')}.`] : []),
@@ -596,7 +651,7 @@ async function startFirst(c, run) {
 	return startImplementer(c, c.list[0]?.id ?? null);
 }
 
-const STAGES = { task: afterImplementer, test: afterTester, fix: afterFix, review: afterReview };
+const STAGES = { task: afterImplementer, fix: afterFix, review: afterReview };
 
 function proceed(c, run, fresh) {
 	if (run.phase === 'report') return toReport(c, run, run.result);
@@ -605,15 +660,14 @@ function proceed(c, run, fresh) {
 		return show(
 			'wait',
 			{ WAITING: run.awaiting.map(name => outerName(run, name)).join(', ') },
-			'the agents have not given their results: `result` records each one',
-			`Do nothing. Run \`next\` again when each agent has given its result. If an agent finished and did not run \`result\`, run \`node "${WC}" --root "${c.model.root}" result <name> -\` yourself, with the final report of that agent on stdin, word for word. On exit 1, send the output to that agent with SendMessage.`
+			'the agents have not given their results: the hooks record each report',
+			`Do nothing. Run \`next\` again when each agent has given its result. The hooks record each report. If an agent finished and the hooks did not record its report, run \`node "${WC}" --root "${c.model.root}" result <name> -\` yourself, with the final report of that agent on stdin, word for word. On exit 1, send the output to that agent with SendMessage.`
 		);
 	}
 	if (run.phase === 'preflight') return runPreflight(c);
 	if (!run.stage) return startFirst(c, run);
 	const expected = {
 		task: [implementerName(run.task)],
-		test: ['tester'],
 		fix: [FIX],
 		review: run.reviewers,
 	}[run.stage];
@@ -692,6 +746,7 @@ export async function decide(model, config, choice, words) {
 			text: `User decision: ${words}`,
 		});
 	}
+	if (kind === 'check') delete run.checkStartedAt;
 	writeRun(dir, run);
 	return proceed(c, run);
 }

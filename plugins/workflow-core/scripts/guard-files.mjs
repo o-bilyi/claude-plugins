@@ -1,15 +1,7 @@
 #!/usr/bin/env node
 import { findRoot, normalizeConfig, readRawConfig } from './lib/config.mjs';
 import { protectedRule } from './lib/guards.mjs';
-
-function readStdin() {
-	return new Promise(done => {
-		if (process.stdin.isTTY) return done('');
-		const chunks = [];
-		process.stdin.on('data', chunk => chunks.push(chunk));
-		process.stdin.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
-	});
-}
+import { readStdin } from './lib/stdin.mjs';
 
 async function main() {
 	const payload = JSON.parse((await readStdin()) || '{}');

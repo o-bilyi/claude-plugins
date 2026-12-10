@@ -131,8 +131,8 @@ describe('references', () => {
 });
 
 describe('contracts', () => {
-	test('tester and reviewers take the wc.mjs path from the prompt and use touched --json', () => {
-		for (const file of ['agents/tester.md', 'agents/reviewer.md', 'agents/simplifier.md']) {
+	test('the reviewer takes the wc.mjs path from the prompt and uses touched --json', () => {
+		for (const file of ['agents/reviewer.md']) {
 			const text = read(file).replace(/\s+/g, ' ');
 			assert.ok(text.includes('the wc.mjs path from your prompt'), file);
 			assert.ok(text.includes('${CLAUDE_PLUGIN_ROOT}/scripts/wc.mjs'), file);
@@ -140,19 +140,8 @@ describe('contracts', () => {
 		}
 	});
 
-	test('the tester handles a missing config', () => {
-		const text = read('agents/tester.md').replace(/\s+/g, ' ');
-		assert.ok(text.includes('no workflow config: checks not run'));
-	});
-
-	test('the tester copies the report and the RESULT line that the script wrote', () => {
-		const text = read('agents/tester.md').replace(/\s+/g, ' ');
-		assert.ok(text.includes('Copy `summary.report` exactly'));
-		assert.ok(!text.includes('RESULT: FAIL (<c> caused'));
-	});
-
-	test('reviewer and simplifier end with the exact REVIEW formats and number findings', () => {
-		for (const file of ['agents/reviewer.md', 'agents/simplifier.md']) {
+	test('the reviewer ends with the exact REVIEW formats and number findings', () => {
+		for (const file of ['agents/reviewer.md']) {
 			const text = read(file);
 			assert.ok(text.includes('REVIEW: CLEAN\n'), file);
 			assert.ok(text.includes('REVIEW: BLOCKING (<n>)\n'), file);
@@ -161,13 +150,6 @@ describe('contracts', () => {
 				assert.ok(text.includes(heading), `${file}: ${heading}`);
 			}
 		}
-	});
-
-	test('the tester lets check --retry re-run failing tests and lists flaky ones', () => {
-		const text = read('agents/tester.md');
-		assert.ok(text.includes('check --retry --json'));
-		assert.ok(text.includes('`--retry` runs a failed test check one more time'));
-		assert.ok(text.includes('## Flaky'));
 	});
 
 	test('prompts get the writing rules from one wc.mjs writing call', () => {
@@ -276,15 +258,7 @@ describe('contracts', () => {
 		}
 	});
 
-	test('plugin.json is version 0.24.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.24.0');
-	});
-
-	test('tester.md does not tag failures itself', () => {
-		const text = read('agents/tester.md');
-		assert.ok(
-			text.includes('`summary.report`') && !text.includes('Use Grep to find out'),
-			'tester.md copies the script report'
-		);
+	test('plugin.json is version 0.26.0', () => {
+		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.26.0');
 	});
 });

@@ -15,5 +15,3 @@ Dirty files before the task. Do not change them, unless the plan names them:
 {{dirty}}
 
 Finished steps: {{done}}
-
-When you finish, run `node "<wc>" --root "{{root}}" result {{name}} -` with your report on stdin. next waits until you run it.

@@ -3,6 +3,9 @@ import { dirname, relative, resolve } from 'node:path';
 import { isTestFile } from './coverage.mjs';
 import { errorPath } from './parsers.mjs';
 
+// The reason of a failure that no touched file links to its spec.
+export const NO_LINK = 'no touched import or read';
+
 export const MAX_LINES = 8;
 const EXTENSIONS = ['.js', '.mjs', '.cjs', '.ts', '.tsx'];
 
@@ -169,8 +172,39 @@ export function tagFailures(output, cwd, paths, dependent, project = []) {
 		if (environment) return tag('pre-existing', environment);
 		if (dependent) return tag('unsure', 'dependent unit');
 		const linked = touchedImport(spec, cwd, touched, new Map()) ?? touchedRead(spec, cwd, touched);
-		return linked ? tag('unsure', linked) : tag('pre-existing', 'no touched import or read');
+		return linked ? tag('unsure', linked) : tag('pre-existing', NO_LINK);
 	});
+}
+
+// The failed test names of a failure or a spec block.
+const failedNames = lines => lines.map(line => line.match(FAILED_TEST)?.[1]).filter(Boolean);
+
+// Retags the failures with the reason `no touched import or read` by the output of the same test run at
+// the reference: all its failed test names fail there too -> `pre-existing`, else `unsure`. `cwd` is the
+// unit directory of the reference.
+export function retagByReference(failures, referenceOutput, cwd) {
+	const reference = new Map(
+		failingSpecs(referenceOutput, cwd).map(({ spec, lines }) => [spec, new Set(failedNames(lines))])
+	);
+	return failures.map(failure => {
+		if (failure.reason !== NO_LINK) return failure;
+		const names = failedNames(failure.lines);
+		const there = reference.get(failure.spec);
+		const fails = there && names.every(name => there.has(name));
+		return fails
+			? { ...failure, tag: 'pre-existing', reason: 'fails at the reference' }
+			: { ...failure, tag: 'unsure', reason: 'passes at the reference' };
+	});
+}
+
+// Retags the failures with the reason \`no touched import or read\` when the reference run is not
+// possible: without a reference, such a failure is \`unsure\`, never \`pre-existing\`.
+export function withoutReference(failures) {
+	return failures.map(failure =>
+		failure.reason === NO_LINK
+			? { ...failure, tag: 'unsure', reason: 'reference unavailable' }
+			: failure
+	);
 }
 
 // Tags one parser line by the imports of its file: `{ line, tag, reason }`. `touched` is a set of

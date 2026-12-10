@@ -123,6 +123,16 @@ export function criteria(text) {
 		});
 }
 
+// The unit names of the `Also check: <unit>[, <unit>]` line of a plan, or none.
+export function alsoCheck(text) {
+	return (
+		valueOf(text ?? '', 'also check')
+			?.split(',')
+			.map(name => name.trim())
+			.filter(Boolean) ?? []
+	);
+}
+
 // The `Tests first` part of a plan: the unit, the command with `{id}`, and a line for each criterion
 // with its `Expect:` text, or with `(holds)` when it is true before the change. Null when the plan has no
 // such part.

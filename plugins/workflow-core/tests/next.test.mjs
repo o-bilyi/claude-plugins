@@ -27,7 +27,7 @@ import {
 	cleanFor,
 	decide,
 	expect,
-	FAIL,
+	failChecks,
 	FEW_ROUNDS,
 	GREEN,
 	impl,
@@ -35,15 +35,14 @@ import {
 	MANY_ROUNDS,
 	names,
 	nx,
-	PASS,
 	RED,
 	result,
 	review,
-	tester,
 	text,
+	finishT2,
+	toFailure,
 	toReview,
 	toT2,
-	toTester,
 } from './next-helpers.mjs';
 
 after(cleanup);
@@ -121,37 +120,26 @@ test('A7: a bug T1 report needs Root cause; refuted makes next ask, confirmed go
 	expect(r, 'NAME: implementer-T2');
 });
 
-test('A8: a tester FAIL makes next message the task implementer with the caused line', () => {
-	const p = begin();
-	toTester(p);
-	result(p, 'tester', FAIL);
-	const r = nx(p);
+test('A8: a failing check makes next message the task implementer with the caused line', () => {
+	const r = toFailure(begin());
 	expect(r, 'round 1 of');
 	expect(r, 'implementer-T2');
-	expect(r, 'tsc: a.ts: TS2322: bad type here');
-	assert.doesNotMatch(text(r), /flaky\.spec/);
-});
-
-test('A9: a tester report without a last RESULT line is refused with the expected tail', () => {
-	const p = begin();
-	toTester(p);
-	const r = result(p, 'tester', tester('## Failures', 'none'));
-	expect(r, 'RESULT:');
-	assert.equal(r.status, 1);
+	expect(r, '[caused]');
+	expect(r, 'boom');
 });
 
 test('A10: result without a run exits 0 and records nothing', () => {
-	const r = result(createProject({ config: CONFIG }), 'tester', PASS);
+	const r = result(createProject({ config: CONFIG }), 'implementer', impl());
 	expect(r, 'no run: nothing recorded');
 	assert.equal(r.status, 0);
 });
 
-test('A11: after the final tester pass, next prints one agents action with the scope and coverage', () => {
+test('A11: after the final checks pass, next prints one agents action with the scope and coverage', () => {
 	const r = toReview(begin());
 	expect(r, 'ACTION: agents');
 	assert.equal(text(r).match(/^ACTION:/gm).length, 1);
 	expect(r, 'workflow-core:reviewer');
-	expect(r, 'workflow-core:simplifier');
+	expect(r, 'acme:style');
 	expect(r, 'COVERAGE:');
 	expect(r, 'workflow-core/plan.md');
 	assert.equal(r.status, 0);
@@ -174,9 +162,8 @@ test('A13: a blocking finding starts implementer-fix, then messages it; no findi
 	expect(first, 'ACTION: agent');
 	result(p, 'implementer-fix', impl());
 	const retest = nx(p);
-	expect(retest, 'NAME: tester');
-	result(p, 'tester', PASS);
-	const again = answer(p, nx(p), blockingFor);
+	expect(retest, 'ACTION: agents');
+	const again = answer(p, retest, blockingFor);
 	expect(again, 'ACTION: message');
 	expect(again, 'implementer-fix');
 
@@ -192,8 +179,6 @@ test('A14: a dispute goes into the next review prompt; a confirming reviewer mak
 		'implementer-fix',
 		impl('**Disputed findings**\n- reviewer B1 — proof-xyz at a.ts:1 — it works')
 	);
-	expect(nx(p), 'NAME: tester');
-	result(p, 'tester', PASS);
 	const prompt = nx(p);
 	expect(prompt, 'confirms');
 	expect(prompt, 'proof-xyz');
@@ -211,12 +196,8 @@ test('A14: a dispute goes into the next review prompt; a confirming reviewer mak
 
 test('A15: no round left asks; continue gives one more round; result takes an agent type', () => {
 	const p = begin({ config: FEW_ROUNDS });
-	toTester(p);
-	result(p, 'tester', FAIL);
-	nx(p);
+	toFailure(p);
 	const byType = result(p, 'implementer', impl());
-	nx(p);
-	result(p, 'tester', FAIL);
 	const asked = nx(p);
 	expect(asked, 'no round left');
 	assert.equal(byType.status, 0, text(byType));
@@ -253,7 +234,7 @@ test('A14b: a dispute of an unknown id gets a message to the implementer, which 
 	expect(r, 'ACTION: message');
 	expect(r, 'B9');
 	result(p, 'implementer-fix', impl('**Disputed findings**\n- reviewer B1 — proof — it works'));
-	expect(nx(p), 'NAME: tester');
+	expect(nx(p), 'ACTION: agents');
 });
 
 test('A14c: a reviewer that confirms an undisputed finding gets a message', () => {
@@ -270,12 +251,8 @@ test('A14c: a reviewer that confirms an undisputed finding gets a message', () =
 
 test('A15b: continue gives one more round and the round count stays true', () => {
 	const p = begin({ config: FEW_ROUNDS });
-	toTester(p);
-	result(p, 'tester', FAIL);
-	nx(p);
+	toFailure(p);
 	result(p, 'implementer', impl());
-	nx(p);
-	result(p, 'tester', FAIL);
 	nx(p);
 	decide(p, 'continue', 'once more');
 	assert.equal(wc(p, ['state', 'get', 'round']).stdout, '2\n');
@@ -283,29 +260,21 @@ test('A15b: continue gives one more round and the round count stays true', () =>
 
 test('A16: accept after a round ask gives ACCEPTED, stop gives FAIL, accept after a red ask runs red --accept', () => {
 	const p = begin({ config: FEW_ROUNDS });
-	toTester(p);
-	result(p, 'tester', FAIL);
-	nx(p);
+	toFailure(p);
 	result(p, 'implementer-T2', impl());
-	nx(p);
-	result(p, 'tester', FAIL);
 	nx(p);
 	expect(decide(p, 'accept', 'good enough'), 'ACCEPTED');
 
 	const q = begin({ config: FEW_ROUNDS });
-	toTester(q);
-	result(q, 'tester', FAIL);
-	nx(q);
+	toFailure(q);
 	result(q, 'implementer-T2', impl());
-	nx(q);
-	result(q, 'tester', FAIL);
 	nx(q);
 	expect(decide(q, 'stop', 'stop it'), 'FAIL');
 
 	const s = begin();
-	toTester(s);
+	toT2(s);
 	writeFile(s.root, 'tests/a.test.mjs', 'a weaker test\n');
-	result(s, 'tester', PASS);
+	finishT2(s);
 	expect(nx(s), 'ACTION: ask');
 	decide(s, 'accept', 'the test change is right');
 	assert.match(text(wc(s, ['state', 'get', 'red'])), /"accepted": true/);
@@ -356,8 +325,6 @@ test('A19: removed commands exit 2 with the usage; no planChanges; three passes 
 	let out = answer(p, toReview(p), blockingFor);
 	for (let pass = 0; pass < 2; pass++) {
 		result(p, 'implementer-fix', impl());
-		expect(nx(p), 'NAME: tester');
-		result(p, 'tester', PASS);
 		out = answer(p, nx(p), blockingFor);
 	}
 	expect(out, 'ACTION: message');
@@ -383,18 +350,12 @@ test('A20: a message names --fresh, and next --fresh starts a new agent with the
 	expect(fresh, 'the test passes before the code');
 });
 
-test('A20: next --fresh restarts a lost implementer, tester and reviewer, not only a message target', () => {
+test('A20: next --fresh restarts a lost implementer and reviewer, not only a message target', () => {
 	const p = begin();
 	nx(p);
 	const impl1 = nx(p, '--fresh');
 	expect(impl1, 'NAME: implementer-T1');
 	expect(impl1, 'ACTION: agent');
-
-	const q = begin();
-	toTester(q);
-	const tst = nx(q, '--fresh');
-	expect(tst, 'NAME: tester');
-	expect(tst, 'AGENT: workflow-core:tester');
 
 	const r = begin();
 	const rev = toReview(r);
@@ -419,11 +380,10 @@ test('A20: next --fresh for a refused reviewer starts a reviewer with the open m
 });
 
 test('A22: result without a config exits 0 and records nothing; the SKILL has a no-config loop', () => {
-	const r = wc(createProject(), ['result', 'tester', '-'], 'x');
+	const r = wc(createProject(), ['result', 'implementer', '-'], 'x');
 	expect(r, 'nothing recorded');
 	assert.equal(r.status, 0);
 	const skill = readFileSync(join(PLUGIN, 'skills/feature-workflow/SKILL.md'), 'utf8');
-	assert.match(skill, /workflow-core:tester/);
 	assert.match(skill, /3 rounds/);
 });
 
@@ -439,12 +399,8 @@ test('F1: the words of the user reach the implementer after a Stop, and a round 
 	expect(sent, 'User decision: keep the test, fix A2');
 
 	const q = begin({ config: FEW_ROUNDS });
-	toTester(q);
-	result(q, 'tester', FAIL);
-	nx(q);
+	toFailure(q);
 	result(q, 'implementer', impl());
-	nx(q);
-	result(q, 'tester', FAIL);
 	expect(nx(q), 'no round left');
 	expect(decide(q, 'continue', 'try the other file'), 'User decision: try the other file');
 });
@@ -461,29 +417,11 @@ test('F2: an ask lists only the choices that fit it, and decide refuses the othe
 	expect(r, 'continue, stop');
 });
 
-test('F3: a tester RESULT that counts failures with no tagged line is refused', () => {
-	const p = begin();
-	toTester(p);
-	const r = result(
-		p,
-		'tester',
-		tester(
-			'## Failures',
-			'- tsc: a.ts: TS2322',
-			'',
-			'RESULT: FAIL (1 caused, 0 unsure, 0 pre-existing)'
-		)
-	);
-	assert.equal(r.status, 1);
-	expect(r, 'counts more caused and unsure failures');
-});
-
-test('F4: a tester failure at the final check goes to the fix stage', () => {
+test('F4: a check failure at the final check goes to the fix stage', () => {
 	const p = begin({ config: MANY_ROUNDS });
 	answer(p, toReview(p), blockingFor);
+	failChecks(p);
 	result(p, 'implementer-fix', impl());
-	nx(p);
-	result(p, 'tester', FAIL);
 	expect(nx(p), 'implementer-fix');
 	assert.equal(wc(p, ['state', 'get', 'stage']).stdout.trim(), 'fix');
 });
@@ -523,9 +461,9 @@ test('A21: the feature-workflow SKILL is short and names next, result and next d
 	assert.ok(words <= 800, `Expect: 800 words or fewer, now ${words}`);
 	for (const phrase of ['next', 'result', 'next decide']) assert.ok(skill.includes(phrase), phrase);
 	assert.ok(!skill.includes('state round'), 'Expect: no state round in the SKILL (800 words)');
-	for (const agent of ['implementer', 'tester', 'reviewer', 'simplifier']) {
+	for (const agent of ['implementer', 'reviewer']) {
 		const file = readFileSync(join(PLUGIN, `agents/${agent}.md`), 'utf8');
-		assert.ok(file.includes('node "<wc>" result'), `Expect: result in ${agent}.md (800 words)`);
+		assert.ok(!file.includes('node "<wc>" result'), `Expect: no result command in ${agent}.md`);
 	}
 });
 

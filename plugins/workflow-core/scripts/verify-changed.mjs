@@ -4,15 +4,7 @@ import { findRoot, loadConfig, UnsupportedVersionError } from './lib/config.mjs'
 import { buildModel } from './lib/model.mjs';
 import { projectState, readRun } from './lib/runstate.mjs';
 import { sessionFiles } from './lib/session.mjs';
-
-function readStdin() {
-	return new Promise(done => {
-		if (process.stdin.isTTY) return done('');
-		const chunks = [];
-		process.stdin.on('data', chunk => chunks.push(chunk));
-		process.stdin.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
-	});
-}
+import { readStdin } from './lib/stdin.mjs';
 
 function parse(text) {
 	try {
@@ -44,7 +36,7 @@ async function main() {
 	if (!config) return 0;
 
 	const model = buildModel(root, config);
-	// During an open run, the tester of the run checks the change, and tests-first tests fail by design.
+	// During an open run, `next` runs the checks of the run and checks the change, and tests-first tests fail by design.
 	const phase = readRun(projectState(model)).phase;
 	if (phase && !['done', 'report'].includes(phase)) return 0;
 	// Only the files this session edited count; a session that edited nothing has nothing to verify.

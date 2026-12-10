@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+import { agentName, handbackReport, metaName } from './lib/agent-hook.mjs';
+import { findRoot, loadConfig, UnsupportedVersionError } from './lib/config.mjs';
+import { buildModel } from './lib/model.mjs';
+import { recordResult } from './lib/result.mjs';
+import { outerName, projectState, readRun, withRunLock, writeRun } from './lib/runstate.mjs';
+import { agentUsage } from './lib/usage.mjs';
+import { readStdin } from './lib/stdin.mjs';
+
+// Writes the tokens and the seconds of a subagent that the run started, under its outer name. Without
+// a meta file, only an awaited agent is known by its type.
+function recordUsage(dir, run, payload) {
+	const meta = metaName(payload);
+	const started = (run.events ?? []).filter(e => e.type === 'agent').map(e => e.text);
+	const name = agentName(run, payload, meta ? started : run.awaiting);
+	const usage = name && payload.agent_transcript_path && agentUsage(payload.agent_transcript_path);
+	if (!usage) return;
+	withRunLock(dir, () => {
+		const fresh = readRun(dir);
+		fresh.agents = { ...fresh.agents, [meta ?? outerName(fresh, name)]: usage };
+		writeRun(dir, fresh);
+	});
+}
+
+// Records the report of an awaited agent in the run. PreToolUse on SubagentHandback checks the report
+// before delivery; SubagentStop checks the last message of an agent that did not call SubagentHandback.
+async function main() {
+	const payload = JSON.parse((await readStdin()) || '{}') ?? {};
+	const handback = payload.hook_event_name === 'PreToolUse';
+	if (!handback && payload.hook_event_name !== 'SubagentStop') return;
+
+	let config;
+	const root = findRoot();
+	try {
+		config = loadConfig(root);
+	} catch (err) {
+		if (err instanceof UnsupportedVersionError) return;
+		throw err;
+	}
+	if (!config) return;
+	const dir = projectState(buildModel(root, config));
+	const run = readRun(dir);
+	if (!run.phase) return;
+	if (!handback) recordUsage(dir, run, payload);
+	const name = agentName(run, payload);
+	if (!name) return;
+
+	if (!handback && handbackReport(payload.agent_transcript_path) !== null) return;
+	const text = handback ? payload.tool_input?.message : payload.last_assistant_message;
+	const result = recordResult(dir, name, text ?? '');
+	if (result.code === 0) return;
+	if (handback) {
+		console.log(
+			JSON.stringify({
+				hookSpecificOutput: {
+					hookEventName: 'PreToolUse',
+					permissionDecision: 'deny',
+					permissionDecisionReason: result.message,
+				},
+			})
+		);
+	} else if (payload.stop_hook_active !== true) {
+		console.log(JSON.stringify({ decision: 'block', reason: result.message }));
+	}
+}
+
+// A hook error never blocks an agent: `ACTION: wait` and the manual `result` are the fallback.
+main().catch(err => process.stderr.write(`${err.message}\n`));

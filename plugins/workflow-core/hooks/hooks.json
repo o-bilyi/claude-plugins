@@ -13,6 +13,16 @@
 				]
 			},
 			{
+				"matcher": "SubagentHandback",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/agent-hook.mjs\"",
+						"timeout": 15
+					}
+				]
+			},
+			{
 				"matcher": "Bash",
 				"hooks": [
 					{
@@ -67,6 +77,17 @@
 						"type": "command",
 						"command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/verify-changed.mjs\"",
 						"timeout": 300
+					}
+				]
+			}
+		],
+		"SubagentStop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/agent-hook.mjs\"",
+						"timeout": 15
 					}
 				]
 			}

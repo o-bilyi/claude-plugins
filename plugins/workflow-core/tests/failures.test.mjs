@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { tagFailures } from '../scripts/lib/failures.mjs';
+import {
+	NO_LINK,
+	retagByReference,
+	tagFailures,
+	withoutReference,
+} from '../scripts/lib/failures.mjs';
 import { cleanup, createProject } from './helpers.mjs';
 
 after(cleanup);
@@ -169,4 +174,35 @@ test('A14: each failed test of a spec is in the lines, also after many error lin
 		);
 	const [failure] = tagFailures([1, 2, 3].map(block).join('\n'), cwd, ['test/a.test.mjs'], false);
 	assert.deepEqual(failure.lines.slice(0, 3), ['✖ case 1', '✖ case 2', '✖ case 3']);
+});
+
+// A failure of spec test/b.test.mjs with the failed test names `names`, tagged pre-existing with no link.
+const noLink = names => ({
+	spec: 'test/b.test.mjs',
+	tag: 'pre-existing',
+	reason: NO_LINK,
+	lines: names.map(n => `✖ ${n}`),
+});
+const atReference = names =>
+	['test at test/b.test.mjs:1:1', ...names.map(n => `✖ ${n} (1ms)`)].join('\n');
+
+test('R4: the same failed names at the reference are pre-existing; a name that passes there is unsure', () => {
+	const cwd = unit({ 'test/b.test.mjs': '' });
+	const [same] = retagByReference([noLink(['x', 'y'])], atReference(['x', 'y']), cwd);
+	assert.deepEqual([same.tag, same.reason], ['pre-existing', 'fails at the reference']);
+	const [other] = retagByReference([noLink(['x', 'y'])], atReference(['x']), cwd);
+	assert.deepEqual([other.tag, other.reason], ['unsure', 'passes at the reference']);
+	const [none] = retagByReference([noLink(['x'])], '', cwd);
+	assert.deepEqual([none.tag, none.reason], ['unsure', 'passes at the reference']);
+});
+
+test('R5: without a reference, a failure with no link is unsure; other failures keep their tag', () => {
+	const caused = { spec: 'a', tag: 'caused', reason: 'touched spec', lines: [] };
+	assert.deepEqual(
+		withoutReference([noLink(['x']), caused]).map(f => [f.tag, f.reason]),
+		[
+			['unsure', 'reference unavailable'],
+			['caused', 'touched spec'],
+		]
+	);
 });

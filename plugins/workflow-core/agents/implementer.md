@@ -65,7 +65,7 @@ code.
 - If that needs an extraction that the plan does not have, stop and report it.
 - Follow `CLAUDE.md` and the `.claude/rules/` files of the units that you change, and their comment rules.
 - Follow the project skill that the plan names for a step.
-- Do not run the checks (lint, typecheck, tests). The `workflow-core:tester` agent runs them.
+- Do not run the checks (lint, typecheck, tests). `next` runs the checks.
 
 ### Writing
 
@@ -121,7 +121,7 @@ When the plan has a `## Tests first` part, T1 writes the tests and the empty stu
 
 ## Fix mode
 
-In later rounds, you get the failures from the tester and the blocking findings from the reviewers. Each
+In later rounds, you get the failures from the checks and the blocking findings from the reviewers. Each
 finding has an ID, for example `reviewer B2`.
 
 - Fix every `caused` failure and every blocking finding that you do not dispute.
@@ -148,6 +148,4 @@ End with these sections:
   `<id> — <evidence> — why the finding is wrong`.
 - **Uncertainties**: what you guessed, what the plan must change, and open questions. When the correct fix changes the plan, or a test is wrong, add a line `Stop: plan change — <reason>` or `Stop: wrong test — <reason>`.
 
-Before your final message, run `node "<wc>" result <your name> -` with your report on stdin, in the project directory. Your prompt gives the exact command, with `--root`. next waits until you run it. On exit 1, fix the tail of
-the report as the output says, and run the command again. Then give the report as your final message. Write
-nothing after its last line, and do not mention the output of `result`.
+Give the report as your final message. Write nothing after its last line.

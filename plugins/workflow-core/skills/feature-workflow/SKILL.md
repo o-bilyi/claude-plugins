@@ -36,9 +36,9 @@ Do these steps in each session.
 
 `next` exits 3. Use only `writing` and `result` (it exits 0 and records nothing). Ask about dirty files
 (`git -C <repo> status --short`) and never switch branches. Start `workflow-core:implementer`, then
-`workflow-core:tester`, then `workflow-core:reviewer`, each with the plan and the `<wc>` path. Send each
-failure or blocking finding back to the implementer, at most 3 rounds. Then write the report by hand,
-by the `writing` rules, and say that the tester did not run the checks.
+`workflow-core:reviewer`, each with the plan and the `<wc>` path. Send each finding back to the
+implementer, at most 3 rounds. Then write the report by hand, by the `writing` rules, and say that the
+checks did not run.
 
 ## 1. Plan
 
@@ -59,7 +59,7 @@ the missing parts that it lists, show them to the user, and run the command agai
 
 ## 3. Loop
 
-Run `node "<wc>" next`. Do the action that it prints. Then run `next` again. Stop at `ACTION: report`
+Run `node "<wc>" next` with a Bash timeout of 600000 ms. Do the action that it prints. Then run `next` again. Stop at `ACTION: report`
 or `ACTION: none`.
 
 Follow the action, not your own judgment. Run no `state` command except `state`, `state start`, `state clear` and `state progress`.
@@ -77,5 +77,5 @@ Follow the action, not your own judgment. Run no `state` command except `state`,
   with a `docs` section in the config, `/workflow-core:docs`.
 - `ACTION: none`: no run is open. Go to step 0 or step 2.
 
-Each agent records its own result with `node "<wc>" result <name> -`. If an agent asks a question, ask
+The hooks record each report. The manual fallback is `node "<wc>" result <name> -`. If an agent asks a question, ask
 the user, and send the answer with SendMessage to that agent.
