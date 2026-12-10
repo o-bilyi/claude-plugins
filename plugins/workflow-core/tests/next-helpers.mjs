@@ -95,6 +95,6 @@ export function answer(p, out, reportOf) {
 	for (const name of names(out)) result(p, name, reportOf(name));
 	return nx(p);
 }
-export const isReviewer = name => /reviewer(-[0-9a-f]{4})?$/.test(name);
+export const isReviewer = name => /reviewer(-[0-9a-f]{4}(-\d+)?)?$/.test(name);
 export const blockingFor = name => (isReviewer(name) ? BLOCKING : CLEAN);
 export const cleanFor = () => CLEAN;

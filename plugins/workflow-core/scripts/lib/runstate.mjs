@@ -13,6 +13,8 @@ import { stepIds, tasks } from './plan.mjs';
 
 const RUN_FILE = 'run.json';
 const PLAN_FILE = 'plan.md';
+// The copy of the plan that the run keeps: the agents read it.
+export const planPath = dir => join(dir, PLAN_FILE);
 const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
@@ -22,10 +24,19 @@ const SNAPSHOT_REFS = ['red'];
 // The name of an agent outside the run state: the name with a tag of the run, so that the agents of two
 // runs in one session have different names. `result` accepts both forms.
 export const agentTag = run => (run.id ? `-${run.id.slice(0, 4)}` : '');
-export const outerName = (run, name) => `${name}${agentTag(run)}`;
+// The number of starts of an agent in the run: each start of the same agent gets a new name.
+const starts = (run, name) =>
+	(run.events ?? []).filter(e => e.type === 'agent' && e.text === name).length;
+// `ahead` counts a start that is not in the events yet.
+export const outerName = (run, name, ahead = 0) => {
+	const n = starts(run, name) + ahead;
+	return `${name}${agentTag(run)}${n > 1 ? `-${n}` : ''}`;
+};
 export const innerName = (run, name) => {
 	const tag = agentTag(run);
-	return tag && name.endsWith(tag) ? name.slice(0, -tag.length) : name;
+	if (!tag) return name;
+	const m = name.match(new RegExp(`^(.+)${tag}(?:-\\d+)?$`));
+	return m ? m[1] : name;
 };
 
 export const snapshotRef = (run, name) => `refs/workflow-core/${run.id}/${name}`;
@@ -265,6 +276,23 @@ export function progress(run, planText) {
 		taskNext: open(current ? current.steps : all),
 		blocking: (run.findings ?? []).filter(f => f.pass === run.pass && f.severity === 'blocking'),
 	};
+}
+
+// A short view of the run for `state`: the place of the run and its last events. `state --json` has
+// the full state.
+export function renderRun(run) {
+	if (!run.phase) return 'No run.';
+	const place = ['mode', 'kind', 'phase', 'stage', 'task', 'round', 'result']
+		.filter(key => run[key] !== undefined && run[key] !== null)
+		.map(key => `${key}=${run[key]}`)
+		.join(' ');
+	const lines = [`run ${run.id ?? '?'}: ${place}`];
+	if (run.awaiting?.length) lines.push(`awaiting: ${run.awaiting.join(', ')}`);
+	if (run.ask) lines.push(`question: ${run.ask.question.split('\n')[0]}`);
+	const events = (run.events ?? []).slice(-8);
+	if (events.length) lines.push('last events:', ...events.map(e => `- ${e.type}: ${e.text}`));
+	lines.push('Full state: `state --json`.');
+	return lines.join('\n');
 }
 
 // The ledger: the Markdown that a new session reads to continue a run.

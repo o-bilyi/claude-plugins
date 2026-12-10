@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baselineSignature, buildInfoFile, head, parseOutput, readBaseline } from './baseline.mjs';
+import { MAX_LINES, tagFailures } from './failures.mjs';
 import { compareCounts, errorPath } from './parsers.mjs';
 import { excerpt, runCommand, safeName, withIncremental } from './run.mjs';
 import { expand, hasExt, matchesAny, missingTool } from './shell.mjs';
@@ -77,7 +78,8 @@ function untouchedCounts(counts, paths) {
 	return new Map([...counts].filter(([line]) => !touchedPaths.has(errorPath(line))));
 }
 
-function judge(check, result, { cwd, baseline, paths, label, dependent }) {
+function judge(check, result, ctx) {
+	const { cwd, baseline, paths, label, dependent } = ctx;
 	if (check.parser) {
 		const parsed = parseOutput(check.parser, result, cwd);
 		// Without a baseline, a dependent unit cannot tell its old errors from new ones: none of
@@ -104,14 +106,26 @@ function judge(check, result, { cwd, baseline, paths, label, dependent }) {
 			};
 		}
 		const warning = `${label}: unparseable output, judged by exit code (${parsed.reason})`;
-		return { ...judgeExitCode(check, result), warning };
+		return { ...judgeExitCode(check, result, ctx), warning };
 	}
-	return judgeExitCode(check, result);
+	return judgeExitCode(check, result, ctx);
 }
 
-function judgeExitCode(check, result) {
+function judgeExitCode(check, result, { cwd, paths, dependent }) {
 	if (result.code === 0) return { status: 'pass' };
-	return { status: 'fail', raw: excerpt(result.output, check.kind === 'test' ? 'tail' : 'head') };
+	const raw = excerpt(result.output, check.kind === 'test' ? 'tail' : 'head');
+	const failures =
+		check.kind === 'test'
+			? tagFailures(result.output, cwd, paths, dependent)
+			: [
+					{
+						spec: null,
+						tag: 'unsure',
+						reason: 'no parser',
+						lines: raw.split('\n').slice(0, MAX_LINES),
+					},
+				];
+	return { status: 'fail', raw, failures };
 }
 
 async function runCheck(model, unit, check, ctx) {

@@ -74,9 +74,13 @@ function collector() {
 	return { errors, check, fail };
 }
 
-export function findRoot() {
-	return process.env.CLAUDE_PROJECT_DIR || toplevel(process.cwd()) || process.cwd();
+// The project root: `--root`, else the Claude project dir, else the git top level of the working dir.
+export function findRoot(override) {
+	return override || process.env.CLAUDE_PROJECT_DIR || toplevel(process.cwd()) || process.cwd();
 }
+
+// True when `root` is a project: it is the top level of a git repo or it has a config.
+export const isProject = root => Boolean(toplevel(root)) || existsSync(join(root, CONFIG_PATH));
 
 export function readRawConfig(root) {
 	const file = join(root, CONFIG_PATH);

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { git } from './git.mjs';
 import { criteria } from './plan.mjs';
 import { touched } from './touched.mjs';
 
@@ -9,15 +10,28 @@ const TEST_FILE =
 
 export const isTestFile = path => TEST_FILE.test(path);
 
-// Lists the acceptance criteria of the plan that no touched test names by ID (`A1`), for example in
+// The text of a touched test file that the change added: the added lines of its diff against HEAD.
+// The old tests of a file can name the IDs of an old plan. A file without such a diff (a new file, or
+// changes that are already committed) counts whole.
+function addedText(repoPath, file) {
+	const added = (git(repoPath, ['diff', 'HEAD', '-U0', '--', relative(repoPath, file)]) ?? '')
+		.split('\n')
+		.filter(line => line.startsWith('+') && !line.startsWith('+++'))
+		.map(line => line.slice(1));
+	return added.length ? added.join('\n') : readFileSync(file, 'utf8');
+}
+
+// Lists the acceptance criteria of the plan that no added test line names by ID (`A1`), for example in
 // the test name. A criterion with "(manual)" in the plan needs no test. It only informs: the reviewer
 // decides if a criterion without a named test is really without a test.
 export function coverage(model, planText) {
 	const list = criteria(planText);
-	const tests = touched(model)
-		.files.filter(isTestFile)
-		.filter(f => existsSync(join(model.root, f)))
-		.map(f => ({ file: f, text: readFileSync(join(model.root, f), 'utf8') }));
+	const tests = Object.entries(touched(model).repos).flatMap(([key, repo]) =>
+		repo.projectFiles
+			.filter(isTestFile)
+			.filter(f => existsSync(join(model.root, f)))
+			.map(f => ({ file: f, text: addedText(model.repos[key].path, join(model.root, f)) }))
+	);
 	const covered = [];
 	const missing = [];
 	const manual = [];

@@ -2,6 +2,7 @@
 import { runChecks } from './lib/check.mjs';
 import { findRoot, loadConfig, UnsupportedVersionError } from './lib/config.mjs';
 import { buildModel } from './lib/model.mjs';
+import { projectState, readRun } from './lib/runstate.mjs';
 import { sessionFiles } from './lib/session.mjs';
 
 function readStdin() {
@@ -43,6 +44,9 @@ async function main() {
 	if (!config) return 0;
 
 	const model = buildModel(root, config);
+	// During an open run, the tester of the run checks the change, and tests-first tests fail by design.
+	const phase = readRun(projectState(model)).phase;
+	if (phase && !['done', 'report'].includes(phase)) return 0;
 	// Only the files this session edited count; a session that edited nothing has nothing to verify.
 	let only = null;
 	if (payload.session_id) {

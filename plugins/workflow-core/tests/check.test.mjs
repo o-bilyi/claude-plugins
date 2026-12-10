@@ -251,6 +251,86 @@ describe('test checks', () => {
 	});
 });
 
+describe('failure tags', () => {
+	const SPEC = 'FAIL  src/a.test.ts > suite > case';
+	const failing = () => {
+		const p = project();
+		writeFile(p.root, 'src/a.ts', 'export const a = 2;\n');
+		return p;
+	};
+
+	test('A12: the tags come from the full output, not the last 40 lines of raw', () => {
+		const p = failing();
+		writeFile(p.root, 'src/a.test.ts', "import { a } from './a';\n");
+		const lines = [SPEC, ...Array.from({ length: 59 }, (_, i) => `line ${i + 2}`)];
+		stubOutput(p, 'vitest', `${lines.join('\n')}\n`, 1);
+		const r = check(p);
+		assert.deepEqual(
+			r.test.failures?.map(f => ({ spec: f.spec })),
+			[{ spec: 'src/a.test.ts' }]
+		);
+		assert.ok(!r.test.raw.includes(SPEC));
+	});
+
+	test('A13: a failure with no parser is one unsure failure', () => {
+		const config = {
+			...CONFIG,
+			app: { ...CONFIG.app, checks: [{ kind: 'other', run: `${BIN}/tsc` }, CONFIG.app.checks[0]] },
+		};
+		const p = project(config);
+		writeFile(p.root, 'src/a.ts', 'export const a = 2;\n');
+		stubOutput(p, 'tsc', 'Segmentation fault\n', 1);
+		const r = check(p);
+		const tags = c => c.failures?.map(({ spec, tag, reason }) => ({ spec, tag, reason }));
+		const noParser = [{ spec: null, tag: 'unsure', reason: 'no parser' }];
+		assert.deepEqual(tags(r.other), noParser);
+		assert.deepEqual(tags(r.typecheck), noParser);
+	});
+
+	test('A14: a spec of a dependent unit is unsure, an environment failure stays pre-existing', () => {
+		const tsc = { kind: 'typecheck', run: `${BIN}/tsc --noEmit`, parser: 'tsc' };
+		const config = {
+			version: 1,
+			units: {
+				lib: { dir: 'lib', checks: [tsc] },
+				ui: { dir: 'ui', dependsOn: ['lib'], checks: [{ kind: 'test', run: `${BIN}/vitest run` }] },
+			},
+		};
+		const p = createProject({
+			config,
+			files: { 'lib/src/a.ts': 'export const a = 1;\n', 'ui/src/b.test.ts': '' },
+			stubs: { lib: ['tsc'], ui: ['vitest'] },
+		});
+		writeFile(p.root, 'lib/src/a.ts', 'export const a = 2;\n');
+		stubOutput(p, 'vitest', 'FAIL  src/b.test.ts > s > c\nAssertionError\n', 1);
+		const ui = () => JSON.parse(wc(p, ['check', '--json']).stdout).units.find(u => u.name === 'ui');
+		const tags = () =>
+			ui()
+				.checks.find(c => c.kind === 'test')
+				.failures?.map(({ spec, tag, reason }) => ({ spec, tag, reason }));
+		assert.deepEqual(tags(), [{ spec: 'src/b.test.ts', tag: 'unsure', reason: 'dependent unit' }]);
+
+		stubOutput(p, 'vitest', 'FAIL  src/b.test.ts > s > c\nError: DATABASE_URL is not set\n', 1);
+		assert.deepEqual(tags(), [
+			{
+				spec: 'src/b.test.ts',
+				tag: 'pre-existing',
+				reason: 'environment: missing env var DATABASE_URL',
+			},
+		]);
+	});
+
+	test('A15: a passing check and a parser check with caused lines have no failures field', () => {
+		const p = failing();
+		stubOutput(p, 'tsc', NEW, 2);
+		const r = check(p);
+		assert.equal(r.test.status, 'pass');
+		assert.equal(r.test.failures, undefined);
+		assert.equal(r.typecheck.status, 'fail');
+		assert.equal(r.typecheck.failures, undefined);
+	});
+});
+
 describe('Stop hook cache', () => {
 	test('skips an unchanged unit; edits and config changes invalidate it', () => {
 		const p = project();

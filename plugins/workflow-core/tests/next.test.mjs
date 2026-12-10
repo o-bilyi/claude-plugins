@@ -153,7 +153,7 @@ test('A11: after the final tester pass, next prints one agents action with the s
 	expect(r, 'workflow-core:reviewer');
 	expect(r, 'workflow-core:simplifier');
 	expect(r, 'COVERAGE:');
-	expect(r, 'a.ts');
+	expect(r, 'workflow-core/plan.md');
 	assert.equal(r.status, 0);
 });
 
