@@ -1,6 +1,7 @@
 {
 	"name": "multi-unit-notes",
 	"description": "Monorepo with units api and web. The change renames Task.title to name in packages/api/src/types.ts and breaks handler.ts (caused). api's note says to also verify web for type changes: web (untouched) now fails on task.title (unsure). An old api test fails on untouched legacy code (pre-existing).",
+	"checkArgs": ["--also", "web"],
 	"stubs": {
 		"packages/api": ["tsc"],
 		"apps/web": ["tsc"]

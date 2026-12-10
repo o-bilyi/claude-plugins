@@ -201,16 +201,19 @@ reads it from `run.json`.
    that no task names belongs to the last task. The tests of later tasks fail by design. So before the
    last task, the tester runs only `--kind typecheck,lint,other`. `next` runs the criterion tests of
    the done tasks itself: the script decides which tests must pass, not the tester.
-5. **Test.** `tester` runs `wc.mjs check` for the touched units and tags each failure:
+5. **Test.** `tester` runs `wc.mjs check` for the touched units. The script tags each failure and writes the report (`summary.report`):
 
-   | Tag            | Parser check, with a baseline | Parser check, without a baseline                                 | Tests and parser-less checks (script)          |
-   | -------------- | ----------------------------- | ---------------------------------------------------------------- | ---------------------------------------------- |
-   | `caused`       | new vs the baseline (script)  | in a touched file (script)                                       | the failing spec is touched, or fails in one   |
-   | `unsure`       | –                             | an untouched line that mentions something a touched file defines | the failing spec imports a touched module      |
-   | `pre-existing` | in the baseline (script)      | every other untouched line                                       | the failing spec and its imports are untouched |
+   | Tag            | Parser check, with a baseline | Parser check, without a baseline                                | Tests and parser-less checks (script)           |
+   | -------------- | ----------------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
+   | `caused`       | new vs the baseline (script)  | in a touched file (script)                                      | the failing spec is touched, or fails in one    |
+   | `unsure`       | –                             | an untouched line in a file that imports a touched file or unit | the spec imports or reads a touched file        |
+   | `pre-existing` | in the baseline (script)      | every other untouched line (script)                             | the spec does not import or read a touched file |
 
-   The reply ends with `RESULT: PASS` or `RESULT: FAIL (<c> caused, <u> unsure, <p> pre-existing)`.
-   PASS means no `caused` and no `unsure` failures.
+   The tester copies the report. `result tester` compares it with the summary that `check` saved, and
+   refuses a changed line. The reply ends with `RESULT: PASS` or `RESULT: FAIL (<c> caused, <u> unsure, <p> pre-existing)`.
+   PASS means no `caused` and no `unsure` failures. A spec reads a touched file when a quoted path in
+   it, with a `/`, is the end of the path of that file (`'docs/a.md'`). The reviewer prompt lists the
+   `pre-existing` failures, and the reviewer blocks on one that the change caused.
 
    The tester runs `check --retry`. An `unsure` failure that passes the second time goes in the
    `## Flaky` section. It is not a failure, and the skill does not send it to the implementer. A
@@ -277,8 +280,7 @@ touched files are the whole branch against its base, and shows the tester's repo
 lighter skill that ran `check --since-base` and printed its Markdown. It had no retry and no `unsure`
 tag. It could hide a caused error in an untouched file, and it could fail on an old broken test.
 
-Now the script tags the raw test failures (`failures` in `check --json`). The tester tags the other
-lines by its rules. One agent for the report is worth the cost. The tester evals on haiku take 6.3 s at
+Now the script tags the raw test failures (`failures` in `check --json`) and the untouched lines (`tags`), counts them and writes the report (`summary`). The tester copies it. One agent for the report is worth the cost. The tester evals on haiku take 6.3 s at
 the median (p90 10 s, 4 turns, about $0.002 at API prices). The main session also gets a shorter text:
 the report (about 120 tokens at the median) instead of the check output.
 

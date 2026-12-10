@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { saveSummary } from '../scripts/lib/summary.mjs';
 import { APP, createProject, plan, results, RUNNER, wc, writeFile } from './helpers.mjs';
 
 export const CONFIG = {
@@ -21,7 +23,16 @@ export const names = r => [...text(r).matchAll(/^NAME: (\S+)/gm)].map(m => m[1])
 export const expect = (r, want) => assert.ok(text(r).includes(want), `Expect: ${want}\n${text(r)}`);
 export const nx = (p, ...args) => wc(p, ['next', ...args], '');
 export const decide = (p, choice, words) => wc(p, ['next', 'decide', choice, '-'], words);
-export const result = (p, name, report) => wc(p, ['result', name, '-'], report);
+// A tester report is valid when it matches the saved summary, so the helper saves one that matches it.
+export const result = (p, name, report) => {
+	if (name.includes('tester')) {
+		saveSummary(join(p.root, '.git', 'workflow-core'), {
+			result: report.trimEnd().split('\n').pop().trim(),
+			report,
+		});
+	}
+	return wc(p, ['result', name, '-'], report);
+};
 
 export const impl = extra =>
 	[

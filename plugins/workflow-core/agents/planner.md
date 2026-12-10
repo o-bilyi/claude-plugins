@@ -121,6 +121,8 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
   - In a tests-first plan, write after the steps of a task the criteria that the task makes pass, for
     example `T2: S2, S3 (A1, A2)`. Name only criteria with `Expect:` in Tests first, each in one task,
     and never in T1: T1 writes the tests. A criterion that no task names belongs to the last task.
+    Name a criterion in the task that adds the last code that its test uses. For example, a test that
+    reads a field of a later step belongs to the task of that step.
     After each task before the last, the script runs the tests of the named criteria, and they must
     pass.
   - Other quick plans and plans with five steps or fewer have no `## Tasks` part. The plan is then one

@@ -49,6 +49,7 @@ import {
 } from './lib/runstate.mjs';
 import { diffstat, matchedReviewers, renderDiffstat, renderScope, scope } from './lib/scope.mjs';
 import { missingOnPath, missingTool } from './lib/shell.mjs';
+import { saveSummary } from './lib/summary.mjs';
 import { renderTable } from './lib/table.mjs';
 import { touched } from './lib/touched.mjs';
 
@@ -56,6 +57,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   doctor | units | table | get <dot.path> | config
   touched [--since-base] | reviewers [--since-base] | diffstat [--since-base]
   check [unit...] [--stop] [--since-base] [--kind <kind>[,<kind>]] [--retry]
+        [--also <unit>[,<unit>]]   (an unknown unit exits 2; a call without --stop saves the tester summary)
   scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
   plan check [--plan <file|->] | coverage [--plan <file|->]   (without --plan: the plan of the run)
   red [--accept]   (--accept: the user agreed to a changed test file)
@@ -84,7 +86,7 @@ const FLAGS = new Set([
 	'--accept',
 	'--fresh',
 ]);
-const VALUE_FLAGS = new Set(['--kind', '--plan', '--root']);
+const VALUE_FLAGS = new Set(['--also', '--kind', '--plan', '--root']);
 const RULES_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'ste100.md');
 
 // Takes `--name value` pairs out of argv.
@@ -353,7 +355,9 @@ export async function main(rawArgv) {
 		},
 		check: async model => {
 			const retry = argv.includes('--retry');
-			const report = await runChecks(model, { units: args, stop, sinceBase, kinds, retry });
+			const also = values.also ? values.also.split(',') : [];
+			const report = await runChecks(model, { units: args, stop, sinceBase, kinds, retry, also });
+			if (!stop) saveSummary(projectState(model), report.summary);
 			print(report, json, () => renderChecks(report));
 			return report.ok ? 0 : 1;
 		},

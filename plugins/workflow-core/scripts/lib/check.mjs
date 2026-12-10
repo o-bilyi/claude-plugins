@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baselineSignature, buildInfoFile, head, parseOutput, readBaseline } from './baseline.mjs';
-import { MAX_LINES, tagFailures } from './failures.mjs';
+import { MAX_LINES, tagFailures, tagLine, workspacePackages } from './failures.mjs';
 import { compareCounts, errorPath } from './parsers.mjs';
 import { excerpt, runCommand, safeName, withIncremental } from './run.mjs';
 import { expand, hasExt, matchesAny, missingTool } from './shell.mjs';
+import { renderReport, summarize } from './summary.mjs';
 import { checkApplies, entryPath, touched, unitFiles, unitPaths } from './touched.mjs';
 
 const compact = obj => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
@@ -78,6 +79,13 @@ function untouchedCounts(counts, paths) {
 	return new Map([...counts].filter(([line]) => !touchedPaths.has(errorPath(line))));
 }
 
+// The tag of each line of `counts`, with the number of times that it occurs.
+const tagLines = (counts, { cwd, scope }) =>
+	[...counts.keys()].sort().map(line => ({
+		...tagLine(line, cwd, scope.touched, scope.packages),
+		count: counts.get(line),
+	}));
+
 function judge(check, result, ctx) {
 	const { cwd, baseline, paths, label, dependent } = ctx;
 	if (check.parser) {
@@ -90,6 +98,7 @@ function judge(check, result, ctx) {
 			return {
 				status: 'fail',
 				...verdict,
+				tags: tagLines(parsed.counts, ctx),
 				warning: `${label}: no baseline, so these errors can be from before the change (wc.mjs baseline save)`,
 			};
 		}
@@ -101,6 +110,7 @@ function judge(check, result, ctx) {
 			const untouched = [...reference.keys()].sort();
 			return {
 				...verdict,
+				tags: tagLines(reference, ctx),
 				untouched: untouched.slice(0, UNTOUCHED_LIMIT),
 				untouchedTruncated: Math.max(0, untouched.length - UNTOUCHED_LIMIT),
 			};
@@ -111,12 +121,12 @@ function judge(check, result, ctx) {
 	return judgeExitCode(check, result, ctx);
 }
 
-function judgeExitCode(check, result, { cwd, paths, dependent }) {
+function judgeExitCode(check, result, { cwd, paths, dependent, scope }) {
 	if (result.code === 0) return { status: 'pass' };
 	const raw = excerpt(result.output, check.kind === 'test' ? 'tail' : 'head');
 	const failures =
 		check.kind === 'test'
-			? tagFailures(result.output, cwd, paths, dependent)
+			? tagFailures(result.output, cwd, paths, dependent, scope.touched)
 			: [
 					{
 						spec: null,
@@ -159,7 +169,14 @@ async function runCheck(model, unit, check, ctx) {
 	}
 	const command = withIncremental(expanded, buildInfoFile(repo, unit.name, check.name));
 	const result = await runCommand(command, cwd);
-	const judgeCtx = { cwd, baseline, paths: ctx.paths, label, dependent: ctx.dependent };
+	const judgeCtx = {
+		cwd,
+		baseline,
+		paths: ctx.paths,
+		label,
+		dependent: ctx.dependent,
+		scope: ctx.scope,
+	};
 	const verdict = judge(check, result, judgeCtx);
 	// A failed test check runs one more time. The status stays `fail`: the tester decides with
 	// `retry` which failures are flaky.
@@ -170,7 +187,7 @@ async function runCheck(model, unit, check, ctx) {
 	return { ...base, label, mode, command, baseline: Boolean(baseline), ...verdict };
 }
 
-async function checkUnit(model, unit, { stop, touchedResult, kinds, retry, dependentOf }) {
+async function checkUnit(model, unit, { stop, touchedResult, kinds, retry, dependentOf, scope }) {
 	const repo = model.repos[unit.repo];
 	const fp = fingerprint(model, unit, touchedResult);
 	const file = fpFile(repo, unit.name);
@@ -184,6 +201,7 @@ async function checkUnit(model, unit, { stop, touchedResult, kinds, retry, depen
 		paths: unitPaths(model, touchedResult, unit.name),
 		retry,
 		dependent: Boolean(dependentOf),
+		scope,
 	};
 	const checks = [];
 	const selected = unit.checks.filter(
@@ -218,10 +236,11 @@ export async function runChecks(
 		only = null,
 		kinds = null,
 		retry = false,
+		also = [],
 	} = {}
 ) {
 	const touchedResult = touched(model, { sinceBase, only });
-	const unknown = names.filter(name => !model.units[name]);
+	const unknown = [...names, ...also].filter(name => !model.units[name]);
 	if (unknown.length) throw new Error(`Unknown unit: ${unknown.join(', ')}`);
 
 	let units;
@@ -233,9 +252,15 @@ export async function runChecks(
 		dependentOf = dependents(model, touchedResult.units);
 		units = [...touchedResult.units, ...dependentOf.keys()].map(name => model.units[name]);
 	}
+	if (!stop) units = [...new Set([...units, ...also.map(name => model.units[name])])];
 	const orphans = units.filter(unit => unit.repo === null).map(unit => unit.name);
 	units = units.filter(unit => unit.repo !== null && (!stop || unit.stopHook));
 
+	const absolute = new Set(touchedResult.files.map(f => join(model.root, f)));
+	const scope = {
+		touched: absolute,
+		packages: workspacePackages(Object.values(model.units), absolute),
+	};
 	const results = await Promise.all(
 		units.map(unit =>
 			checkUnit(model, unit, {
@@ -243,21 +268,24 @@ export async function runChecks(
 				touchedResult,
 				kinds,
 				retry,
+				scope,
 				dependentOf: dependentOf.get(unit.name),
 			})
 		)
 	);
 	const checks = results.flatMap(r => r.checks);
-	return {
+	const report = {
 		ok: !checks.some(c => c.status === 'fail'),
 		units: results,
 		orphans,
 		warnings: checks.filter(c => c.warning).map(c => c.warning),
 		missing: checks.filter(c => c.missing).map(c => `${c.label}: ${c.reason}`),
 	};
+	const summary = summarize(report);
+	return { ...report, summary: { ...summary, report: renderReport(summary, report) } };
 }
 
-const ICON = { pass: '✅', fail: '❌', skipped: '⏭' };
+export const ICON = { pass: '✅', fail: '❌', skipped: '⏭' };
 
 export function renderChecks(report) {
 	const lines = [];

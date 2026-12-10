@@ -57,7 +57,7 @@ test('A3: a re-export is followed one hop', () => {
 test('A4: an untouched spec with no touched import is pre-existing', () => {
 	const cwd = unit({ 'test/b.test.ts': "import { b } from '../src/b';\n", 'src/b.ts': '' });
 	assert.deepEqual(tags(tagFailures(vitest('test/b.test.ts'), cwd, ['src/cart.ts'], false)), [
-		{ spec: 'test/b.test.ts', tag: 'pre-existing', reason: 'no touched import' },
+		{ spec: 'test/b.test.ts', tag: 'pre-existing', reason: 'no touched import or read' },
 	]);
 });
 
@@ -127,4 +127,46 @@ test('A11: a TAP location line gives a path relative to the unit', () => {
 	assert.deepEqual(tags(tagFailures(output, cwd, ['test/a.test.mjs'], false)), [
 		{ spec: 'test/a.test.mjs', tag: 'caused', reason: 'touched spec' },
 	]);
+});
+
+test('A12: an untouched spec that reads a touched file by its path is unsure', () => {
+	const cwd = unit({
+		'plugins/x/tests/docs.test.mjs': "const text = read('docs/guide.md');\n",
+		'plugins/x/docs/guide.md': '',
+	});
+	assert.deepEqual(
+		tags(
+			tagFailures(
+				'✖ the guide\n  test at plugins/x/tests/docs.test.mjs:1:1\n',
+				cwd,
+				['plugins/x/docs/guide.md'],
+				false
+			)
+		),
+		[
+			{
+				spec: 'plugins/x/tests/docs.test.mjs',
+				tag: 'unsure',
+				reason: 'reads touched plugins/x/docs/guide.md',
+			},
+		]
+	);
+});
+
+test('A13: a bare file name in a spec is not a read of a touched file', () => {
+	const cwd = unit({ 'test/a.test.mjs': "const name = 'guide.md';\n", 'docs/guide.md': '' });
+	assert.deepEqual(
+		tags(tagFailures('test at test/a.test.mjs:1:1\n', cwd, ['docs/guide.md'], false)),
+		[{ spec: 'test/a.test.mjs', tag: 'pre-existing', reason: 'no touched import or read' }]
+	);
+});
+
+test('A14: each failed test of a spec is in the lines, also after many error lines', () => {
+	const cwd = unit({ 'test/a.test.mjs': '' });
+	const block = n =>
+		[`test at test/a.test.mjs:${n}:1`, `✖ case ${n} (0.2ms)`, ...Array(9).fill('  at frame')].join(
+			'\n'
+		);
+	const [failure] = tagFailures([1, 2, 3].map(block).join('\n'), cwd, ['test/a.test.mjs'], false);
+	assert.deepEqual(failure.lines.slice(0, 3), ['✖ case 1', '✖ case 2', '✖ case 3']);
 });

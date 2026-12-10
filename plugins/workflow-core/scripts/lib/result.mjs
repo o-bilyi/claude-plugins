@@ -1,5 +1,6 @@
 import { rootCause } from './plan.mjs';
 import { addEvent, innerName, readPlan, readRun, writeRun } from './runstate.mjs';
+import { readSummary } from './summary.mjs';
 
 const CATEGORIES = [
 	'plan',
@@ -61,12 +62,26 @@ function part(text, heading) {
 
 const lastLine = text => text.trimEnd().split('\n').pop().trim();
 
-function parseTester(text) {
+function parseTester(text, dir) {
 	const m = lastLine(text).match(
 		/^RESULT: (?:PASS|FAIL \((\d+) caused, (\d+) unsure, (\d+) pre-existing\))$/
 	);
 	if (!m) throw new FormatError('the last line is not a RESULT line');
-	const failures = (part(text, 'Failures') ?? []).map(line => ({
+	const saved = readSummary(dir);
+	if (!saved) throw new FormatError('there is no saved summary: run `check --json` first');
+	if (lastLine(text) !== saved.result) {
+		throw new FormatError(
+			`the RESULT line differs from the saved summary. The right line is: ${saved.result}`
+		);
+	}
+	const lines = part(text, 'Failures') ?? [];
+	const want = (part(saved.report, 'Failures') ?? []).sort();
+	if (want.join('\n') !== [...lines].sort().join('\n')) {
+		throw new FormatError(
+			`the "## Failures" lines differ from the saved summary. Copy the report of \`check --json\` (\`summary.report\`) exactly:\n${saved.report}`
+		);
+	}
+	const failures = lines.map(line => ({
 		tag: line.match(/^- \[([\w-]+)\]/)?.[1] ?? null,
 		line,
 	}));
@@ -80,7 +95,7 @@ function parseTester(text) {
 		result: m[1] === undefined ? 'PASS' : 'FAIL',
 		caused: Number(m[1] ?? 0),
 		unsure: Number(m[2] ?? 0),
-		preExisting: Number(m[3] ?? 0),
+		preExisting: Number(m[3] ?? failures.filter(f => f.tag === 'pre-existing').length),
 		table: text
 			.split('\n')
 			.filter(l => l.startsWith('|'))
@@ -187,7 +202,7 @@ export function recordResult(dir, name, text) {
 		const kind = kindOf(resolved);
 		const parsed =
 			kind === 'tester'
-				? parseTester(text)
+				? parseTester(text, dir)
 				: kind === 'reviewer'
 					? parseReview(text)
 					: parseImplementer(text, {
