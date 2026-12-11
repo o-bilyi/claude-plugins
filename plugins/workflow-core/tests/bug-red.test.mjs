@@ -41,7 +41,7 @@ test('A1: a bug run is tests-first, in quick mode and with process.testsFirst of
 	}
 });
 
-test('A2: a bug plan with an automatic criterion needs the Tests first and Tasks parts', () => {
+test('A2: a bug plan with an automatic criterion needs the Tests first part and the Files: lines', () => {
 	const message = 'a bug plan without Tests first passes';
 	for (const mode of ['quick', 'full']) {
 		const noTests = check(bug({ mode, tests: false }));
@@ -49,7 +49,7 @@ test('A2: a bug plan with an automatic criterion needs the Tests first and Tasks
 		assert.match(noTests.stdout, /Tests first/, message);
 		const noTasks = check(bug({ mode, tasks: false }));
 		assert.equal(noTasks.status, 1, message);
-		assert.match(noTasks.stdout, /Tasks/, message);
+		assert.match(noTasks.stdout, /Files:/, message);
 	}
 });
 

@@ -112,21 +112,14 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
 - **Steps** with the IDs S1, S2 and so on, in order. Make each step small, so that a person can review it
   alone. Name the project skill for each step where one applies. In a bug fix, S1 adds the test that
   shows the bug, and changes no product code.
-- **Tasks** (full mode only, when the plan has more than five steps or a Tests first part). A bug plan
-  with an automatic criterion always has it, also in quick mode. It is a `## Tasks` part that groups
-  the steps. Write one line for each task, for example `T1: S1, S2, S3`.
-  - Each task ends with a result that the checks of `next` can test.
-  - Each step is in exactly one task. `wc.mjs plan check` reports a step in no task and a step in two
-    tasks. It also reports a task with an unknown step and a task ID that you use two times.
-  - In a tests-first plan, write after the steps of a task the criteria that the task makes pass, for
-    example `T2: S2, S3 (A1, A2)`. Name only criteria with `Expect:` in Tests first, each in one task,
-    and never in T1: T1 writes the tests. A criterion that no task names belongs to the last task.
-    Name a criterion in the task that adds the last code that its test uses. For example, a test that
-    reads a field of a later step belongs to the task of that step.
-    After each task before the last, the script runs the tests of the named criteria, and they must
-    pass.
-  - Other quick plans and plans with five steps or fewer have no `## Tasks` part. The plan is then one
-    task.
+- **Tasks:** write no `## Tasks` part. The script builds the tasks, and `wc.mjs plan check` refuses
+  a `## Tasks` part.
+  - Write a `Files:` line on each step: the root-relative paths that it changes, in backticks. `wc.mjs plan check` reports a step without it.
+  - The script does not cut between steps that share a file or a direct import. Order the steps so
+    that each ends with code that the checks can load.
+  - In a tests-first plan, name the steps of the criteria in the line of each criterion, for example
+    `A7 (S6) Expect: …`. The script checks a criterion after its last named step. A criterion with no
+    step belongs to the last task.
 - **Tests first** (each bug plan, in any mode; a feature in full mode,
   when `process.testsFirst` is not `off`), as a `## Tests first` part with these lines.
   `wc.mjs plan check` reports a missing part:
@@ -138,8 +131,8 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
     already true before the change, write `A5 (holds)`.
   - A manual check of a bug is a criterion with "(manual)". A bug plan with only manual criteria has no
     Tests first part.
-  - Always write a `## Tasks` part in a tests-first plan. T1 has only the steps that write the tests
-    and the empty stubs.
+  - Write a `Steps:` line, for example `Steps: S1, S2`. These are the steps that write the tests and
+    the empty stubs: they are T1.
 - **Root cause** (bug fix only), as a `## Root cause` part. When the code shows the cause, write
   `Cause: <text>` and `Evidence: <path>:<line>`. Otherwise write `Hypothesis: <text>`. The implementer
   checks a hypothesis before the fix.

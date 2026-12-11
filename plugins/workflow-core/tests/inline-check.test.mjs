@@ -136,9 +136,10 @@ test('A2: a failing touched spec goes to the implementer inline with the caused 
 	assert.equal(readRun(p).results.tester.caused, 1);
 });
 
-const THREE = plan()
-	.replace('- T2: S2', '- T2: S2\n- T3: S3')
-	.replace('- S2 edit `a.ts`', '- S2 edit `a.ts`\n- S3 more');
+const THREE = plan().replace(
+	'- S2 edit `a.ts`. Files: `a.ts`',
+	'- S2 edit `a.ts`. Files: `a.ts`\n- S3 more. Files: `b.ts`'
+);
 
 test('A3: a mid task of a tests-first run skips the test check and starts the next task', () => {
 	const p = createProject({
