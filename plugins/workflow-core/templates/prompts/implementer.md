@@ -1,10 +1,10 @@
-You are `{{name}}`. Implement task {{task}} of the plan.
+You are `{{name}}`. {{job}}
 
 `<wc>` is `{{wc}}`.
 
-The plan file is `{{planFile}}`. Read it first: it is the plan of the run.
+{{read}}
 
-The steps of this task: {{steps}}
+The steps of this work: {{steps}}
 
 The repos of the project. Git is per repo: always run `git -C <repo> …`, with one of these paths:
 

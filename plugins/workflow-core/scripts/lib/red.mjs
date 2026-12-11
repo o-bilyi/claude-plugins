@@ -231,12 +231,14 @@ function redProblem(criterion, result) {
 	return null;
 }
 
-// Runs the Tests first command once for each criterion of the plan. The first call (red): each `Expect:`
-// test fails with its text and no load error, each `(holds)` test passes. The script keeps the hash of
-// each touched test file, makes a snapshot commit of the work tree and lists the other touched files for
-// the reviewer. A later call (green): the replay check, then each test passes. A bad red call keeps
-// nothing, so `red` can run again. A bug plan with no automatic criterion has no test: `red` asks the user.
-export async function runRed(model, dir, planText, { accept = false } = {}) {
+// Runs the Tests first command once for each criterion of the plan, or of `item` (`{ criteria, unit,
+// command }` of an item; its unit and command replace those of the Tests first part). The first call
+// (red): each `Expect:` test fails with its text and no load error, each `(holds)` test passes. The
+// script keeps the hash of each touched test file, makes a snapshot commit of the work tree and lists
+// the other touched files for the reviewer. A later call (green): the replay check, then each test
+// passes. A bad red call keeps nothing, so `red` can run again. A bug plan with no automatic criterion
+// has no test: `red` asks the user.
+export async function runRed(model, dir, planText, { accept = false, item = null } = {}) {
 	const run = readRun(dir);
 	if (accept) return acceptChanges(model, dir, run, run.red);
 
@@ -247,12 +249,14 @@ export async function runRed(model, dir, planText, { accept = false } = {}) {
 	const first = testsFirst(planText);
 	if (!first) throw new Error('red: the plan of the run has no Tests first part');
 	const now = snapshot(model);
-	const unit = unitOf(model, first.unit);
-	const items = first.criteria
-		.filter(c => c.expect || c.holds)
+	const unit = unitOf(model, item?.unit ?? first.unit);
+	const command = item?.command ?? first.command;
+	const listed = item?.checks.length ? item.checks : first.criteria;
+	const items = listed
+		.filter(c => (c.expect || c.holds) && (!item || item.criteria.includes(c.id)))
 		.map(c => ({
 			id: c.id,
-			command: first.command.replaceAll('{id}', c.id),
+			command: command.replaceAll('{id}', c.id),
 			expect: c.expect,
 			holds: c.holds,
 		}));
@@ -307,24 +311,6 @@ export async function runRed(model, dir, planText, { accept = false } = {}) {
 		other: now.other,
 		warning: warnings(guardWarning(now.tests), countWarning(results)),
 	};
-}
-
-// Runs the Tests first command for each criterion of `ids`, and for each `(holds)` criterion. The script,
-// not the tester, decides which criterion tests must pass after a task. Returns the criteria that fail,
-// each with the end of its output.
-export async function runCriteria(model, planText, ids) {
-	const first = testsFirst(planText);
-	if (!first) return [];
-	const unit = unitOf(model, first.unit);
-	const items = first.criteria
-		.filter(c => ids.includes(c.id) || c.holds)
-		.map(c => ({ id: c.id, command: first.command.replaceAll('{id}', c.id), expect: null }));
-	const results = await runAll(items, unit);
-	return items.flatMap((item, n) => {
-		const result = results[n];
-		const problem = noTest(result) ?? (result.passed ? null : 'the test fails');
-		return problem ? [{ id: item.id, note: problem, output: result.output }] : [];
-	});
 }
 
 export function renderRed(result) {

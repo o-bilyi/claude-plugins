@@ -1,27 +1,22 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentModel } from './config.mjs';
 import { runChecks } from './check.mjs';
 import { coverageReport } from './coverage.mjs';
 import { duplicates, unusedExports } from './duplicates.mjs';
-import {
-	alsoCheck,
-	criteriaUpTo,
-	needsTestsFirst,
-	rootCause,
-	stepIds,
-	testsFirst,
-} from './plan.mjs';
+import { itemsOf, renderIndex } from './items.mjs';
+import { alsoCheck, criteria, needsTestsFirst, rootCause, stepIds, testsFirst } from './plan.mjs';
 import { branchTicket, preflight } from './preflight.mjs';
 import { fill } from './prompts.mjs';
 import { buildReport, reportFile } from './report.mjs';
-import { renderRed, runCriteria, runRed } from './red.mjs';
+import { renderRed, runRed } from './red.mjs';
 import { snapshotTree } from './replay.mjs';
 import {
 	addEvent,
 	addNote,
 	advancePhase,
+	itemFile,
 	nextRound,
 	outerName,
 	planPath,
@@ -31,12 +26,11 @@ import {
 	readRun,
 	recordReview,
 	snapshotRef,
-	startTask,
+	startItem,
 	switchMode,
 	writeRun,
 } from './runstate.mjs';
 import { matchedReviewers, renderScope, scope } from './scope.mjs';
-import { taskSteps } from './tasks.mjs';
 import { testerResult } from './summary.mjs';
 import { touched } from './touched.mjs';
 
@@ -47,7 +41,7 @@ const MEANS = {
 	continue:
 		'continue: go on; your words go to the agent, with one more round when the rounds are used',
 	accept: 'accept: end the run as ACCEPTED (at a red question: accept the changed tests)',
-	stop: 'stop: end the run as FAIL',
+	stop: 'stop: end the run as FAIL (at an item question: as STOPPED, with the items that are done)',
 };
 // The choices that fit each kind of question.
 const VALID = {
@@ -57,6 +51,7 @@ const VALID = {
 	finding: ['continue', 'stop'],
 	check: ['continue', 'stop'],
 	cause: ['continue', 'stop'],
+	item: ['continue', 'stop'],
 	red: CHOICES,
 	round: CHOICES,
 	review: CHOICES,
@@ -82,12 +77,11 @@ const implementerName = task => {
 	return task ? `implementer-${task}` : 'implementer';
 };
 const roundLimit = (c, run) => c.config.process.maxRounds + run.extraRounds;
-const context = (model, config, dir, run) => ({
+const context = (model, config, dir) => ({
 	model,
 	config,
 	dir,
 	plan: readPlan(dir),
-	list: run.tasks ?? [],
 });
 
 // A message body goes to a file in the `messages` folder. The agent gets one line that names the file.
@@ -109,7 +103,8 @@ function promptLine(c, run, name, prompt, label = outerName(run, name)) {
 
 // `prompt` is a function of the run: the start is in the events before the prompt names the agent.
 function sendAgent(c, run, { agent, name, stage, why, prompt, message }) {
-	Object.assign(run, { stage, awaiting: [name], message });
+	// The planner of a replan ends with `item --set`, not with a `result`: nothing waits for its name.
+	Object.assign(run, { stage, awaiting: agent === 'planner' ? [] : [name], message });
 	addEvent(run, 'agent', name);
 	writeRun(c.dir, run);
 	return show(
@@ -172,13 +167,55 @@ const promptBase = (c, run) => ({
 	dirty: (run.dirty ?? []).join(', ') || 'none',
 });
 
-function implementerPrompt(c, run, id) {
-	const steps = id ? taskSteps(c.list, id, run.steps ?? []) : stepIds(c.plan);
+const inItems = run => Boolean(run.items?.length);
+const itemRecord = run => run.items?.find(i => i.id === run.item);
+
+// The item of the run that is current, as the plan describes it, or after a replan as its item file
+// describes it: null in a run without items and at `final`.
+function currentItem(c, run) {
+	if (!inItems(run)) return null;
+	const record = itemRecord(run);
+	const text = record?.replanned ? readFileSync(itemFile(c.dir, record), 'utf8') : c.plan;
+	return itemsOf(text).find(i => i.id === run.item) ?? null;
+}
+
+const summaries = run =>
+	run.items
+		.filter(i => i.state === 'done' && i.summary)
+		.map(i => `- ${i.id}: ${i.summary}`)
+		.join('\n') || 'none';
+
+// The work needs tests before the code: a tests-first run, and an automatic criterion in the item (in
+// the plan, for a run without items).
+function hasTests(c, run) {
+	if (!needsTestsFirst(c.config, run.mode, run.kind)) return false;
+	const checks = currentItem(c, run)?.checks;
+	if (checks?.length) return checks.some(x => x.expect || x.holds);
+	const automatic = criteria(c.plan)
+		.filter(x => !x.manual)
+		.map(x => x.id);
+	return (currentItem(c, run)?.criteria ?? automatic).some(id => automatic.includes(id));
+}
+
+function implementerPrompt(c, run) {
+	const item = currentItem(c, run);
+	const what = item ? `item ${item.id} of the plan` : 'the plan';
+	const job =
+		run.stage === 'tests'
+			? `Write the tests and the stubs of ${what}: tests and stubs only, no other code. A stub has its signature and no logic. When you report, \`next\` runs \`red\`, then it sends you a message to write the code.`
+			: `Implement ${what}.${item ? ' Your report has the section **Item summary**.' : ''}`;
+	const read = item
+		? `The item file is \`${itemFile(c.dir, itemRecord(run))}\`. Read it first: it is your item. The summaries of the done items:\n\n${summaries(run)}`
+		: `The plan file is \`${planPath(c.dir)}\`. Read it first: it is the plan of the run.`;
+	const steps = item ? item.steps.map(step => step.id) : stepIds(c.plan);
 	return fill('implementer', {
-		...promptBase(c, run),
-		name: outerName(run, implementerName(id)),
-		task: id ?? 'the whole plan',
-		steps: steps.join(', '),
+		wc: WC,
+		repos: repoLines(c.model),
+		dirty: (run.dirty ?? []).join(', ') || 'none',
+		name: outerName(run, implementerName(run.item)),
+		job,
+		read,
+		steps: steps.join(', ') || 'none',
 		done: progress(run, c.plan).done.join(', ') || 'none',
 	});
 }
@@ -187,14 +224,14 @@ const fixPrompt = (c, run, findings) =>
 	fill('implementer-fix', { ...promptBase(c, run), name: outerName(run, FIX), findings });
 
 function startImplementer(c, id) {
-	if (id) startTask(c.dir, id);
+	if (id) startItem(c.dir, c.model, id);
 	const run = readRun(c.dir);
 	return sendAgent(c, run, {
 		agent: 'implementer',
 		name: implementerName(id),
-		stage: 'task',
-		why: id ? `task ${id} of the plan starts` : 'the plan has no tasks: it is one task',
-		prompt: r => implementerPrompt(c, r, id),
+		stage: hasTests(c, run) ? 'tests' : 'task',
+		why: id ? `item ${id} of the plan starts` : 'the plan has no items: it is one task',
+		prompt: r => implementerPrompt(c, r),
 	});
 }
 
@@ -209,19 +246,9 @@ function startFresh(c, run) {
 		name,
 		stage: run.stage,
 		why: `the agent ${name} is lost: a new agent gets the finished steps and the open message`,
-		prompt: r =>
-			name === FIX
-				? fixPrompt(c, r, text)
-				: `${implementerPrompt(c, r, name.slice('implementer'.length + 1) || null)}${open}`,
+		prompt: r => (name === FIX ? fixPrompt(c, r, text) : `${implementerPrompt(c, r)}${open}`),
 		message: run.message,
 	});
-}
-
-// A task before the last one of a tests-first run: the tests of later tasks still fail by design. The
-// check runs only the checks that are not tests, and `next` runs the criterion tests of the done tasks.
-function midTask(c, run) {
-	if (!c.list.length || !needsTestsFirst(c.config, run.mode, run.kind)) return false;
-	return run.task !== 'final' && run.task !== c.list.at(-1).id;
 }
 
 // Runs the checks of the change and records the result as the tester result. `checkStartedAt` marks a
@@ -240,7 +267,8 @@ async function runTester(c, run) {
 	writeRun(c.dir, run);
 	const { summary } = await runChecks(c.model, {
 		retry: true,
-		kinds: midTask(c, run) ? ['typecheck', 'lint', 'other'] : null,
+		// After the last item, the checks run in every unit, not only in the units that the change touched.
+		units: run.item === 'final' && inItems(run) ? Object.keys(c.model.units) : [],
 		also: alsoCheck(c.plan),
 		reference: run.reference,
 		parserReference: run.reference,
@@ -253,24 +281,8 @@ async function runTester(c, run) {
 	return afterTester(c, current);
 }
 
-// The task is done: the next task starts. After the last task, the final check starts.
-// A task whose steps are all done (an earlier implementer did them) does not start.
-function advance(c, run) {
-	const done = new Set(run.steps ?? []);
-	const rest = c.list.slice(c.list.findIndex(t => t.id === run.task) + 1);
-	const following = rest.find(t => !t.steps.length || t.steps.some(id => !done.has(id)));
-	const skipped = rest.slice(0, following ? rest.indexOf(following) : rest.length);
-	if (skipped.length) {
-		addEvent(run, 'task', `${skipped.map(t => t.id).join(', ')} skipped: all steps done`);
-		writeRun(c.dir, run);
-	}
-	if (following) return startImplementer(c, following.id);
-	startTask(c.dir, 'final');
-	return finalCheck(c, readRun(c.dir));
-}
-
-// Sends a message to the task implementer, or asks when the task has no round left. The first round of
-// the final check starts `implementer-fix`.
+// Sends a message to the implementer of the item, or asks when the item has no round left. The first
+// round of the final check starts `implementer-fix`.
 function round(c, run, text, why, stage = 'task') {
 	const result = nextRound(c.dir, roundLimit(c, run));
 	const current = readRun(c.dir);
@@ -279,12 +291,12 @@ function round(c, run, text, why, stage = 'task') {
 			c,
 			current,
 			'round',
-			`The task used all its rounds and still fails. Give one more round, accept, or stop?\nno round left (${result.round} of ${result.maxRounds}).\n${text}`,
-			'the task used all its rounds: the user decides',
+			`The item used all its rounds and still fails. Give one more round, accept, or stop?\nno round left (${result.round} of ${result.maxRounds}).\n${text}`,
+			'the item used all its rounds: the user decides',
 			{ text, why, stage }
 		);
 	}
-	const name = implementerName(run.task);
+	const name = implementerName(run.item);
 	const message = `round ${result.round} of ${result.maxRounds}\n${text}`;
 	if (name === FIX && !current.fixStarted) {
 		current.fixStarted = true;
@@ -325,7 +337,7 @@ const redQuestion = red =>
 // Runs `red` in a tests-first run. Returns the action of an ask or a fix round, or null when the tests
 // are as they must be.
 async function redGate(c, why, stage) {
-	const red = await runRed(c.model, c.dir, c.plan);
+	const red = await runRed(c.model, c.dir, c.plan, { item: currentItem(c, readRun(c.dir)) });
 	const current = readRun(c.dir);
 	if (red.next === 'ask') {
 		return ask(c, current, 'red', redQuestion(red), 'the red check needs a decision of the user');
@@ -334,15 +346,14 @@ async function redGate(c, why, stage) {
 	return null;
 }
 
-async function afterImplementer(c, run) {
-	const stopped = askStop(c, run, implementerName(run.task));
+// The tests of the item (or of the plan) are written: `red` checks them, then the implementer gets the
+// message to write the code.
+async function afterTests(c, run) {
+	const name = implementerName(run.item);
+	const stopped = askStop(c, run, name);
 	if (stopped !== null) return stopped;
-	const first = c.list[0]?.id;
-	if (!first || run.task !== first || !needsTestsFirst(c.config, run.mode, run.kind)) {
-		return runTester(c, run);
-	}
 	if (run.kind === 'bug' && rootCause(c.plan)?.hypothesis && !run.cause) {
-		run.cause = run.results[implementerName(run.task)].rootCause;
+		run.cause = run.results[name].rootCause;
 		writeRun(c.dir, run);
 		if (run.cause.status === 'refuted') {
 			return ask(
@@ -354,13 +365,24 @@ async function afterImplementer(c, run) {
 			);
 		}
 	}
-	const gate = await redGate(c, 'the tests do not fail for the right reason');
-	return gate ?? advance(c, readRun(c.dir));
+	const gate = await redGate(c, 'the tests do not fail for the right reason', 'tests');
+	if (gate !== null) return gate;
+	return sendMessage(c, readRun(c.dir), {
+		name,
+		stage: 'task',
+		why: 'the tests fail as they must: the implementer writes the code',
+		text: 'The tests fail as they must. Now write the code that makes them pass, then report again.',
+	});
+}
+
+function afterImplementer(c, run) {
+	const stopped = askStop(c, run, implementerName(run.item));
+	return stopped ?? runTester(c, run);
 }
 
 async function afterTester(c, run) {
 	const lines = run.results.tester.failures.filter(f => SENT_TAGS.includes(f.tag)).map(f => f.line);
-	const stage = run.task === 'final' ? 'fix' : 'task';
+	const stage = run.item === 'final' ? 'fix' : 'task';
 	if (lines.length) {
 		return round(
 			c,
@@ -370,21 +392,9 @@ async function afterTester(c, run) {
 			stage
 		);
 	}
-	if (midTask(c, run)) {
-		const ids = criteriaUpTo(c.plan, c.list, run.task, run.steps ?? []);
-		const failed = await runCriteria(c.model, c.plan, ids);
-		if (failed.length) {
-			const text = [
-				`The criterion tests of the done tasks (${ids.join(', ') || 'only (holds)'}) must pass:`,
-				...failed.flatMap(f => [
-					`- ${f.id}: ${f.note}`,
-					...f.output.split('\n').map(l => `    ${l}`),
-				]),
-			].join('\n');
-			return round(c, readRun(c.dir), text, 'a criterion test of a done task fails', stage);
-		}
-	}
-	return run.task === 'final' ? finalCheck(c, run) : advance(c, run);
+	if (run.item === 'final' && inItems(run)) return toReport(c, run, 'PASS');
+	if (!inItems(run) && run.item !== 'final') startItem(c.dir, c.model, 'final');
+	return finalCheck(c, readRun(c.dir));
 }
 
 // The `## Failures` lines tagged pre-existing in the last tester result of the run.
@@ -407,6 +417,23 @@ function renderFacts({ duplicates: dups, unusedExports: unused }) {
 	];
 	if (!lines.length) return 'The script found no duplicate function bodies and no unused exports.';
 	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export.\n${lines.join('\n')}`;
+}
+
+// What the reviewer reads first: the plan, or in an item run the item file and the diff since the start
+// of the item.
+function reviewRead(c, run) {
+	const item = itemRecord(run);
+	if (!item) {
+		return `The plan file is \`${planPath(c.dir)}\`. Read it first: it is the plan of the run.`;
+	}
+	const diffs = Object.entries(item.start ?? {})
+		.filter(([, sha]) => sha)
+		.map(([key, sha]) => `- \`git -C ${c.model.repos[key].path} diff ${sha}\``);
+	return [
+		`The item file is \`${itemFile(c.dir, item)}\`. Read it first: it is the item that you review.`,
+		'Review the change of this item only: the diff since the start of the item. A new file is not in that diff: find it with `git status --short`.',
+		...diffs,
+	].join('\n');
 }
 
 // The reviewers of the pass: `reviewer`, and in full mode each matched reviewer of the config. A name
@@ -446,9 +473,14 @@ function reviewerBlocks(c, run) {
 				fill('reviewer', {
 					name: outerName(current, names[n], 1),
 					wc: WC,
-					planFile: planPath(c.dir),
+					read: reviewRead(c, current),
 					scopeReport: renderScope(found),
-					coverageReport: coverageReport(c.model, c.plan, current.red),
+					coverageReport: coverageReport(
+						c.model,
+						c.plan,
+						current.red,
+						currentItem(c, current)?.criteria
+					),
 					facts: renderFacts(facts),
 					preExisting: preExisting.length ? preExisting.join('\n') : 'none',
 				}),
@@ -480,7 +512,7 @@ function startReview(c, run) {
 	});
 	for (const name of names) addEvent(current, 'agent', name);
 	writeRun(c.dir, current);
-	return showAgents(blocks, 'the final check is done: the reviewers read the change');
+	return showAgents(blocks, 'the checks are done: the reviewers read the change');
 }
 
 // The reviewers that gave no result start again.
@@ -492,13 +524,43 @@ function startLostReviewers(c, run) {
 	return showAgents(lost, 'an agent is lost: a new agent gets its start prompt');
 }
 
-// The final check after the last task: `red` in a tests-first run, then the review.
+// The check after the work of an item, or of the whole plan: `red` in a tests-first run, then the review.
 async function finalCheck(c, run) {
-	if (c.list.length && needsTestsFirst(c.config, run.mode, run.kind)) {
-		const gate = await redGate(c, 'the tests do not hold at the final check', 'fix');
+	if (hasTests(c, run)) {
+		const gate = await redGate(
+			c,
+			'the tests do not hold at the final check',
+			run.item === 'final' ? 'fix' : 'task'
+		);
 		if (gate !== null) return gate;
 	}
 	return startReview(c, readRun(c.dir));
+}
+
+// The review of an item is clean. The next item waits for the user. After the last item, the checks of
+// all units run and the report follows: the items were reviewed one by one.
+function itemDone(c, run) {
+	itemRecord(run).state = 'done';
+	Object.assign(run, { phase: 'implement', stage: undefined });
+	const open = run.items.filter(i => i.state !== 'done');
+	if (!open.length) {
+		writeRun(c.dir, run);
+		startItem(c.dir, c.model, 'final');
+		return runTester(c, readRun(c.dir));
+	}
+	const item = itemRecord(run);
+	const [following] = open;
+	return ask(
+		c,
+		run,
+		'item',
+		[
+			`${item.id} — ${item.name} is done and reviewed clean. Go on with ${following.id} — ${following.name}, or stop?`,
+			`Done criteria: ${currentItem(c, run).criteria.join(', ') || 'none'}`,
+			`Changes against the plan, from the item summary:\n${item.summary ?? 'none'}`,
+		].join('\n'),
+		'an item is done: the user decides when the next item starts'
+	);
 }
 
 function afterReview(c, run) {
@@ -517,7 +579,9 @@ function afterReview(c, run) {
 	);
 	const result = recordReview(c.dir, found, roundLimit(c, run));
 	const current = readRun(c.dir);
-	if (result.next === 'report') return toReport(c, current, 'PASS');
+	if (result.next === 'report') {
+		return inItems(current) ? itemDone(c, current) : toReport(c, current, 'PASS');
+	}
 	const text = found
 		.filter(f => f.severity === 'blocking')
 		.map(f => `- ${f.id} [${f.category}] ${f.path} — ${f.summary}`)
@@ -540,7 +604,7 @@ function afterReview(c, run) {
 
 // The fix is done: the checks run again.
 function afterFix(c, run) {
-	const stopped = askStop(c, run, FIX);
+	const stopped = askStop(c, run, implementerName(run.item));
 	if (stopped !== null) return stopped;
 	return runTester(c, readRun(c.dir));
 }
@@ -596,9 +660,12 @@ async function runPreflight(c) {
 	);
 }
 
-// A bug plan with no tasks has only manual criteria: `red` asks the user once, before the implementer.
+// A bug plan with only manual criteria: `red` asks the user once, before the implementer. Then the
+// first item that is not done starts, or the whole plan when it has no items. A run with all items done
+// goes to the last check.
 async function startFirst(c, run) {
-	if (!c.list.length && !run.redAsked && needsTestsFirst(c.config, run.mode, run.kind)) {
+	const automatic = criteria(c.plan).some(x => !x.manual);
+	if (!automatic && !run.redAsked && needsTestsFirst(c.config, run.mode, run.kind)) {
 		run.redAsked = true;
 		writeRun(c.dir, run);
 		const red = await runRed(c.model, c.dir, c.plan);
@@ -612,10 +679,38 @@ async function startFirst(c, run) {
 			);
 		}
 	}
-	return startImplementer(c, c.list[0]?.id ?? null);
+	if (!inItems(run)) return startImplementer(c, null);
+	const open = run.items.find(i => i.state !== 'done');
+	if (open) return startImplementer(c, open.id);
+	startItem(c.dir, c.model, 'final');
+	return runTester(c, readRun(c.dir));
 }
 
-const STAGES = { task: afterImplementer, fix: afterFix, review: afterReview };
+// The planner reads the reason of the implementer and the item file, and writes a new item file in an
+// `ITEM:` block. `item --set` ends the stage.
+function startReplan(c, run) {
+	const item = itemRecord(run);
+	run.replan.started = true;
+	return sendAgent(c, run, {
+		agent: 'planner',
+		name: 'planner',
+		stage: 'replan',
+		why: `the implementer of ${item.id} says that the plan must change: the planner writes a new item`,
+		prompt: r =>
+			fill('planner-item', {
+				name: outerName(r, 'planner'),
+				wc: WC,
+				item: item.id,
+				reason: r.replan.reason,
+				words: r.replan.words,
+				itemFile: itemFile(c.dir, item),
+				index: renderIndex(r),
+				summaries: summaries(r),
+			}),
+	});
+}
+
+const STAGES = { tests: afterTests, task: afterImplementer, fix: afterFix, review: afterReview };
 
 function proceed(c, run, fresh) {
 	if (run.phase === 'report') return toReport(c, run, run.result);
@@ -630,11 +725,17 @@ function proceed(c, run, fresh) {
 	}
 	if (run.phase === 'preflight') return runPreflight(c);
 	if (!run.stage) return startFirst(c, run);
-	const expected = {
-		task: [implementerName(run.task)],
-		fix: [FIX],
-		review: run.reviewers,
-	}[run.stage];
+	if (run.stage === 'replan') {
+		if (!run.replan.started || fresh) return startReplan(c, run);
+		return show(
+			'wait',
+			{ WAITING: 'planner' },
+			'the planner has not set the new item file',
+			`Do nothing. The planner ends with \`node "${WC}" --root "${c.model.root}" item ${run.item} --set -\`. If the planner finished and did not run it, run that command yourself, with the new item file on stdin. Then run \`next\` again. If the planner is lost, run \`node "${WC}" next --fresh\`.`
+		);
+	}
+	const name = implementerName(run.item);
+	const expected = { tests: [name], task: [name], fix: [name], review: run.reviewers }[run.stage];
 	const missing = expected.find(name => !run.results?.[name]);
 	if (missing) {
 		console.error(
@@ -657,14 +758,14 @@ export async function next(model, config, { fresh = false } = {}) {
 			`${existsSync(reportFile(dir)) && run.phase ? `Details of the last run: ${reportFile(dir)}\n` : ''}Start a run with \`node "${WC}" state start --plan <file>\` after the user approves a plan.`
 		);
 	}
-	if (run.engine !== 3) {
+	if (run.engine !== 4) {
 		console.error(
 			`This is an old run (engine ${run.engine ?? 1}). Run \`node "${WC}" state clear\`, then start the run again.`
 		);
 		return 1;
 	}
 	if (run.ask) return showAsk(run);
-	return proceed(context(model, config, dir, run), run, fresh);
+	return proceed(context(model, config, dir), run, fresh);
 }
 
 // The user answers the open question. Every choice leaves a note with the words of the user.
@@ -686,10 +787,14 @@ export async function decide(model, config, choice, words) {
 	}
 	addNote(dir, `${choice}: ${words}`);
 	const run = readRun(dir);
-	const c = context(model, config, dir, run);
-	const { kind, resume } = run.ask;
+	const c = context(model, config, dir);
+	const { kind, resume, question } = run.ask;
 	delete run.ask;
-	if (choice === 'stop') return toReport(c, run, 'FAIL');
+	if (choice === 'stop') {
+		const done = (run.items ?? []).filter(i => i.state === 'done').length;
+		const stopped = `STOPPED (${done} of ${run.items?.length} items done)`;
+		return toReport(c, run, kind === 'item' ? stopped : 'FAIL');
+	}
 	if (choice === 'accept') {
 		if (kind !== 'red' || !run.red?.changed?.length) return toReport(c, run, 'ACCEPTED');
 		writeRun(dir, run);
@@ -701,8 +806,12 @@ export async function decide(model, config, choice, words) {
 		writeRun(dir, run);
 		return round(c, run, `${resume.text}\n\nUser decision: ${words}`, resume.why, resume.stage);
 	}
+	if (kind === 'plan' && inItems(run)) {
+		run.replan = { reason: question.split('\n').slice(1).join('\n'), words };
+		return startReplan(c, run);
+	}
 	if (['plan', 'test', 'finding', 'cause'].includes(kind)) {
-		const name = implementerName(run.task);
+		const name = implementerName(run.item);
 		return sendMessage(c, run, {
 			name,
 			stage: run.stage,

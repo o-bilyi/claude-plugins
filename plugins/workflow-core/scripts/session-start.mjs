@@ -39,7 +39,7 @@ function main() {
 		const done = steps.all.length
 			? ` steps=${steps.done.length}/${steps.all.length}${steps.next ? ` next=${steps.next}` : ''}`
 			: '';
-		const task = run.task ? ` task=${run.task}` : '';
+		const item = run.item ? ` item=${run.item}` : '';
 		const now = repoBranches(model);
 		const other = Object.entries(run.branches ?? {}).filter(
 			([key, b]) => now[key] && now[key] !== b
@@ -48,7 +48,7 @@ function main() {
 			? ` on another branch (${other.map(([key, b]) => `${key}: ${b}`).join(', ')})`
 			: '';
 		console.log(
-			`workflow run in progress${where}: mode=${run.mode ?? '?'}${run.kind === 'bug' ? ' kind=bug' : ''} phase=${run.phase}${round}${plan}${done}${task} (run wc.mjs next to continue it, or wc.mjs state clear; ledger ${progressFile(dir)})`
+			`workflow run in progress${where}: mode=${run.mode ?? '?'}${run.kind === 'bug' ? ' kind=bug' : ''} phase=${run.phase}${round}${plan}${done}${item} (run wc.mjs next to continue it, or wc.mjs state clear; ledger ${progressFile(dir)})`
 		);
 	}
 }

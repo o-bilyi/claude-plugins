@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { stepLines } from '../scripts/lib/plan.mjs';
 import { agentUsage } from '../scripts/lib/usage.mjs';
 import {
 	APP,
@@ -44,7 +45,7 @@ function toWrongTest(p) {
 	nx(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
 	results(p, RED);
-	result(p, 'implementer-T1', impl('Stop: wrong test — A2 checks the wrong file'));
+	result(p, 'implementer', impl('Stop: wrong test — A2 checks the wrong file'));
 	return nx(p);
 }
 
@@ -87,10 +88,10 @@ test('A3: each reviewer prompt is one line that names a file', () => {
 	}
 });
 
-test('A4: the start prompt of T1 stays inline', () => {
+test('A4: the start prompt of the implementer stays inline', () => {
 	const out = raw(nx(begin()));
-	must(out.includes('Implement task T1'), 'the T1 prompt is inline', out);
-	must(!/Read the file \S+\. It has your full prompt/.test(out), 'the T1 prompt is inline', out);
+	must(out.includes('Write the tests and the stubs of the plan'), 'the prompt is inline', out);
+	must(!/Read the file \S+\. It has your full prompt/.test(out), 'the prompt is inline', out);
 });
 
 test('A5: implementer.md has the red lessons', () => {
@@ -118,7 +119,7 @@ test('A6: the stop question ends with ?', () => {
 test('A7: the round question ends with ?, and the old text stays below it', () => {
 	const p = begin({ config: FEW_ROUNDS });
 	toFailure(p);
-	result(p, 'implementer-T2', impl());
+	result(p, 'implementer', impl());
 	const out = raw(nx(p));
 	must(firstQuestion(out).endsWith('?'), 'round question ends with ?', out);
 	must(out.includes('no round left'), 'the old text stays below the question', out);
@@ -140,7 +141,7 @@ test('A9: the report line shows the cache reads', () => {
 	const tag = `-${runOf(p).id.slice(0, 4)}`;
 	patchRun(p, {
 		agents: {
-			[`implementer-T1${tag}`]: { seconds: 192, tokens: 412000, output: 6000, cacheRead: 2000000 },
+			[`implementer${tag}`]: { seconds: 192, tokens: 412000, output: 6000, cacheRead: 2000000 },
 		},
 	});
 	answer(p, out, cleanFor);
@@ -172,8 +173,10 @@ test('A12: the same criterion ID two times in the criteria part is still a probl
 });
 
 test('A13: a Files line on the next, indented line counts for the step', () => {
-	const p = createProject({ config: APP, files: { 'a.ts': '' } });
-	const out = check(p, plan().replace('. Files: `a.ts`', '\n  Files: `a.ts`'));
-	must(!out.includes('has no `Files:` line'), 'Files on the next line counts', out);
-	must(out.includes('T2: S2'), 'Files on the next line counts: the tasks show S2', out);
+	const [step] = stepLines('## Steps\n- S1 edit `a.ts`\n  Files: `a.ts`\n');
+	must(
+		step.text.includes('Files: `a.ts`'),
+		'Files on the next line counts for the step',
+		step.text
+	);
 });

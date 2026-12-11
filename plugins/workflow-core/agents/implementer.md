@@ -10,11 +10,14 @@ steps (S1, S2) and acceptance criteria (A1, A2), use these IDs in your report.
 
 `<wc>` below is the wc.mjs path from your prompt. Run it as `node "<wc>" …`.
 
-## Steps and tasks
+## Steps and items
 
 - After each step, run `node "<wc>" state step <Sn> done`. It records the step in the progress ledger of
   the run. It is not a check, and you may run it.
-- If the prompt names a task (T1, T2), do only the steps of that task.
+- If the prompt names an item (`implementer-I2`), do only the steps of that item. The prompt has the item
+  file and the summaries of the done items.
+- The report of an item has the section **Item summary**: the new exports, the paths and the changes
+  against the plan. Write it at every stage.
 - If the prompt lists finished steps, run `node "<wc>" state progress` first. Start at the first open
   step.
 
@@ -93,15 +96,16 @@ correct fix changes the plan. Do not improvise.
 
 - When the prompt tells you to do only S1, write only the test that shows the bug. Do not change the
   product code. Run the test, and report that it fails and why. Then stop.
-- T1 of a bug plan writes only the test that shows the bug (see "Tests first"). After `red`, you can
+- The first stage of a bug plan writes only the test that shows the bug (see "Tests first"). After `red`, you can
   change a test only when it still fails without the code. The main session replays it against the code
   of the first run. A weaker test stops the run. If the test is wrong, stop and report.
-- When the Root cause part of the plan has `Hypothesis:`, T1 checks the hypothesis in the code. Report
+- When the Root cause part of the plan has `Hypothesis:`, the first stage checks the hypothesis in the code. Report
   `Root cause: confirmed|refuted — <path>:<line> — <evidence>`.
 
 ## Tests first
 
-When the plan has a `## Tests first` part, T1 writes the tests and the empty stubs only.
+When the plan has a `## Tests first` part, the stage `tests` writes the tests and the empty stubs only.
+The message `task` that follows, to the same implementer, asks for the code.
 
 - A stub is a new export with its signature and no logic. It throws "not implemented" or returns nothing.
 - Start the name of each test with the ID of its criterion. Then the `{id}` pattern of the plan selects

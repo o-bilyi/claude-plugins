@@ -50,13 +50,13 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
 Type these commands in a Claude Code session. A text after the command goes to the skill as its
 arguments.
 
-| Command                           | When to use it                                                     | What it does                                                                                                                                                                                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/workflow-core:init`             | One time per project, before the first task.                       | Examines the project: its shape (one app, monorepo or workspace), the checks of each unit, the formatter and the PR title style. Asks about guards, the writing style and the docs, and writes `.claude/workflow.config.json`.                                       |
-| `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, tests first (`red`), implementer, the checks, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.                              |
-| `/workflow-core:quick <task>`     | A small change: one unit, three files or fewer, no new dependency. | The same loop with a short plan, at most two questions and only the generic reviewer. `scope` changes the run to full mode when the change becomes larger.                                                                                                           |
-| `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug`, a `## Tests first` part, a `## Tasks` part and a `## Root cause` part. The implementer writes the test that shows the bug first. `red` checks that it fails before the fix and passes after it, and that the test does not become weaker. |
-| `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Runs the checks on the units that the branch touches (or on the units that you name). It shows one line per check and tags each failure `caused`, `unsure` or `pre-existing`. An error from before the change does not fail a check.                                 |
+| Command                           | When to use it                                                     | What it does                                                                                                                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/workflow-core:init`             | One time per project, before the first task.                       | Examines the project: its shape (one app, monorepo or workspace), the checks of each unit, the formatter and the PR title style. Asks about guards, the writing style and the docs, and writes `.claude/workflow.config.json`.                    |
+| `/workflow-core:feature-workflow` | A feature, a refactor or a fix of more than a few files.           | The full loop: interview and plan, your approval, preflight, tests first (`red`), implementer, the checks, `coverage`, `scope`, reviewers in parallel, fix rounds, report. Plan mode and "Implement the following plan:" also start it.           |
+| `/workflow-core:quick <task>`     | A small change: one unit, three files or fewer, no new dependency. | The same loop with a short plan, at most two questions and only the generic reviewer. `scope` changes the run to full mode when the change becomes larger.                                                                                        |
+| `/workflow-core:bugfix <bug>`     | A bug with steps that show it.                                     | The plan gets `Kind: bug`, a `## Tests first` part and a `## Root cause` part. The implementer writes the test that shows the bug first. `red` checks that it fails before the fix and passes after it, and that the test does not become weaker. |
+| `/workflow-core:verify [unit…]`   | Before you call the work done, or before a PR.                     | Runs the checks on the units that the branch touches (or on the units that you name). It shows one line per check and tags each failure `caused`, `unsure` or `pre-existing`. An error from before the change does not fail a check.              |
 
 You can also ask in plain words: "fix this bug", "make a quick change", "verify". The model then starts
 `bugfix`, `quick`, `verify` or `feature-workflow` itself. The extras `commit`, `pr`, `docs` and `learn` are for the user
@@ -77,9 +77,9 @@ only. See [docs/extras.md](docs/extras.md).
 
 3. The workflow implements, tests and reviews the change. The main session runs `wc.mjs next` again and
    again. The script prints one action each time: start an agent, send a message, ask you or show
-   the report. The hooks record the result of each agent. A full plan with more than five steps has
-   tasks (`## Tasks`). Each task gets a fresh implementer and a check run. The review comes after the
-   last task. In a tests-first run, T1 writes the tests and the empty stubs, and `red` proves that the
+   the report. The hooks record the result of each agent. A plan for more than one unit has
+   items (`## Items`). Each item gets a fresh implementer, a check run and a review, and the run waits for
+   your "continue" after each item. In a tests-first run, the implementer first writes the tests and the empty stubs, and `red` proves that the
    tests fail. Later `red` runs replay the tests against the code of the first run. They must still fail
    there. Then `red` runs them on the real code, where they must pass. The workflow stops and
    asks you in these cases:

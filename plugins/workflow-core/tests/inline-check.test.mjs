@@ -28,7 +28,7 @@ import {
 	nx,
 	result,
 	text,
-	toT2,
+	toCode,
 } from './next-helpers.mjs';
 
 after(cleanup);
@@ -136,24 +136,24 @@ test('A2: a failing touched spec goes to the implementer inline with the caused 
 	assert.equal(readRun(p).results.tester.caused, 1);
 });
 
-const THREE = plan().replace(
-	'- S2 edit `a.ts`. Files: `a.ts`',
-	'- S2 edit `a.ts`. Files: `a.ts`\n- S3 more. Files: `b.ts`'
-);
-
-test('A3: a mid task of a tests-first run skips the test check and starts the next task', () => {
+test('A3: a tests-first run runs no check at the tests stage; the checks run after the code', () => {
 	const p = createProject({
 		config: { ...CONFIG, process: { testsFirst: 'always' } },
 		files: FILES,
 	});
-	assert.equal(wc(p, ['state', 'start', '--plan', '-'], THREE).status, 0);
+	assert.equal(wc(p, ['state', 'start', '--plan', '-'], plan()).status, 0);
 	stubOutput(p, 't', BOOM, 1);
-	toT2(p);
+	toCode(p);
+	must(readRun(p).results.tester === undefined, 'no check at the tests stage', '');
 	writeFile(p.root, 'a.ts', 'export const x = 1;\n');
 	results(p, GREEN);
-	result(p, 'implementer-T2', impl());
+	result(p, 'implementer', impl());
 	const out = nx(p);
-	must(text(out).includes('NAME: implementer-T3'), 'mid task skips test checks', out);
+	must(
+		text(out).includes('ACTION: message') && text(out).includes('[caused]'),
+		'the checks run after the code',
+		out
+	);
 });
 
 test('A4: also check adds the unit web to the table of the tester result', () => {

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitList } from './git.mjs';
+import { itemsOf } from './items.mjs';
 import { asPath } from './scope.mjs';
 
 export const PLAN_KINDS = ['feature', 'bug'];
@@ -11,7 +12,7 @@ const FENCE = /^\s*```/;
 
 // The parts of a plan: a heading (`## Steps`) or a bold list item (`- **Steps:**`) starts a part. The
 // lines in code fences belong to their part, but they are not read as text.
-function parts(text) {
+export function parts(text) {
 	const list = [{ title: '', lines: [] }];
 	let fenced = false;
 	for (const line of text.split('\n')) {
@@ -29,7 +30,7 @@ function parts(text) {
 
 const findPart = (list, re) => list.find(p => re.test(p.title));
 
-const valueOf = (body, name) =>
+export const valueOf = (body, name) =>
 	body
 		.match(new RegExp(`^\\W*${name}\\W*:[ \\t]*(.+)$`, 'im'))?.[1]
 		.replace(/^`|`$/g, '')
@@ -94,19 +95,6 @@ export function stepLines(text) {
 	return steps;
 }
 
-// The criteria with an `Expect:` line of the Tests first part that the tasks up to `taskId` make pass.
-// A criterion whose named steps are not all done is left out.
-export function criteriaUpTo(text, list, taskId, doneSteps) {
-	const index = list.findIndex(t => t.id === taskId);
-	return (testsFirst(text)?.criteria ?? [])
-		.filter(c => c.expect && !c.holds)
-		.filter(c => {
-			const owner = list.findIndex(t => t.criteria.includes(c.id));
-			return owner !== -1 && owner <= index && c.steps.every(id => doneSteps.includes(id));
-		})
-		.map(c => c.id);
-}
-
 const TESTS_FIRST = /\btests first\b/i;
 const CRITERIA_PART = /\bacceptance criteria\b/i;
 
@@ -134,6 +122,19 @@ export function alsoCheck(text) {
 	);
 }
 
+// A criterion line `- A1 S2 Expect: <text>` or `- A1 (holds)`: `{ id, steps, expect, holds }`, or null.
+export function checkOf(line) {
+	const m = line.match(CRITERION_LINE);
+	if (!m) return null;
+	const expect =
+		m[2]
+			.match(/\bExpect\s*:\s*(.+)$/i)?.[1]
+			.replace(/^`|`$/g, '')
+			.trim() ?? null;
+	const steps = m[2].split(/\bExpect\b/i)[0].match(/\bS\d+\b/g) ?? [];
+	return { id: m[1], steps, expect, holds: /\(holds\)/i.test(m[2]) };
+}
+
 // The `Tests first` part of a plan: the unit, the command with `{id}`, and a line for each criterion
 // with its `Expect:` text, or with `(holds)` when it is true before the change. Null when the plan has no
 // such part.
@@ -144,17 +145,7 @@ export function testsFirst(text) {
 		unit: valueOf(part.body, 'unit'),
 		command: valueOf(part.body, 'command'),
 		steps: valueOf(part.body, 'steps')?.match(/\bS\d+\b/g) ?? [],
-		criteria: part.body.split('\n').flatMap(line => {
-			const m = line.match(CRITERION_LINE);
-			if (!m) return [];
-			const expect =
-				m[2]
-					.match(/\bExpect\s*:\s*(.+)$/i)?.[1]
-					.replace(/^`|`$/g, '')
-					.trim() ?? null;
-			const steps = m[2].split(/\bExpect\b/i)[0].match(/\bS\d+\b/g) ?? [];
-			return [{ id: m[1], steps, expect, holds: /\(holds\)/i.test(m[2]) }];
-		}),
+		criteria: part.body.split('\n').flatMap(line => checkOf(line) ?? []),
 	};
 }
 
@@ -178,6 +169,25 @@ function pathExists(model, path) {
 	const bases = [model.root, ...repos, ...states, ...Object.values(model.units).map(u => u.path)];
 	if (bases.some(base => existsSync(join(base, path)))) return true;
 	return repos.some(repo => gitList(repo, ['ls-files']).some(file => file.endsWith(`/${path}`)));
+}
+
+// The units that the paths after `Files:` in the plan belong to. A path is relative to the project root
+// or to a repo. Of nested units, the deepest one counts.
+function unitsOfFiles(model, text) {
+	const bases = [model.root, ...Object.values(model.repos).map(r => r.path)];
+	const units = Object.values(model.units);
+	const found = new Set();
+	for (const line of text.split('\n').filter(l => /\bFiles\s*:/i.test(l))) {
+		for (const [, raw] of line.matchAll(/`([^`\s]+)`/g)) {
+			const path = asPath(raw);
+			const abs = path && bases.map(base => join(base, path));
+			const unit = units
+				.filter(u => abs?.some(a => a === u.path || a.startsWith(`${u.path}/`)))
+				.sort((a, b) => b.path.length - a.path.length)[0];
+			if (unit) found.add(unit.name);
+		}
+	}
+	return found;
 }
 
 // Checks that a plan has the parts that the workflow uses. Quick plans need fewer parts. A bug plan also
@@ -205,9 +215,28 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 	if (criterionIds.length === 0) add('no acceptance criteria with the IDs A1, A2 and so on');
 	for (const id of duplicates([...steps, ...criterionIds])) add(`the ID ${id} is used two times`);
 
-	if (findPart(list, /^tasks$/i)) {
-		add('the script builds the tasks: remove the `## Tasks` part and write `Files:` on each step');
+	const items = itemsOf(text);
+	if (!items.length && unitsOfFiles(model, text).size > 1) {
+		add('a plan for two units needs an Items part: write `## Items` with `### I1 — <name>`');
 	}
+	for (const item of items) {
+		for (const name of ['goal', 'files']) {
+			if (!item[name])
+				add(`the item ${item.id} needs a \`${name === 'goal' ? 'Goal' : 'Files'}:\` line`);
+		}
+		if (!item.criteria.length) add(`the item ${item.id} needs a \`Criteria:\` line with IDs`);
+		for (const id of item.criteria.filter(id => !criterionIds.includes(id))) {
+			add(`the item ${item.id} names the unknown criterion ${id}`);
+		}
+		if (item.unit && !model.units[item.unit]) {
+			add(`the item ${item.id} has the unit ${item.unit}, which is not a unit of the config`);
+		}
+		if (item.command && !item.command.includes('{id}')) {
+			add(`the item ${item.id} needs a \`Command:\` line with \`{id}\``);
+		}
+	}
+	const owned = items.flatMap(i => i.criteria);
+	for (const id of duplicates(owned)) add(`the criterion ${id} belongs to two items`);
 
 	const talk = interview(text);
 	if (!talk) add('no Interview part: talk to the user before the plan');
@@ -284,18 +313,18 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 		ok: problems.length === 0,
 		mode: chosenMode,
 		kind: chosenKind,
+		items,
 		problems: [...new Set(problems)],
 	};
 }
 
 export function renderPlanCheck(result) {
 	if (result.ok) {
-		const tasks = (result.tasks ?? []).map(
-			t => `${t.id}: ${t.steps.join(', ')}${t.criteria.length ? ` (${t.criteria.join(', ')})` : ''}`
-		);
 		return [
 			`Plan check: ok (mode=${result.mode}, kind=${result.kind}).`,
-			...(tasks.length ? ['Tasks (built by the script):', ...tasks] : []),
+			...(result.items.length
+				? ['Items:', ...result.items.map(i => `${i.id} — ${i.name}: ${i.criteria.join(', ')}`)]
+				: []),
 		].join('\n');
 	}
 	return [
