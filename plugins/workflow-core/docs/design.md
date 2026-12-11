@@ -182,23 +182,26 @@ and `next` reads it from `run.json`.
    plan file. Plan mode writes no run state.
 2. **Start the run.** After the approval, `state start` checks the parts of the plan (`plan check`). A
    plan that misses parts does not start a run. A full plan needs `Why:`, `Approach:` and a `Q:` line in
-   its Interview part, and a quick plan needs `Why:`. Then the script writes the run: `engine: 3`, the
-   built tasks, the mode, the kind, a copy of the plan and the branch of each repo. This is the first step of the session after plan mode.
+   its Interview part, and a quick plan needs `Why:`. Then the script writes the run: `engine: 4`, the
+   items, the mode, the kind, a copy of the plan and the branch of each repo. This is the first step of the session after plan mode.
 3. **Preflight.** `next` runs preflight inside. It checks the branch and the dirty files. With `branchTicket` and
    a `ticketPattern`, the branch must contain the ticket. The workflow never switches or creates
    branches. `next` asks the user if the dirty files are part of the task. It records the dirty files
    one time for each run. It runs no check.
-4. **Implement.** The script builds the tasks for a plan with a Tests first part or with more than five
-   steps. Each step has a `Files:` line. A task is a run of adjacent steps. The script does
-   not cut between steps that share a file or a direct import. In a tests-first plan, T1 is the steps of
-   the `Steps:` line. The script refuses a hand-written `## Tasks` part. For each task, `next` starts a fresh `implementer-Tn`, which does only the steps of its task. The implementer
-   runs `state step <Sn> done` after each step. In the fix rounds of the task, `next` sends a message
-   to the same agent. Then `next` runs the checks for that task, and after each fix round. A plan
-   without tasks is one task, with one `implementer`. A bug fix is a tests-first run: T1 writes the test, and `red` runs after it. A criterion
-   names its steps (`A1 (S2) Expect: …`) and goes to the task of its last step. A criterion that names no
-   step belongs to the last task, and `next` does not check a criterion before its steps finish. The tests of later tasks fail by design. So before the
-   last task, `next` runs only `--kind typecheck,lint,other`. It also runs the criterion tests of
-   the done tasks: the script decides which tests must pass.
+4. **Implement.** A plan for two or more units has an `## Items` part (the planner proposes it for one unit, and the user confirms). Without items, `next` starts one `implementer` for the whole plan. In a tests-first run, its first prompt asks for the tests and the empty stubs only.
+
+   After `red`, `next` sends "write the code" to the same agent. The implementer runs `state step <Sn> done` after each step. In the fix rounds, `next` sends a message to the same agent. Then `next` runs the checks, and after each fix round. A bug fix is a tests-first run: the implementer writes the test first, and `red` runs after it.
+
+   **Item mode.** An item is one part of a big ticket that leaves the repo green (the planner orders the items expand, migrate, contract). For each item, `next` starts a fresh `implementer-I<n>`. It gets the item file and the summaries of the done items, not the whole plan.
+
+   The implementer ends its report with an `**Item summary**` (new exports, paths, changes against the plan). In a tests-first run, `red` checks only the criteria of the item. Then come the checks and the review of the diff since the item start ref.
+
+   After that, `next` asks the user (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. The run waits for `continue`. `stop` ends the run as `STOPPED (<done> of <all> items done)`, not FAIL.
+
+   After the last item, `next` runs the checks of all units and the scope check against the item files, and prints the report. It starts no review.
+
+   A `Stop: plan change` in an item makes `next` start the planner with the reason and the item file (stage `replan`). The planner ends with an `ITEM:` block. After the approval of the user, `wc.mjs item <In> --set -` writes the new item file, and `next` starts a new implementer for that item.
+
 5. **Test.** `next` runs `wc.mjs check --retry` for the touched units, with a Bash timeout of 600000 ms, and records the `tester` result itself. No agent runs the checks. The script tags each failure and writes the report (`summary.report`):
 
    | Tag            | Parser check, in a run        | Parser check, outside a run                                     | Tests and parser-less checks (script)           |
@@ -221,7 +224,7 @@ and `next` reads it from `run.json`.
    `## Flaky` section. It is not a failure, and the skill does not send it to the implementer. A
    `caused` failure stays `caused`, because the change can make a test fail only sometimes.
 
-6. **Scope.** After the last task passes, `next` runs the checks, `red` (tests-first), `coverage` and
+6. **Scope.** After the last item or task passes, `next` runs the checks, `red` (tests-first), `coverage` and
    `scope` against the plan of the run.
 7. **Review.** `next` prints one `ACTION: agents` for all reviewers, so that they run in parallel. These are the
    generic `reviewer` and each agent in `reviewers[]` whose paths match. Each reviewer gets the plan and
@@ -235,7 +238,7 @@ and `next` reads it from `run.json`.
    `BLOCKING` review goes to the implementer, then the checks and the reviewers run again. `next` counts
    the rounds, and `process.maxRounds` alone ends a loop. `next` asks the user in these cases:
    - the run has no more rounds;
-   - the T1 implementer refutes the hypothesis of a bug plan;
+   - the implementer refutes the hypothesis of a bug plan;
    - the implementer reports that the correct fix changes the plan, that a test is wrong, or that a
      review finding is wrong (`Stop: wrong finding — <id> — <evidence>`);
    - `red` asks.
@@ -296,14 +299,14 @@ history or project rules, so the model must not start them by itself.
 A bug fix has `Kind: bug` in the `## Execution` section, in quick or full mode. The user starts it with
 `/workflow-core:bugfix`, or the skill selects it. A bug run is always tests-first (see 5.4.1), in quick
 and full mode, and `process.testsFirst` does not change it. The plan has a `## Tests first` part with
-the criteria of the bug, each with `Expect:`, and a `Steps:` line. T1 has only the test: it changes no
+the criteria of the bug, each with `Expect:`. The first stage has only the test: it changes no
 product code. A criterion that only a person can check has "(manual)". A bug plan with only manual
 criteria has no Tests first part. Then `red` prints `RED: manual` and `NEXT: ask`. The user does the
 steps before the fix and after it.
 
 The plan also has a `## Root cause` part: `Cause:` with `Evidence: <path>:<line>`, or `Hypothesis:`.
 `plan check` needs the part in a bug plan. With a hypothesis, the implementer checks it in the code
-in T1, and reports `Root cause: confirmed|refuted`. A refuted hypothesis makes `next` ask. The reviewer checks that
+in the first stage, and reports `Root cause: confirmed|refuted`. A refuted hypothesis makes `next` ask. The reviewer checks that
 the fix changes the code of the root cause, not only the symptom.
 
 ### 5.4.1 Tests first
@@ -311,10 +314,10 @@ the fix changes the code of the root cause, not only the symptom.
 A bug run is always tests-first. A feature in full mode is tests-first when `process.testsFirst` is `full` (default) or `always`. The
 plan has a `## Tests first` part with `Unit:` and a `Command:` that has the placeholder `{id}`. It has a
 line for each automatic criterion: `A1 Expect: <text>`, or `A5 (holds)` for a criterion that is true
-before the change. The plan also has a `Steps:` line. T1 is the steps that write the tests and
-the empty stubs (new exports with their signatures and no logic).
+before the change. The first prompt of the implementer asks for the tests and
+the empty stubs (new exports with their signatures and no logic) only.
 
-After T1, `next` runs `red` instead of the checks. The first call needs each `Expect:` test to fail
+After that report, `next` runs `red` instead of the checks. The first call needs each `Expect:` test to fail
 with its text and no load error, and each `(holds)` test to pass. The Expect text must be in the
 failure text, not only in the test name, a stack frame or a code frame.
 
@@ -430,8 +433,10 @@ baseline/dirty                     "<sha1> <path>" for files dirty at preflight
 reference/<unit>/<check>.json      error counts of a parser check at the run reference, with the commit and command
 sessions/<session_id>.<tool_use_id>.pre  snapshot of the changed files before a Bash command (deleted after it; files older than 7 days are dropped)
 tsbuildinfo/<unit>/<check>         incremental tsc state
-run.json                           the open workflow run: mode, kind, engine, phase, stage, round, roundsTotal, task, steps, events, pass, plan, branches, findings, results, phase times, red
+run.json                           the open workflow run: mode, kind, engine, phase, stage, round, roundsTotal, items, item, steps, events, pass, plan, branches, findings, results, phase times, red
 progress.md                        the progress ledger of the open run
+items/index.md                     the items of the run with their state (`[ ]`, `[~]`, `[x]`), drawn by the script from run.json
+items/I<n>-<slug>.md               the file of one item: Goal, Files, Uses, Criteria (with Expect), Out of scope
 plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
 ```
@@ -445,18 +450,18 @@ worktrees share (`--git-common-dir`). With Claude Code worktrees, a session work
 away after the task, and its metrics went away with it. An earlier `metrics.path` option gave one file
 for several clones, but nobody used more clones, so we removed it.
 
-- **Run state.** `state start` writes a new run with `engine: 3`. `next` moves it through the phases and
+- **Run state.** `state start` writes a new run with `engine: 4`. `next` moves it through the phases and
   keeps the `stage` (what it waits for) and `awaiting` (the agents that owe a result). `result` stores
   the parsed report of each agent in `results`. `state clear`
-  removes the run. The input comes on stdin, so that quotes in the text cannot break the command.
-- **Progress ledger.** `run.json` has the finished `steps`, the current `task`, the `events` and
+  removes the run, with `items/` and the item refs. The input comes on stdin, so that quotes in the text cannot break the command.
+- **Progress ledger.** `run.json` has the finished `steps`, the current `item`, the `events` and
   `roundsTotal`. An event is `{at, type, text}`. `state start`, the preflight, `state step`,
   `red` and the actions of `next` each add one. Each write of the run also writes `progress.md` from
   the run and the plan copy. `state clear` removes it, and the report keeps it. A new session reads it
   with `state progress`.
-- **Rounds per task.** `next` adds `round` to `roundsTotal`, and sets `round` to 0, when a new task starts.
-  A resumed run keeps the rounds of the current task. Thus `process.maxRounds` applies to each
-  task and to the final review. The metrics give `rounds` as `roundsTotal` plus `round`.
+- **Rounds per item.** `next` adds `round` to `roundsTotal`, and sets `round` to 0, when a new item starts.
+  A resumed run keeps the rounds of the current item. Thus `process.maxRounds` applies to each
+  item and to the final review. The metrics give `rounds` as `roundsTotal` plus `round`.
 - **The next step.** `next` gives a key to each finding: the reviewer, the file without the line and the
   category. When the run has no round left, the next step is `ask`. With no blocking finding, it is
   `report`. In all other cases, it is `fix`. The old rule of three passes with the same finding is gone.

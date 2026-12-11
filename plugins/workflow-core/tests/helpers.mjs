@@ -149,14 +149,13 @@ export const RUNNER = `f="$STUB_DIR/$1"
 exit "$(cat "$f.code" 2>/dev/null || echo 0)"
 `;
 
-// A plan for the run helpers. `tests` leaves out the Tests first part, `tasks` the `Files:` lines and the
-// `Steps:` line that the script needs to build the tasks; `manual` makes every criterion manual.
+// A plan for the run helpers. `tests` leaves out the Tests first part; `manual` makes every criterion
+// manual.
 export const plan = ({
 	mode = 'full',
 	kind = 'feature',
 	extra = '',
 	tests = true,
-	tasks = true,
 	manual = false,
 } = {}) =>
 	[
@@ -165,8 +164,8 @@ export const plan = ({
 		'Approach: the smallest change',
 		'- Q: Which files? — A: a.ts',
 		'## Steps',
-		`- S1 write the tests (new)${tasks ? '. Files: `tests/a.test.mjs`' : ''}`,
-		`- S2 edit \`a.ts\`${tasks ? '. Files: `a.ts`' : ''}`,
+		'- S1 write the tests (new)',
+		'- S2 edit `a.ts`',
 		'## Reuse map',
 		'- none found',
 		'## Acceptance criteria',
@@ -174,7 +173,6 @@ export const plan = ({
 		...(tests
 			? [
 					'## Tests first',
-					...(tasks ? ['Steps: S1'] : []),
 					'Command: `sh runner.sh {id}`',
 					'- A1 Expect: boom',
 					'- A2 Expect: bang',

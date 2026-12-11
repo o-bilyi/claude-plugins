@@ -189,7 +189,7 @@ describe('agent-hook', () => {
 		nx(p);
 		const r = stop(p, agent(p, { type: 'workflow-core:implementer' }), impl());
 		assert.equal(r.status, 0, r.stderr);
-		assert.ok(runOf(p).results?.['implementer-T1'], 'recorded by agent_type');
+		assert.ok(runOf(p).results?.['implementer'], 'recorded by agent_type');
 
 		const q = begin();
 		toReview(q);
@@ -210,13 +210,13 @@ describe('agent-hook', () => {
 			p,
 			agent(p, {
 				fixture: 'usage',
-				name: `implementer-T1${tag}`,
+				name: `implementer${tag}`,
 				type: 'workflow-core:implementer',
 			}),
 			BAD
 		);
 		assert.equal(r.status, 0, r.stderr);
-		const entry = runOf(p).agents?.[`implementer-T1${tag}`];
+		const entry = runOf(p).agents?.[`implementer${tag}`];
 		assert.ok(entry, 'tokens 334 output 34');
 		assert.equal(entry.tokens, 334, 'tokens 334 output 34');
 		assert.equal(entry.output, 34, 'tokens 334 output 34');
@@ -229,7 +229,7 @@ describe('agent-hook', () => {
 		const tag = `-${runOf(p).id.slice(0, 4)}`;
 		changeRun(p, run => {
 			run.agents = {
-				[`implementer-T1${tag}`]: {
+				[`implementer${tag}`]: {
 					seconds: 192,
 					tokens: 412000,
 					output: 6000,
@@ -246,7 +246,7 @@ describe('agent-hook', () => {
 		assert.match(details, /## Agents/, '## Agents');
 		assert.match(
 			details,
-			new RegExp(`implementer-T1${tag} — 3m 12s — 412k tokens \\(6k output, 2000k cache reads\\)`)
+			new RegExp(`implementer${tag} — 3m 12s — 412k tokens \\(6k output, 2000k cache reads\\)`)
 		);
 		assert.match(details, /Total/);
 		const lines = readFileSync(join(stateDir(p), 'metrics.jsonl'), 'utf8')

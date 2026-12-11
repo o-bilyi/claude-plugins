@@ -16,6 +16,6 @@ tests-first plan with these parts:
 - `Kind: bug` in the `## Execution` section.
 - `## Tests first`: the criteria of the bug, each with `Expect:`. A criterion that only a person can
   check has "(manual)".
-- `Steps:` line in `## Tests first`: T1 is the test only. It changes no product code. Each step has a
-  `Files:` line. Write no `## Tasks` part.
+- S1 is the test only. It changes no product code. Each step has a `Files:` line. Write no `## Tasks`
+  part and no `Steps:` line.
 - `## Root cause`: `Cause:` and `Evidence: <path>:<line>`, or `Hypothesis:`.

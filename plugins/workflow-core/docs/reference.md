@@ -100,7 +100,9 @@ reference/<unit>/<check>.json   {commit, command, counts}: the error counts of a
 sessions/<session_id>.<tool_use_id>.pre  snapshot of the changed files before a Bash command (deleted after it)
 tsbuildinfo/<unit>/<check>      incremental tsc state
 run.json                        the open workflow run (project-wide; see below)
-progress.md                     the progress ledger of the open run: steps, tasks, open findings, events
+progress.md                     the progress ledger of the open run: steps, items, open findings, events
+items/index.md                  the items of an item run, with `[ ]`, `[~]` and `[x]` drawn by the script from `run.json`
+items/I<n>-<slug>.md            the file of one item: Goal, Files, Uses, Criteria (with Expect), Out of scope
 plan.md                         a copy of the plan of the open run, for `scope`
 metrics.jsonl                   one line per finished run (project-wide)
 ```
@@ -134,27 +136,28 @@ with no metrics.
 The scripts make the decisions of the loop, and the workflow does what they print:
 
 - `state start` first checks the parts of the plan (`plan check`). A plan must have steps (`S1`…), acceptance criteria (`A1`…), a reuse map, an out-of-scope part and an `## Execution` part with `Mode:`. In full mode, it also needs a size estimate. A plan without these parts does not start a run. A path that does not exist needs "(new)" on its
-  line. A path with a slash exists when a tracked file ends with it. The script does not check a name without a slash. A plan also needs an `## Interview` part: a full plan has `Why:`, `Approach:` and one or more `Q: … — A: …` lines, and a quick plan has `Why:`. A bug plan (`Kind: bug`) also needs a `## Tests first` part, a `Steps:` line in Tests first and a `## Root cause` part. The script refuses a `## Tasks` part: it builds the tasks from the `Files:` line of each step. A bug plan with only "(manual)" criteria needs no Tests first part.
-- `state start` keeps the mode, the kind, a copy of the plan, the branch of each repo the built tasks and `engine: 3`.
+  line. A path with a slash exists when a tracked file ends with it. The script does not check a name without a slash. A plan also needs an `## Interview` part: a full plan has `Why:`, `Approach:` and one or more `Q: … — A: …` lines, and a quick plan has `Why:`. A bug plan (`Kind: bug`) also needs a `## Tests first` part and a `## Root cause` part. A plan with `Files:` paths in two or more units needs an `## Items` part. Each item (`### I1 — <name>`) has `Goal:`, `Files:` and `Criteria:` with known IDs, and may have `Uses:`, `Unit:`, `Command:` and `Out of scope:`. Each criterion belongs to one item. A bug plan with only "(manual)" criteria needs no Tests first part.
+- `state start` keeps the mode, the kind, a copy of the plan, the branch of each repo, the items and `engine: 4`. With items, it also writes `items/` in the state dir.
   SessionStart tells you when the open run belongs to another branch.
 - `next` decides each step from `run.json`. It prints one action with a `WHY:` line (see the CLI table).
   It runs the preflight, `red`, the coverage, the scope check and the diffstat, counts the rounds, and records
-  the findings and the metrics. A run that has no `engine: 3` (a run of 0.21.0 or
+  the findings and the metrics. A run that has no `engine: 4` (a run of 0.32.0 or
   older) makes `next` exit 1: the user runs `state clear`.
 - The hooks record the result of each agent. `result <name> -` (the report on stdin) does the same by hand, and is the fallback of `ACTION: wait`. The script checks the
   format of the last lines, and keeps the result in `run.results`. It exits 1 with the expected tail on a
   broken format. `result tester` exits 1: the script records the tester result, and no agent reports it.
   Without a run, `result` exits 0 and records nothing. When `next` waits for exactly one agent of a type, the type is a valid
   name.
+- In an item run, `next` asks after each item (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. `continue` starts the next item. `stop` ends the run with the result `STOPPED (<done> of <all> items done)`, not FAIL. The question stays in `run.json`, so a new session shows it again.
 - A review pass asks when the run has no round left. An implementer `Stop:` line (`plan change`,
   `wrong test`, `wrong finding`) makes `next` ask with `continue` or `stop`. The checks
   run again after each fix round. The `maxRounds` limit alone ends a loop.
-- A bug plan with `Hypothesis:` has `Root cause:` in the report of T1. `refuted` makes `next` ask, and
+- A bug plan with `Hypothesis:` has `Root cause:` in the report of the implementer. `refuted` makes `next` ask, and
   `confirmed` goes on. A `## Root cause` part has `Cause:` with `Evidence: <path>:<line>`, or
   `Hypothesis:`. `plan check` needs the part in a bug plan.
 - `progress.md` is the ledger of the run. The scripts write it on each write of a run and
   `state clear` removes it. It stays after the report until the next `state start` or
-  `state clear`. It lists the steps by task, the next step, the open blocking findings of the last review
+  `state clear`. It lists the steps by item, the next step, the open blocking findings of the last review
   pass and the events with their times. A new session reads it with `state progress`.
 - `state step <Sn> done` records a step. The implementer runs it after each step. `next decide` records the words of the user as a note. Each of these
   commands adds an event.
@@ -165,7 +168,7 @@ The scripts make the decisions of the loop, and the workflow does what they prin
 - `red` runs the `Command:` of the `## Tests first` part for each criterion. A full feature run is
   tests-first when `process.testsFirst` is not `off`. A bug run is always tests-first, in quick and in
   full mode: the criteria of the bug have `Expect:` lines. A bug plan with only "(manual)" criteria prints
-  `RED: manual` and `NEXT: ask`: you do the steps before the fix and after it. T1 writes the tests and empty stubs. The first run
+  `RED: manual` and `NEXT: ask`: you do the steps before the fix and after it. The implementer first writes the tests and empty stubs. The first run
   (`RED: red`, `NEXT: continue`) needs each `Expect:` test to fail with its text and no load error, and
   each `(holds)` test to pass. It saves a snapshot commit in `refs/workflow-core/<runId>/red` through a
   temporary index, so the work tree, the index, `HEAD` and the branches do not change. It also keeps
@@ -287,13 +290,14 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `table`                                                                    | the verify table: one row per unit, then notes and `other` checks                                                                                                                                                                                                                                                                                                                            |
 | `get <dot.path>`                                                           | one normalized config value                                                                                                                                                                                                                                                                                                                                                                  |
 | `check [unit…] [--since-base] [--kind <kind>] [--retry] [--also <unit,…>]` | runs checks (default: touched units); `--kind` runs the kinds of a comma list; `--retry` runs a failed test check again; `--also` adds units; `--report` prints `summary.report`. `--json` has `summary` (counts, `flaky`, `report`). The reference for a rerun of a `no touched import or read` failure is the preflight snapshot in a run, the merge base with `--since-base`, else `HEAD` |
-| `plan check [--plan <file\|->]`                                            | the parts that the plan misses; exit 1 when there are any. Without `--plan`, the plan of the run                                                                                                                                                                                                                                                                                             |
+| `plan check [<file>\|--plan <file\|->]`                                    | the parts that the plan misses; exit 1 when there are any. With a file, it checks that file. Without a file, it checks the plan of the run                                                                                                                                                                                                                                                   |
+| `item <In> --set -`                                                        | writes the item file from stdin after a replan (`Stop: plan change`) and ends the stage `replan`; exit 2: an unknown item, or a run that is not at stage `replan`                                                                                                                                                                                                                            |
 | `red [--accept]`                                                           | runs the Tests first command of a tests-first run; prints `RED:` and `NEXT:`; exit 1 when a test fails for the wrong reason                                                                                                                                                                                                                                                                  |
 | `docs [--staged]`                                                          | docs check for the branch (default) or the staged commit; see [Docs](extras.md#docs)                                                                                                                                                                                                                                                                                                         |
 | `state` / `state clear`                                                    | the open workflow run: a short view (place and last events); `--json` gives the full state                                                                                                                                                                                                                                                                                                   |
 | `state start [quick\|full] [--plan <file\|->]`                             | starts a run after the approval of the plan                                                                                                                                                                                                                                                                                                                                                  |
 | `state step <Sn> done`                                                     | records a step of the plan as done, prints `NEXT:` with the next step of the task (exit 2: not a step of the plan)                                                                                                                                                                                                                                                                           |
-| `state progress [--json]`                                                  | the ledger: done steps, next step, current task, open blocking findings                                                                                                                                                                                                                                                                                                                      |
+| `state progress [--json]`                                                  | the ledger: done steps, next step, current item, open blocking findings                                                                                                                                                                                                                                                                                                                      |
 | `next [--fresh]`                                                           | the next action of the run (`ACTION:`, `WHY:`); `--fresh` starts a new agent when the agent of a message is lost; exit 1: an old run                                                                                                                                                                                                                                                         |
 | `next decide <continue\|accept\|stop> -`                                   | records the decision of the user at an `ACTION: ask` (his words on stdin); exit 2: a wrong choice; exit 1: no open question                                                                                                                                                                                                                                                                  |
 | `result <agent name> -`                                                    | records the report of an agent (on stdin); exit 1 with the expected tail on a broken format; exit 0 with no run; exit 1 outside a project (use `--root <project>`)                                                                                                                                                                                                                           |
@@ -304,7 +308,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `plan check` or `state start` found missing parts, `red` found a test that fails for the wrong reason or does not pass after the code, `next` found an old run (no `engine: 3`), `next decide` has no open question, `result` got a report in the wrong format, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` with an ID that is not in the plan; `next decide` with a wrong choice; `red` in a run that is not tests-first; `red --accept` with no changed test file to accept; a removed command such as `state round`); 3 no config, or a config without `"version": 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `plan check` or `state start` found missing parts, `red` found a test that fails for the wrong reason or does not pass after the code, `next` found an old run (no `engine: 4`), `next decide` has no open question, `result` got a report in the wrong format, `prose --strict` found writing issues); 2 config not valid, or a usage error (unknown subcommand, option, unit or kind; `state step` with an ID that is not in the plan; `next decide` with a wrong choice; `red` in a run that is not tests-first; `red --accept` with no changed test file to accept; a removed command such as `state round`; `item` for an unknown item or at the wrong stage); 3 no config, or a config without `"version": 1`.
 
 To run it without permission prompts, add this allow rule to the settings of the project:
 `Bash(node *workflow-core*/scripts/wc.mjs *)`.

@@ -80,33 +80,34 @@ export function begin({ plan: planText = plan(), config = CONFIG } = {}) {
 	return p;
 }
 
-// T1 is done with test files that fail as they must. Returns the output of the next action.
-export function toT2(p, report = impl()) {
+// The tests stage is done with test files that fail as they must. Returns the output of the next action
+// (the message to the implementer to write the code).
+export function toCode(p, report = impl()) {
 	nx(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
 	results(p, RED);
-	result(p, 'implementer-T1', report);
+	result(p, 'implementer', report);
 	return nx(p);
 }
 
-// The implementer of T2 gives its result, with the code that makes the tests pass.
-export function finishT2(p) {
+// The implementer gives its result, with the code that makes the tests pass.
+export function finishCode(p) {
 	writeFile(p.root, 'a.ts', 'export const x = 1;\n');
 	results(p, GREEN);
-	result(p, 'implementer-T2', impl());
+	result(p, 'implementer', impl());
 }
 
-// T2 is done and the checks pass. Returns the output of the next action (the reviewers).
+// The code stage is done and the checks pass. Returns the output of the next action (the reviewers).
 export function toReview(p) {
-	toT2(p);
-	finishT2(p);
+	toCode(p);
+	finishCode(p);
 	return nx(p);
 }
 
 // The test check fails in a touched spec from now on.
 export const failChecks = p => stubOutput(p, 't', BOOM, 1);
 
-// T2 is done and the test check fails. Returns the output of the next action (a round).
+// The code stage is done and the test check fails. Returns the output of the next action (a round).
 export function toFailure(p) {
 	failChecks(p);
 	return toReview(p);
@@ -120,3 +121,56 @@ export function answer(p, out, reportOf) {
 export const isReviewer = name => /reviewer(-[0-9a-f]{4}(-\d+)?)?$/.test(name);
 export const blockingFor = name => (isReviewer(name) ? BLOCKING : CLEAN);
 export const cleanFor = () => CLEAN;
+
+const ITEMS = [
+	'## Items',
+	'### I1 — Add parser',
+	'Goal: parse the input',
+	'Files: `tests/a.test.mjs` (new), `a.ts`',
+	'Uses: none',
+	'Criteria: A1, A2',
+	'Out of scope: nothing',
+	'### I2 — Use parser',
+	'Goal: use the parser',
+	'Files: `tests/b.test.mjs` (new), `a.ts`',
+	'Uses: I1',
+	'Criteria: A3',
+	'Out of scope: nothing',
+].join('\n');
+// A tests-first plan with two items: I1 has A1 and A2, I2 has A3.
+export const ITEM_PLAN = plan({ tasks: false, extra: ITEMS }).replace(
+	'- A3 (holds)',
+	'- A3 Expect: boom'
+);
+export const SUMMARY_I1 = 'Exports parse() in a.ts';
+export const itemImpl = (summary = SUMMARY_I1, extra = '') =>
+	impl(`${extra}\n\n**Item summary**\n${summary}`);
+
+// I1 is done and reviewed clean. Returns the output of the next action (the item ask).
+export function toItemAsk(p) {
+	nx(p);
+	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
+	results(p, { A1: RED.A1, A2: RED.A2 });
+	result(p, 'implementer-I1', itemImpl());
+	nx(p);
+	writeFile(p.root, 'a.ts', 'export const x = 1;\n');
+	results(p, { A1: GREEN.A1, A2: GREEN.A2 });
+	result(p, 'implementer-I1', itemImpl());
+	return answer(p, nx(p), cleanFor);
+}
+
+// The user says "continue" at the item ask. Returns the output of the start of the next item.
+export const toI2 = p => (toItemAsk(p), decide(p, 'continue', 'go on'));
+
+// I2 gives its tests and its code. Returns the output of the next action (the reviewers of I2).
+export function toI2Review(p) {
+	toI2(p);
+	writeFile(p.root, 'tests/b.test.mjs', 'the tests\n');
+	results(p, { A3: ['AssertionError: boom', 1] });
+	result(p, 'implementer-I2', itemImpl('Uses parse() in a.ts'));
+	nx(p);
+	writeFile(p.root, 'a.ts', 'export const y = 2;\n');
+	results(p, GREEN);
+	result(p, 'implementer-I2', itemImpl('Uses parse() in a.ts'));
+	return nx(p);
+}

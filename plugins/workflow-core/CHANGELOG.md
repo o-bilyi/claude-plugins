@@ -4,6 +4,31 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.33.0 - 2026-12-11
+
+### Changed
+
+- **Item mode for big tickets.** A plan for two or more units has an `## Items` part (`### I1 — <name>` with
+  `Goal:`, `Files:`, `Uses:`, `Criteria:` and `Out of scope:`). Each item gets a fresh `implementer-I<n>`.
+  It reads its item file and the summaries of the done items. Then come the checks, `red` for its criteria and a
+  review. After each item, `next` asks (kind `item`) and the run waits for "continue". `stop` there ends the
+  run as `STOPPED (<done> of <all> items done)`, not FAIL. The state dir has `items/index.md` and
+  `items/I<n>-<slug>.md`; the script draws the checkboxes.
+- `Stop: plan change` in an item starts the planner (`planner-item.md`). The new item file comes through
+  `wc.mjs item <In> --set -`. A second `next` during a replan waits for the planner.
+- A tests-first plan has one implementer in two stages: tests and stubs first, then `red`, then a message
+  "write the code" to the same agent. No separate T1.
+- `engine: 4`. A run of engine 3 is an old run: use `state clear`.
+
+### Removed
+
+- The task cut: `tasks.mjs`, `buildTasks`, the `Steps:` line of Tests first and the `## Tasks` refusal.
+- The step IDs in a criterion line (`A7 (S6)`) and the `importsOf` export.
+
+### Fixed
+
+- `plan check <file>` reads the file argument. It read the run plan and ignored the argument.
+
 ## 0.32.0 - 2026-12-11
 
 ### Changed

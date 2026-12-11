@@ -10,7 +10,9 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { commonGitPath, git } from './git.mjs';
+import { itemsOf, renderIndex, writeItems } from './items.mjs';
 import { stepIds } from './plan.mjs';
+import { snapshotTree } from './replay.mjs';
 
 const RUN_FILE = 'run.json';
 const PLAN_FILE = 'plan.md';
@@ -20,6 +22,7 @@ const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
 const SNAPSHOT_REFS = ['red', 'preflight'];
+const ITEMS_DIR = 'items';
 
 // The ref of a snapshot of the run. Each run has its own refs: the worktrees of a repo share them.
 // The name of an agent outside the run state: the name with a tag of the run, so that the agents of two
@@ -150,6 +153,7 @@ export function writeRun(dir, run) {
 	run.updatedAt = new Date(now).toISOString();
 	writeFileSync(join(dir, RUN_FILE), `${JSON.stringify(run, null, 2)}\n`);
 	if (run.phase) writeFileSync(join(dir, PROGRESS_FILE), renderProgress(run, readPlan(dir)));
+	if (run.items?.length) writeFileSync(join(dir, ITEMS_DIR, 'index.md'), renderIndex(run));
 	return run;
 }
 
@@ -164,9 +168,12 @@ export function clearRun(dir) {
 	rmSync(join(dir, RUN_FILE), { force: true });
 	rmSync(join(dir, PLAN_FILE), { force: true });
 	rmSync(join(dir, PROGRESS_FILE), { force: true });
+	rmSync(join(dir, ITEMS_DIR), { recursive: true, force: true });
 	// git finds the repo from inside its git dir; a missing ref or no git changes nothing
-	if (run.id)
-		for (const name of SNAPSHOT_REFS) git(dir, ['update-ref', '-d', snapshotRef(run, name)]);
+	if (run.id) {
+		const refs = [...SNAPSHOT_REFS, ...(run.items ?? []).map(i => `${ITEMS_DIR}/${i.id}`)];
+		for (const name of refs) git(dir, ['update-ref', '-d', snapshotRef(run, name)]);
+	}
 }
 
 // The path of the ledger file of a run.
@@ -187,22 +194,24 @@ export function repoBranches(model) {
 }
 
 // Starts a new run after the plan is approved. It keeps a copy of the plan for `scope`.
-export function startRun(dir, model, { mode, plan, planText, kind = 'feature', tasks = [] }) {
+export function startRun(dir, model, { mode, plan, planText, kind = 'feature', items = [] }) {
 	const chosen = mode ?? planMode(planText) ?? 'full';
 	if (!MODES.includes(chosen)) throw new Error(`mode must be one of ${MODES.join(', ')}`);
 	clearRun(dir);
 	mkdirSync(dir, { recursive: true });
 	if (planText) writeFileSync(join(dir, PLAN_FILE), planText);
+	if (items.length) writeItems(dir, planText, items);
 	const run = {
 		id: randomBytes(4).toString('hex'),
-		engine: 3,
+		engine: 4,
 		mode: chosen,
 		kind,
 		phase: 'preflight',
 		round: 0,
+		extraRounds: 0,
 		pass: 0,
 		plan: plan ?? null,
-		tasks,
+		items: items.map(({ id, name, file }) => ({ id, name, file, state: 'open', summary: null })),
 		branches: repoBranches(model),
 		findings: [],
 		startedAt: new Date().toISOString(),
@@ -257,23 +266,65 @@ export function markStep(dir, id) {
 	return progress(run, planText);
 }
 
-// Starts a task: a `Tn` of the plan, or `final` for the last review. The rounds of the old task go
-// into `roundsTotal`, and `maxRounds` counts again. The same task again (a resumed run) keeps its rounds.
-export function startTask(dir, id) {
+// Starts an item: an `In` of the plan, or `final` for the last check. The rounds of the old item go into
+// `roundsTotal`, and `maxRounds` counts again. The red state of the old item goes into its record. A
+// snapshot commit of each repo, kept by the ref `items/<id>`, marks the start of an item. The same item
+// again (a resumed run) keeps its rounds and its start.
+export function startItem(dir, model, id) {
 	const run = readRun(dir);
-	const planText = readPlan(dir);
-	if (!run.phase || planText === null) throw new Error('state task needs a run with a plan');
-	if (id !== 'final' && !(run.tasks ?? []).some(t => t.id === id)) {
-		throw new Error(`state task: ${id} is not a task of the plan, and not final`);
+	if (!run.phase || readPlan(dir) === null) throw new Error('state item needs a run with a plan');
+	const item = (run.items ?? []).find(i => i.id === id);
+	if (id !== 'final' && !item) {
+		throw new Error(`state item: ${id} is not an item of the plan, and not final`);
 	}
-	if (run.task !== id) {
+	if (run.item !== id) {
 		run.roundsTotal = (run.roundsTotal ?? 0) + (run.round ?? 0);
 		run.round = 0;
 		run.extraRounds = 0;
+		const last = (run.items ?? []).find(i => i.id === run.item);
+		if (item && last && run.red) {
+			last.red = run.red;
+			delete run.red;
+		}
+		if (item) {
+			item.start = Object.fromEntries(
+				Object.entries(model.repos).map(([key, repo]) => [
+					key,
+					snapshotTree(repo.path, snapshotRef(run, `${ITEMS_DIR}/${id}`)),
+				])
+			);
+		}
 	}
-	run.task = id;
+	if (item) item.state = 'current';
+	run.item = id;
 	run.phase = id === 'final' ? 'review' : 'implement';
-	addEvent(run, 'task', id);
+	addEvent(run, 'item', id);
+	return writeRun(dir, run);
+}
+
+// The file of an item in the state dir.
+export const itemFile = (dir, item) => join(dir, ITEMS_DIR, item.file);
+
+// `item <In> --set -`: the new item file after a replan. The replan stage ends, and the next implementer
+// of the item starts again from the new file, with its own red state.
+export function setItem(dir, id, text) {
+	const run = readRun(dir);
+	const item = run.items?.find(i => i.id === id);
+	if (!item) throw new Error(`item: ${id} is not an item of the run`);
+	if (run.stage !== 'replan' || run.item !== id) {
+		throw new Error(`item --set: the run is not at the replan stage of ${id}`);
+	}
+	if (!itemsOf(text).some(i => i.id === id)) {
+		throw new Error(
+			`item --set: the text has no item ${id}: its first line is \`# ${id} — <name>\``
+		);
+	}
+	writeFileSync(itemFile(dir, item), text.endsWith('\n') ? text : `${text}\n`);
+	item.replanned = true;
+	delete run.stage;
+	delete run.replan;
+	delete run.red;
+	addEvent(run, 'item', `${id} replanned`);
 	return writeRun(dir, run);
 }
 
@@ -287,20 +338,22 @@ export function addNote(dir, text) {
 }
 
 // The progress of a run against the steps of its plan. `next` is the first step that is not done;
-// `taskNext` is the same inside the current task.
+// `itemNext` is the same inside the current item.
 export function progress(run, planText) {
 	const all = stepIds(planText);
-	const groups = run.tasks ?? [];
+	const groups = run.items?.length
+		? itemsOf(planText).map(i => ({ id: i.id, name: i.name, steps: i.steps.map(s => s.id) }))
+		: [];
 	const doneSteps = new Set(run.steps ?? []);
 	const open = list => list.find(id => !doneSteps.has(id)) ?? null;
-	const current = groups.find(t => t.id === run.task);
+	const current = groups.find(t => t.id === run.item);
 	return {
-		task: run.task ?? null,
-		tasks: groups,
+		item: run.item ?? null,
+		items: groups,
 		all,
 		done: all.filter(id => doneSteps.has(id)),
 		next: open(all),
-		taskNext: open(current ? current.steps : all),
+		itemNext: open(current ? current.steps : all),
 		blocking: (run.findings ?? []).filter(f => f.pass === run.pass && f.severity === 'blocking'),
 	};
 }
@@ -309,7 +362,7 @@ export function progress(run, planText) {
 // the full state.
 export function renderRun(run) {
 	if (!run.phase) return 'No run.';
-	const place = ['mode', 'kind', 'phase', 'stage', 'task', 'round', 'result']
+	const place = ['mode', 'kind', 'phase', 'stage', 'item', 'round', 'result']
 		.filter(key => run[key] !== undefined && run[key] !== null)
 		.map(key => `${key}=${run[key]}`)
 		.join(' ');
@@ -331,11 +384,11 @@ export function renderProgress(run, planText) {
 		`kind: ${run.kind ?? 'feature'}`,
 		`phase: ${run.phase ?? '?'}`,
 		`round: ${run.round ?? 0}`,
-		`task: ${run.task ?? '-'}`,
+		`item: ${run.item ?? '-'}`,
 		`plan: ${run.plan ?? '-'}`,
 	].join(' | ');
-	const steps = p.tasks.length
-		? p.tasks.flatMap(t => [`### ${t.id}`, ...t.steps.map(mark)])
+	const steps = p.items.length
+		? p.items.flatMap(t => [`### ${t.id}`, ...t.steps.map(mark)])
 		: p.all.map(mark);
 	const finding = f =>
 		`- ${f.id} ${f.path}${f.category ? ` (${f.category})` : ''}: ${f.summary ?? ''}`;
@@ -348,6 +401,7 @@ export function renderProgress(run, planText) {
 			? ['', `tests first: ${run.red.status} - ${run.red.files.length} test file(s) hashed`]
 			: []),
 		'',
+		...(run.items?.length ? ['## Items', '', renderIndex(run).trimEnd(), ''] : []),
 		'## Steps',
 		'',
 		...steps,

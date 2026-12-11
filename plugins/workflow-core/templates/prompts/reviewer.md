@@ -2,7 +2,7 @@ You are `{{name}}`. Review the current change.
 
 `<wc>` is `{{wc}}`.
 
-The plan file is `{{planFile}}`. Read it first: it is the plan of the run.
+{{read}}
 
 The scope report:
 

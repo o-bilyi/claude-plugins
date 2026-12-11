@@ -70,14 +70,6 @@ function resolveImport(specifier, from, cwd) {
 
 const specifiers = (text, re) => [...text.matchAll(re)].map(m => m[1] ?? m[2] ?? m[3]);
 
-// The files that a file imports directly, as paths relative to `cwd`.
-export function importsOf(cwd, file) {
-	if (!isFile(resolve(cwd, file))) return [];
-	return specifiers(readFileSync(resolve(cwd, file), 'utf8'), IMPORT)
-		.map(specifier => resolveImport(specifier, file, cwd))
-		.filter(Boolean);
-}
-
 // The unit of a bare specifier that names a workspace package, or null.
 const packageUnit = (specifier, packages) =>
 	[...packages].find(([name]) => specifier === name || specifier.startsWith(`${name}/`))?.[1] ??

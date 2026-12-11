@@ -39,10 +39,10 @@ import {
 	RED,
 	result,
 	text,
-	finishT2,
+	finishCode,
 	toFailure,
 	toReview,
-	toT2,
+	toCode,
 } from './next-helpers.mjs';
 
 after(cleanup);
@@ -56,7 +56,7 @@ test('A1: next with no run says ACTION: none and tells the model to run state st
 	assert.equal(r.status, 0);
 });
 
-test('A2: a run without engine 3 is an old run: next exits 1 and names state clear', () => {
+test('A2: a run without engine 4 is an old run: next exits 1 and names state clear', () => {
 	const p = begin();
 	patchRun(p, { engine: 1 });
 	const r = nx(p);
@@ -65,9 +65,9 @@ test('A2: a run without engine 3 is an old run: next exits 1 and names state cle
 	assert.equal(r.status, 1);
 });
 
-test('A3: next starts implementer-T1 with the model and a filled prompt', () => {
+test('A3: next starts the implementer with the model and a filled prompt', () => {
 	const r = nx(begin());
-	expect(r, 'NAME: implementer-T1');
+	expect(r, 'NAME: implementer');
 	expect(r, 'ACTION: agent');
 	expect(r, 'AGENT: workflow-core:implementer');
 	expect(r, 'sonnet');
@@ -85,45 +85,46 @@ test('A4: a dirty file before the task makes next ask', () => {
 	expect(r, 'next decide');
 });
 
-test('A5: next runs red after T1, and starts implementer-T2 when the tests fail as they must', () => {
-	const r = toT2(begin());
-	expect(r, 'NAME: implementer-T2');
+test('A5: next runs red after the tests stage, and tells the implementer to write the code', () => {
+	const r = toCode(begin());
+	expect(r, 'ACTION: message');
+	expect(r, 'write the code');
 	assert.equal(r.status, 0);
 });
 
-test('A6: red with NEXT: fix makes next count a round and message implementer-T1', () => {
+test('A6: red with NEXT: fix makes next count a round and message the implementer', () => {
 	const p = begin();
 	nx(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
 	results(p, GREEN);
-	result(p, 'implementer-T1', impl());
+	result(p, 'implementer', impl());
 	const r = nx(p);
 	expect(r, 'ACTION: message');
-	expect(r, 'implementer-T1');
+	expect(r, 'implementer');
 	expect(r, 'the test passes before the code');
 	assert.equal(r.status, 0);
 });
 
-test('A7: a bug T1 report needs Root cause; refuted makes next ask, confirmed goes on', () => {
+test('A7: a bug report of the tests stage needs Root cause; refuted makes next ask, confirmed goes on', () => {
 	const p = begin({ plan: BUG });
 	nx(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
 	results(p, RED);
-	const missing = result(p, 'implementer-T1', impl());
+	const missing = result(p, 'implementer', impl());
 	expect(missing, 'Root cause');
 	assert.equal(missing.status, 1);
-	result(p, 'implementer-T1', impl('Root cause: refuted — a.ts:1 — the loop is fine'));
+	result(p, 'implementer', impl('Root cause: refuted — a.ts:1 — the loop is fine'));
 	expect(nx(p), 'ACTION: ask');
 
 	const q = begin({ plan: BUG });
-	const r = toT2(q, impl('Root cause: confirmed — a.ts:1 — the loop ends early'));
-	expect(r, 'NAME: implementer-T2');
+	const r = toCode(q, impl('Root cause: confirmed — a.ts:1 — the loop ends early'));
+	expect(r, 'ACTION: message');
 });
 
-test('A8: a failing check makes next message the task implementer with the caused line', () => {
+test('A8: a failing check makes next message the implementer with the caused line', () => {
 	const r = toFailure(begin());
 	expect(r, 'round 1 of');
-	expect(r, 'implementer-T2');
+	expect(r, 'implementer');
 	expect(r, '[caused]');
 	expect(r, 'boom');
 });
@@ -197,7 +198,7 @@ test('A13b: a Stop line of the implementer makes next ask; the reason is in the 
 	nx(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
 	results(p, RED);
-	result(p, 'implementer-T1', impl('Stop: wrong test — A2 checks the wrong file'));
+	result(p, 'implementer', impl('Stop: wrong test — A2 checks the wrong file'));
 	const r = nx(p);
 	expect(r, 'ACTION: ask');
 	expect(r, 'A2 checks the wrong file');
@@ -215,20 +216,20 @@ test('A15b: continue gives one more round and the round count stays true', () =>
 test('A16: accept after a round ask gives ACCEPTED, stop gives FAIL, accept after a red ask runs red --accept', () => {
 	const p = begin({ config: FEW_ROUNDS });
 	toFailure(p);
-	result(p, 'implementer-T2', impl());
+	result(p, 'implementer', impl());
 	nx(p);
 	expect(decide(p, 'accept', 'good enough'), 'ACCEPTED');
 
 	const q = begin({ config: FEW_ROUNDS });
 	toFailure(q);
-	result(q, 'implementer-T2', impl());
+	result(q, 'implementer', impl());
 	nx(q);
 	expect(decide(q, 'stop', 'stop it'), 'FAIL');
 
 	const s = begin();
-	toT2(s);
+	toCode(s);
 	writeFile(s.root, 'tests/a.test.mjs', 'a weaker test\n');
-	finishT2(s);
+	finishCode(s);
 	expect(nx(s), 'ACTION: ask');
 	decide(s, 'accept', 'the test change is right');
 	assert.equal(runOf(s).red.accepted, true);
@@ -295,7 +296,7 @@ test('A20: a message names --fresh, and next --fresh starts a new agent with the
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
 	results(p, GREEN);
 	wc(p, ['state', 'step', 'S1', 'done']);
-	result(p, 'implementer-T1', impl());
+	result(p, 'implementer', impl());
 	const message = nx(p);
 	expect(message, '--fresh');
 	const fresh = nx(p, '--fresh');
@@ -308,7 +309,7 @@ test('A20: next --fresh restarts a lost implementer and reviewer, not only a mes
 	const p = begin();
 	nx(p);
 	const impl1 = nx(p, '--fresh');
-	expect(impl1, 'NAME: implementer-T1');
+	expect(impl1, 'NAME: implementer');
 	expect(impl1, 'ACTION: agent');
 
 	const r = begin();
@@ -331,7 +332,7 @@ test('F1: the words of the user reach the implementer after a Stop, and a round 
 	nx(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
 	results(p, RED);
-	result(p, 'implementer-T1', impl('Stop: wrong test — A2 checks the wrong file'));
+	result(p, 'implementer', impl('Stop: wrong test — A2 checks the wrong file'));
 	expect(nx(p), 'ACTION: ask');
 	const sent = decide(p, 'continue', 'keep the test, fix A2');
 	expect(sent, 'ACTION: message');
@@ -365,11 +366,11 @@ test('F4: a check failure at the final check goes to the fix stage', () => {
 	assert.equal(runOf(p).stage, 'fix');
 });
 
-test('F6: a bug T1 round needs no Root cause when the run has one', () => {
+test('F6: a bug round needs no Root cause when the run has one', () => {
 	const p = begin({ plan: BUG });
 	nx(p);
 	patchRun(p, { cause: { status: 'confirmed', evidence: 'a.ts:1' } });
-	assert.equal(result(p, 'implementer-T1', impl()).status, 0);
+	assert.equal(result(p, 'implementer', impl()).status, 0);
 });
 
 test('F7: a branch ticket that differs from the ticket of the plan makes preflight ask', () => {

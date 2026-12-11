@@ -46,7 +46,7 @@ test('F1: result outside a project exits 1 and records nothing; --root records',
 		input: impl(),
 	});
 	assert.equal(kept.status, 0, text(kept));
-	assert.match(kept.stdout, /Recorded the result of implementer-T1/);
+	assert.match(kept.stdout, /Recorded the result of implementer/);
 });
 
 test('F1: the result command that next prints has --root with the project', () => {
@@ -60,7 +60,7 @@ test('F4: state prints a short view; state --json has the full state', () => {
 	nx(p);
 	const short = wc(p, ['state']);
 	assert.match(short.stdout, /^run [0-9a-f]{8}: mode=full/);
-	assert.match(short.stdout, /awaiting: implementer-T1/);
+	assert.match(short.stdout, /awaiting: implementer/);
 	assert.match(short.stdout, /state --json/);
 	assert.ok(short.stdout.split('\n').length < 20, short.stdout);
 	assert.ok(JSON.parse(wc(p, ['state', '--json']).stdout).events.length > 0);
@@ -135,10 +135,10 @@ test('F9: the wait action tells the main session to record a finished agent itse
 	assert.equal(result(p, first, CLEAN).status, 0);
 });
 
-test('F10: the planner puts a criterion after its code', () => {
+test('F10: the planner writes an Items part and no step names in criteria', () => {
 	const planner = readFileSync(new URL('../agents/planner.md', import.meta.url), 'utf8');
 	assert.match(
 		planner.replace(/\s+/g, ' '),
-		/The script checks a criterion after its last named step/
+		/write `## Items` when the plan changes two or more units.*no `\(S6\)` step names in the criteria lines/
 	);
 });

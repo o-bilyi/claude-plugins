@@ -23,9 +23,16 @@ function addedText(repoPath, file) {
 
 // Lists the acceptance criteria of the plan that no added test line names by ID (`A1`), for example in
 // the test name. A criterion with "(manual)" in the plan needs no test. It only informs: the reviewer
-// decides if a criterion without a named test is really without a test.
-export function coverage(model, planText) {
-	const list = criteria(planText);
+// decides if a criterion without a named test is really without a test. `only` lists the IDs to check
+// (a replanned item can add IDs that the plan does not have): without it, all criteria count.
+export function coverage(model, planText, only) {
+	const all = criteria(planText);
+	const list = only
+		? [
+				...all.filter(c => only.includes(c.id)),
+				...only.filter(id => !all.some(c => c.id === id)).map(id => ({ id, manual: false })),
+			]
+		: all;
 	const tests = Object.entries(touched(model).repos).flatMap(([key, repo]) =>
 		repo.projectFiles
 			.filter(isTestFile)
@@ -69,8 +76,8 @@ export function renderCoverage(result) {
 
 // The COVERAGE text: in a tests-first run the red step proved the criteria, so the ID-text match is
 // not used.
-export function coverageReport(model, planText, red) {
-	if (!red) return renderCoverage(coverage(model, planText));
+export function coverageReport(model, planText, red, only) {
+	if (!red) return renderCoverage(coverage(model, planText, only));
 	return [
 		`COVERAGE: the red step proved the criteria (RED: ${red.status})`,
 		...(red.criteria ?? []).map(c => `- ${c.id}: ${c.note}`),

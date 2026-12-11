@@ -15,6 +15,8 @@ with exactly one block. Write nothing after it:
 - `ASK:` and then the JSON `questions` array for AskUserQuestion. Use closed questions, with the
   recommended option first.
 - `PLAN:` and then the full plan text.
+- `ITEM: <In>` and then the full text of one item file. Use it only when the prompt asks you to replan
+  an item.
 
 Before you send a `SAY:` block, run `node "<wc>" say understand -` with its JSON on stdin. A block has
 at most 8 points, and each point and the question have 20 words or fewer. If the block is too long,
@@ -112,14 +114,15 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
 - **Steps** with the IDs S1, S2 and so on, in order. Make each step small, so that a person can review it
   alone. Name the project skill for each step where one applies. In a bug fix, S1 adds the test that
   shows the bug, and changes no product code.
-- **Tasks:** write no `## Tasks` part. The script builds the tasks, and `wc.mjs plan check` refuses
-  a `## Tasks` part.
+- **Items:** write `## Items` when the plan changes two or more units. The script builds no tasks.
+  `wc.mjs plan check` reports a missing part. Write each item as `### I1 — <name>`. Its lines:
+  `Goal:`, `Files:` (paths in backticks), `Uses:`, `Criteria:` (IDs, for example `A1, A2`), `Unit:`,
+  `Command:` (with `{id}`) and `Out of scope:`. A criterion belongs to one item. List the steps of the
+  item under the heading.
+  - Order the items expand, migrate, contract: first add the new code beside the old, then move the
+    callers, then remove the old code. Each item leaves the repo green: the checks load the code.
   - Write a `Files:` line on each step: the root-relative paths that it changes, in backticks. `wc.mjs plan check` reports a step without it.
-  - The script does not cut between steps that share a file or a direct import. Order the steps so
-    that each ends with code that the checks can load.
-  - In a tests-first plan, name the steps of the criteria in the line of each criterion, for example
-    `A7 (S6) Expect: …`. The script checks a criterion after its last named step. A criterion with no
-    step belongs to the last task.
+  - Write no `Steps:` line in `## Tests first`, and no `(S6)` step names in the criteria lines.
 - **Tests first** (each bug plan, in any mode; a feature in full mode,
   when `process.testsFirst` is not `off`), as a `## Tests first` part with these lines.
   `wc.mjs plan check` reports a missing part:
@@ -131,8 +134,6 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
     already true before the change, write `A5 (holds)`.
   - A manual check of a bug is a criterion with "(manual)". A bug plan with only manual criteria has no
     Tests first part.
-  - Write a `Steps:` line, for example `Steps: S1, S2`. These are the steps that write the tests and
-    the empty stubs: they are T1.
 - **Root cause** (bug fix only), as a `## Root cause` part. When the code shows the cause, write
   `Cause: <text>` and `Evidence: <path>:<line>`. Otherwise write `Hypothesis: <text>`. The implementer
   checks a hypothesis before the fix.

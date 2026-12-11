@@ -14,11 +14,13 @@ const CATEGORIES = [
 	'writing',
 ];
 const REQUIRED_SECTIONS = ['Steps', 'Reused', 'Duplication found', 'Uncertainties'];
+const SECTIONS = [...REQUIRED_SECTIONS, 'Item summary'];
+const ITEM_AGENT = /^implementer-(I\d+)$/;
 
 const TAILS = {
 	reviewer:
 		'Each finding is `- B1 [<category>] <path:line> — <problem> — <scenario> — <fix>` (`F1` under "## Should fix"). The last line is `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.',
-	implementer: `The report has the sections ${REQUIRED_SECTIONS.map(s => `**${s}**`).join(', ')}. An optional \`Stop: plan change — <reason>\`, \`Stop: wrong test — <reason>\` or \`Stop: wrong finding — <id> — <evidence>\` line makes the user decide. A bug T1 report with a hypothesis also has \`Root cause: confirmed|refuted — <path>:<line> — <evidence>\`.`,
+	implementer: `The report has the sections ${REQUIRED_SECTIONS.map(s => `**${s}**`).join(', ')}. An optional \`Stop: plan change — <reason>\`, \`Stop: wrong test — <reason>\` or \`Stop: wrong finding — <id> — <evidence>\` line makes the user decide. The report of an item implementer also has the section **Item summary** (new exports, paths, changes against the plan). The first report of a bug run with a hypothesis also has \`Root cause: confirmed|refuted — <path>:<line> — <evidence>\`.`,
 };
 
 const STOP_KINDS = { 'plan change': 'plan', 'wrong test': 'test', 'wrong finding': 'finding' };
@@ -88,7 +90,7 @@ function parseReview(text) {
 }
 
 const HEADING = new RegExp(
-	`^(?:[-*]\\s+)?(?:#{1,6}\\s+|\\*\\*)(${REQUIRED_SECTIONS.join('|')}):?(?:\\*\\*)?:?\\s*(.*)$`,
+	`^(?:[-*]\\s+)?(?:#{1,6}\\s+|\\*\\*)(${SECTIONS.join('|')}):?(?:\\*\\*)?:?\\s*(.*)$`,
 	'i'
 );
 
@@ -99,16 +101,18 @@ function sections(text) {
 	for (const line of text.split('\n')) {
 		const m = line.trim().match(HEADING);
 		if (m) {
-			current = REQUIRED_SECTIONS.find(s => s.toLowerCase() === m[1].toLowerCase());
+			current = SECTIONS.find(s => s.toLowerCase() === m[1].toLowerCase());
 			found[current] = m[2] ? [m[2]] : [];
 		} else if (current && line.trim()) found[current].push(line.trim());
 	}
 	return found;
 }
 
-function parseImplementer(text, { needsCause }) {
+function parseImplementer(text, { needsCause, needsSummary }) {
 	const found = sections(text);
-	const missing = REQUIRED_SECTIONS.filter(s => !found[s]);
+	const missing = [...REQUIRED_SECTIONS, ...(needsSummary ? ['Item summary'] : [])].filter(
+		s => !found[s]
+	);
 	if (missing.length) throw new FormatError(`the report has no ${missing.join(', ')} section`);
 	const cause = text.match(/^\W*Root cause\W*:\W*(confirmed|refuted)\b\s*[—-]+\s*(.+)$/im);
 	if (needsCause && !cause) throw new FormatError('the report has no `Root cause:` line');
@@ -121,6 +125,7 @@ function parseImplementer(text, { needsCause }) {
 		reused: body('Reused'),
 		duplication: body('Duplication found'),
 		uncertainties: body('Uncertainties'),
+		...(found['Item summary'] && { itemSummary: body('Item summary') }),
 		...(stop && {
 			stop: {
 				kind: STOP_KINDS[stop[1].toLowerCase()],
@@ -147,8 +152,9 @@ export function recordResult(dir, name, text) {
 				kind === 'reviewer'
 					? parseReview(text)
 					: parseImplementer(text, {
+							needsSummary: ITEM_AGENT.test(resolved),
 							needsCause:
-								resolved === 'implementer-T1' &&
+								run.stage === 'tests' &&
 								run.kind === 'bug' &&
 								!run.cause &&
 								Boolean(rootCause(readPlan(dir))?.hypothesis),
@@ -157,6 +163,8 @@ export function recordResult(dir, name, text) {
 				...run.results,
 				[resolved]: { kind, at: new Date().toISOString(), ...parsed },
 			};
+			const item = run.items?.find(i => i.id === resolved.match(ITEM_AGENT)?.[1]);
+			if (item && parsed.itemSummary) item.summary = parsed.itemSummary;
 			run.awaiting = (run.awaiting ?? []).filter(n => n !== resolved);
 			addEvent(run, 'result', resolved);
 			writeRun(dir, run);

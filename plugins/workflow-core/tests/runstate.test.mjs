@@ -10,7 +10,7 @@ import {
 	nextRound,
 	readPlan,
 	recordReview,
-	startTask,
+	startItem,
 } from '../scripts/lib/runstate.mjs';
 import { diffstat, planPaths, renderDiffstat, renderScope, scope } from '../scripts/lib/scope.mjs';
 import { touched } from '../scripts/lib/touched.mjs';
@@ -320,13 +320,12 @@ describe('wc.mjs plan check', () => {
 		assert.doesNotMatch(check(p, plan({ kind: 'bug' })).stdout, /Tests first/);
 	});
 
-	test('A3: plan check reports a command with no {id}, a criterion with no line, no Steps:', () => {
+	test('A3: plan check reports a command with no {id} and a criterion with no line', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		const r = check(p, auto({ extra: '## Tests first\nCommand: `node --test`' }));
 		for (const re of [
 			/Command:` line with `\{id\}`/,
 			/needs `A1 Expect: <text>` or `A1 \(holds\)`/,
-			/Tests first part needs a `Steps:` line/,
 		]) {
 			assert.match(r.stdout, re);
 		}
@@ -656,10 +655,18 @@ describe('wc.mjs progress ledger', () => {
 	const STEPS = ['a.ts', 'b.ts', 'b.ts', 'b.ts', 'b.ts']
 		.map((f, i) => `- S${i + 2} step. Files: \`${f}\``)
 		.join('\n');
-	const NO_FILES = STEPS.replace(' Files: `b.ts`', '');
+	const ITEMS = [
+		'## Items',
+		...['I1 — First', 'I2 — Second'].map(
+			(title, i) => `### ${title}\nGoal: go on\nFiles: \`a.ts\`\nCriteria: A${i + 1}`
+		),
+	].join('\n');
+	const withItems = text =>
+		text.replace('- A1 it works (manual)', '- A1 it works (manual)\n- A2 it too (manual)');
 	const startWith = (config, extra) => {
 		const p = createProject({ config, files: { 'a.ts': '' } });
-		assert.equal(wc(p, ['state', 'start', '--plan', '-'], plan({ extra })).status, 0);
+		const r = wc(p, ['state', 'start', '--plan', '-'], withItems(plan({ extra })));
+		assert.equal(r.status, 0, r.stdout + r.stderr);
 		return p;
 	};
 	const ledger = p => join(p.realRoot, '.git/workflow-core/progress.md');
@@ -721,46 +728,54 @@ describe('wc.mjs progress ledger', () => {
 		assert.equal(existsSync(ledger(p)), false);
 	});
 
-	test('A5: plan check refuses a Tasks part and a step without Files:', () => {
+	test('A5: plan check refuses an item without Goal, with an unknown or a shared criterion', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		const extra = `${NO_FILES}\n## Tasks\n- T1: S1, S2`;
-		const r = wc(p, ['plan', 'check', '--plan', '-'], plan({ extra }));
+		const extra =
+			'## Items\n### I1 — First\nFiles: `a.ts`\nCriteria: A1, A7\n### I2 — Second\nGoal: g\nFiles: `a.ts`\nCriteria: A1';
+		const r = wc(p, ['plan', 'check', '--plan', '-'], withItems(plan({ extra })));
 		assert.equal(r.status, 1);
-		for (const re of [/remove the `## Tasks` part/, /the step S3 has no `Files:` line/]) {
+		for (const re of [
+			/the item I1 needs a `Goal:` line/,
+			/the item I1 names the unknown criterion A7/,
+			/the criterion A1 belongs to two items/,
+		]) {
 			assert.match(r.stdout, re);
 		}
 	});
 
-	test('A6: a plan with few steps and a plan with Files: on every step have no task problem', () => {
+	test('A6: a plan with many steps and no Items part has no item problem', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		assert.equal(wc(p, ['plan', 'check', '--plan', '-'], plan()).status, 0);
 		assert.equal(wc(p, ['plan', 'check', '--plan', '-'], plan({ extra: STEPS })).status, 0);
+		const items = wc(p, ['plan', 'check', '--plan', '-'], withItems(plan({ extra: ITEMS })));
+		assert.equal(items.status, 0, items.stdout);
+		assert.match(items.stdout, /I2 — Second: A2/);
 	});
 
-	test('A7: starting a task resets the round, and metrics counts the rounds of all tasks', () => {
-		const p = startWith({ ...APP, process: { maxRounds: 2 } }, STEPS);
+	test('A7: starting an item resets the round, and metrics counts the rounds of all items', () => {
+		const p = startWith({ ...APP, process: { maxRounds: 2 } }, `${STEPS}\n${ITEMS}`);
 		const dir = stateDir(p);
 		round(p, 2);
 		round(p, 2);
 		assert.equal(round(p, 2).ok, false);
-		startTask(dir, 'T2');
+		startItem(dir, modelOf(p), 'I2');
 		const run = json(wc(p, ['state', '--json']));
 		assert.equal(run.round, 0);
-		assert.equal(run.task, 'T2');
+		assert.equal(run.item, 'I2');
 		assert.equal(run.phase, 'implement');
 		assert.equal(round(p, 2).ok, true);
 		assert.equal(round(p, 2).ok, true);
-		startTask(dir, 'final');
+		startItem(dir, modelOf(p), 'final');
 		assert.equal(runOf(p).phase, 'review');
 		round(p, 2);
 		assert.equal(recordRun(p, '{}').rounds, 5);
 	});
 
-	test('A7: starting the current task again keeps the rounds', () => {
-		const p = startWith({ ...APP, process: { maxRounds: 2 } }, STEPS);
-		startTask(stateDir(p), 'T1');
+	test('A7: starting the current item again keeps the rounds', () => {
+		const p = startWith({ ...APP, process: { maxRounds: 2 } }, `${STEPS}\n${ITEMS}`);
+		startItem(stateDir(p), modelOf(p), 'I1');
 		round(p, 2);
-		startTask(stateDir(p), 'T1');
+		startItem(stateDir(p), modelOf(p), 'I1');
 		assert.equal(runOf(p).round, 1);
 		assert.equal(json(wc(p, ['state', '--json'])).roundsTotal, 0);
 	});
@@ -771,25 +786,25 @@ describe('wc.mjs progress ledger', () => {
 		assert.match(readFileSync(ledger(p), 'utf8'), /note: one; two\n/);
 	});
 
-	test('A8: starting an unknown task throws and keeps the run', () => {
-		const p = startWith(APP, STEPS);
-		assert.throws(() => startTask(stateDir(p), 'T9'), /T9 is not a task/);
-		assert.equal(runOf(p).task, undefined);
+	test('A8: starting an unknown item throws and keeps the run', () => {
+		const p = startWith(APP, `${STEPS}\n${ITEMS}`);
+		assert.throws(() => startItem(stateDir(p), modelOf(p), 'I9'), /I9 is not an item/);
+		assert.equal(runOf(p).item, undefined);
 		const none = startWith(APP, '');
-		assert.throws(() => startTask(stateDir(none), 'T1'));
-		assert.doesNotThrow(() => startTask(stateDir(none), 'final'));
+		assert.throws(() => startItem(stateDir(none), modelOf(none), 'I1'));
+		assert.doesNotThrow(() => startItem(stateDir(none), modelOf(none), 'final'));
 	});
 
-	test('A9: session start shows the steps, the next step, the task and the ledger', () => {
-		const p = startWith(APP, STEPS);
+	test('A9: session start shows the steps, the next step, the item and the ledger', () => {
+		const p = startWith(APP, `${STEPS}\n${ITEMS}`);
 		wc(p, ['state', 'step', 'S1', 'done']);
-		startTask(stateDir(p), 'T1');
+		startItem(stateDir(p), modelOf(p), 'I1');
 		const out = runScript('session-start.mjs', [], { root: p.root }).stdout;
-		assert.match(out, /steps=1\/6 next=S2 task=T1 /);
+		assert.match(out, /steps=1\/6 next=S2 item=I1 /);
 		assert.ok(out.includes(ledger(p)));
 		for (const id of ['S2', 'S3', 'S4', 'S5', 'S6']) wc(p, ['state', 'step', id, 'done']);
 		const all = runScript('session-start.mjs', [], { root: p.root }).stdout;
-		assert.match(all, /steps=6\/6 task=T1/);
+		assert.match(all, /steps=6\/6 item=I1/);
 		assert.doesNotMatch(all, /next=/);
 	});
 

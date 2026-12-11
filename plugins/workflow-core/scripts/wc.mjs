@@ -17,7 +17,7 @@ import { checkDocs, renderDocs } from './lib/docs.mjs';
 import { git, refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
 import { decide, next } from './lib/next.mjs';
-import { needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
+import { checkPlan, needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
 import { lintProse, renderProse } from './lib/prose.mjs';
 import { renderRed, runRed } from './lib/red.mjs';
 import { saveDetails } from './lib/report.mjs';
@@ -35,12 +35,12 @@ import {
 	renderMetrics,
 	renderProgress,
 	renderRun,
+	setItem,
 	startRun,
 	summarizeMetrics,
 } from './lib/runstate.mjs';
 import { missingOnPath, missingTool } from './lib/shell.mjs';
 import { renderTable } from './lib/table.mjs';
-import { planWithTasks } from './lib/tasks.mjs';
 import { mergeBase, touched } from './lib/touched.mjs';
 
 const USAGE = `usage: wc.mjs <command> [--json]
@@ -48,13 +48,14 @@ const USAGE = `usage: wc.mjs <command> [--json]
   touched [--since-base]
   check [unit...] [--since-base] [--kind <kind>[,<kind>]] [--retry]
         [--also <unit>[,<unit>]] [--report]   (an unknown unit exits 2; --report prints the report of the checks with the RESULT line)
-  plan check [--plan <file|->]   (without --plan: the plan of the run)
+  plan check [<file>|--plan <file|->]   (without a file: the plan of the run)
   red [--accept]   (--accept: the user agreed to a changed test file)
   docs [--staged]
   state | state clear
   state start [quick|full] [--plan <file|->] | state step <Sn> done
   state progress
   next [--fresh] | next decide <continue|accept|stop> -   (the words of the user on stdin)
+  item <In> --set -   (the new item file after a replan, on stdin)
   result <agent name> -   (the report of the agent on stdin)
   metrics
   say <understand|ask|report> -   (JSON {points, question?, details?} on stdin; prints the message)
@@ -71,6 +72,7 @@ const FLAGS = new Set([
 	'--report',
 	'--accept',
 	'--fresh',
+	'--set',
 ]);
 const VALUE_FLAGS = new Set(['--also', '--kind', '--plan', '--root']);
 const RULES_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'ste100.md');
@@ -355,12 +357,13 @@ export async function main(rawArgv) {
 				console.error(USAGE);
 				return 2;
 			}
-			const text = values.plan ? readInput(values.plan) : readPlan(projectState(model));
+			const source = args[1] ?? values.plan;
+			const text = source ? readInput(source) : readPlan(projectState(model));
 			if (text === null) {
-				console.error(`plan check needs --plan <file|->: the run has no plan\n${USAGE}`);
+				console.error(`plan check needs a file or --plan <file|->: the run has no plan\n${USAGE}`);
 				return 2;
 			}
-			const result = planWithTasks(model, text, {
+			const result = checkPlan(model, text, {
 				mode: readRun(projectState(model)).mode,
 				config,
 			});
@@ -401,17 +404,17 @@ export async function main(rawArgv) {
 			if (action === 'start') {
 				const planText = values.plan ? readInput(values.plan) : undefined;
 				const plan = values.plan && values.plan !== '-' ? values.plan : null;
-				let tasks;
+				let items;
 				if (planText !== undefined) {
-					const result = planWithTasks(model, planText, { mode: rest[0], config });
+					const result = checkPlan(model, planText, { mode: rest[0], config });
 					if (!result.ok) {
 						print(result, json, () => renderPlanCheck(result));
 						return 1;
 					}
-					tasks = result.tasks;
+					items = result.items;
 				}
 				const kind = planText === undefined ? 'feature' : planKind(planText);
-				const run = startRun(dir, model, { mode: rest[0], plan, planText, kind, tasks });
+				const run = startRun(dir, model, { mode: rest[0], plan, planText, kind, items });
 				print(
 					run,
 					json,
@@ -423,7 +426,7 @@ export async function main(rawArgv) {
 				if (!rest[0] || rest[1] !== 'done') throw new UsageError('usage: state step <Sn> done');
 				const result = markStep(dir, rest[0]);
 				print(result, json, () =>
-					result.taskNext ? `NEXT: ${result.taskNext}` : 'NEXT: all steps of the task are done'
+					result.itemNext ? `NEXT: ${result.itemNext}` : 'NEXT: all steps of the item are done'
 				);
 				return 0;
 			}
@@ -470,6 +473,11 @@ export async function main(rawArgv) {
 				console.error(`next: internal error: ${err.message}`);
 				return 1;
 			}
+		},
+		item: model => {
+			if (!args[0] || !argv.includes('--set')) throw new UsageError('usage: item <In> --set -');
+			setItem(projectState(model), args[0], readStdin(args[1], 'item --set'));
+			console.log(`Item ${args[0]} written.`);
 		},
 		result: model => {
 			const { code, message } = recordResult(
