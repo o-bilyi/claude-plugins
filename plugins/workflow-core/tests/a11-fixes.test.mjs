@@ -139,6 +139,6 @@ test('F10: the planner puts a criterion after its code', () => {
 	const planner = readFileSync(new URL('../agents/planner.md', import.meta.url), 'utf8');
 	assert.match(
 		planner.replace(/\s+/g, ' '),
-		/Name a criterion in the task that adds the last code that its test uses/
+		/The script checks a criterion after its last named step/
 	);
 });

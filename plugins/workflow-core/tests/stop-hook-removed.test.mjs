@@ -175,13 +175,8 @@ test('A8: the docs name no removed Stop hook part', () => {
 	}
 });
 
-test('A9: the plugin version is 0.30.0', () => {
-	assert.equal(
-		JSON.parse(read('.claude-plugin/plugin.json')).version,
-		'0.30.0',
-		'the plugin version is 0.30.0'
-	);
-	assert.match(read('CHANGELOG.md'), /^## 0\.30\.0/m, 'the plugin version is 0.30.0: no changelog');
+test('A9: the changelog keeps the 0.30.0 entry', () => {
+	assert.match(read('CHANGELOG.md'), /^## 0\.30\.0/m, 'the changelog has no 0.30.0 entry');
 });
 
 test('A10: the scope text lists a file that the plan does not name', () => {

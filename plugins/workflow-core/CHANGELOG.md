@@ -4,6 +4,17 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.31.0 - 2026-12-11
+
+### Changed
+
+- **The script builds the tasks.** Each step has a `Files:` line, and `state start` records the tasks in
+  the run (`engine: 3`). The script does not cut between steps that share a file or a direct import. A
+  criterion names its steps (`A7 (S6) Expect: …`) and `next` checks it after them. A tests-first plan has a
+  `Steps:` line for T1. A run of 0.30.0 is an old run: use `state clear`.
+- `plan check` refuses a hand-written `## Tasks` part.
+- The hooks format the files of a Bash command that fails (`PostToolUseFailure`).
+
 ## 0.30.0 - 2026-12-11
 
 ### Changed

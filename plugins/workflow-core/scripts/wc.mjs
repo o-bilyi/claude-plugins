@@ -17,7 +17,7 @@ import { checkDocs, renderDocs } from './lib/docs.mjs';
 import { git, refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
 import { decide, next } from './lib/next.mjs';
-import { checkPlan, needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
+import { needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
 import { lintProse, renderProse } from './lib/prose.mjs';
 import { renderRed, runRed } from './lib/red.mjs';
 import { saveDetails } from './lib/report.mjs';
@@ -40,6 +40,7 @@ import {
 } from './lib/runstate.mjs';
 import { missingOnPath, missingTool } from './lib/shell.mjs';
 import { renderTable } from './lib/table.mjs';
+import { planWithTasks } from './lib/tasks.mjs';
 import { mergeBase, touched } from './lib/touched.mjs';
 
 const USAGE = `usage: wc.mjs <command> [--json]
@@ -359,7 +360,7 @@ export async function main(rawArgv) {
 				console.error(`plan check needs --plan <file|->: the run has no plan\n${USAGE}`);
 				return 2;
 			}
-			const result = checkPlan(model, text, {
+			const result = planWithTasks(model, text, {
 				mode: readRun(projectState(model)).mode,
 				config,
 			});
@@ -400,15 +401,17 @@ export async function main(rawArgv) {
 			if (action === 'start') {
 				const planText = values.plan ? readInput(values.plan) : undefined;
 				const plan = values.plan && values.plan !== '-' ? values.plan : null;
+				let tasks;
 				if (planText !== undefined) {
-					const result = checkPlan(model, planText, { mode: rest[0], config });
+					const result = planWithTasks(model, planText, { mode: rest[0], config });
 					if (!result.ok) {
 						print(result, json, () => renderPlanCheck(result));
 						return 1;
 					}
+					tasks = result.tasks;
 				}
 				const kind = planText === undefined ? 'feature' : planKind(planText);
-				const run = startRun(dir, model, { mode: rest[0], plan, planText, kind });
+				const run = startRun(dir, model, { mode: rest[0], plan, planText, kind, tasks });
 				print(
 					run,
 					json,

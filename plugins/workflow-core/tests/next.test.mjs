@@ -56,7 +56,7 @@ test('A1: next with no run says ACTION: none and tells the model to run state st
 	assert.equal(r.status, 0);
 });
 
-test('A2: a run without engine 2 is an old run: next exits 1 and names state clear', () => {
+test('A2: a run without engine 3 is an old run: next exits 1 and names state clear', () => {
 	const p = begin();
 	patchRun(p, { engine: 1 });
 	const r = nx(p);

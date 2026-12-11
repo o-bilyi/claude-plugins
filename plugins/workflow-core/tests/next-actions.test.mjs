@@ -126,13 +126,16 @@ test('A11: the prompt of implementer-T1 has no result command', () => {
 	assert.doesNotMatch(text(r), /next waits until you run it/);
 });
 
-const THREE = plan()
-	.replace('- S2 edit `a.ts`', '- S2 edit `a.ts`\n- S3 edit `a.ts` again')
-	.replace('- T2: S2', '- T2: S2\n- T3: S3');
+const THREE = plan().replace(
+	'- S2 edit `a.ts`. Files: `a.ts`',
+	'- S2 edit `a.ts`. Files: `a.ts`\n- S3 edit more. Files: `b.ts`'
+);
+const A1_AT_S2 = THREE.replace('- A1 Expect: boom', '- A1 (S2) Expect: boom');
 // T2 of the three-task plan is done. Returns the output of the next action (the checks run in it).
 function t2Done(p) {
 	toT2(p);
 	writeFile(p.root, 'a.ts', 'export const x = 1;\n');
+	wc(p, ['state', 'step', 'S2', 'done']);
 	result(p, 'implementer-T2', impl());
 	return nx(p);
 }
@@ -146,7 +149,7 @@ test('A13: before the last task, next runs no test check, and a later criterion 
 });
 
 test('A14: before the last task, a failed criterion test of a done task goes to the implementer', () => {
-	const p = begin({ plan: THREE.replace('- T2: S2', '- T2: S2 (A1)') });
+	const p = begin({ plan: A1_AT_S2 });
 	const next = t2Done(p);
 	expect(next, 'ACTION: message');
 	expect(next, 'A1: the test fails');
@@ -200,11 +203,11 @@ test('A18: a task whose steps an earlier implementer did is skipped', () => {
 
 const planCheck = (p, text) => wc(p, ['plan', 'check', '--plan', '-'], text);
 
-test('A19: plan check refuses a criterion in two tasks, in the first task, or without Expect', () => {
+test('A19: plan check refuses a criterion that names an unknown step or only steps of T1', () => {
 	const p = begin();
-	const twice = THREE.replace('- T2: S2', '- T2: S2 (A1)').replace('- T3: S3', '- T3: S3 (A1)');
-	expect(planCheck(p, twice), 'the criterion A1 is in two tasks');
-	expect(planCheck(p, THREE.replace('- T1: S1', '- T1: S1 (A2)')), 'the first task T1 names A2');
-	expect(planCheck(p, THREE.replace('- T2: S2', '- T2: S2 (A3)')), 'the task T2 names A3');
-	assert.equal(planCheck(p, THREE.replace('- T2: S2', '- T2: S2 (A1)')).status, 0);
+	const at = (id, steps) => THREE.replace(`- ${id} Expect:`, `- ${id} (${steps}) Expect:`);
+	expect(planCheck(p, at('A1', 'S9')), 'the criterion A1 names the unknown step S9');
+	expect(planCheck(p, at('A2', 'S1')), 'the criterion A2 names only steps of T1');
+	expect(planCheck(p, `${THREE}## Tasks\n- T1: S1\n`), 'remove the `## Tasks` part');
+	assert.equal(planCheck(p, A1_AT_S2).status, 0);
 });

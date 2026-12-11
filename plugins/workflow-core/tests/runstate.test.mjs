@@ -66,7 +66,7 @@ const plan = ({
 		'Approach: the smallest change',
 		'- Q: Which files? — A: a.ts',
 		'## Steps',
-		`- S1 edit ${files.map(f => `\`${f}\``).join(', ')}`,
+		`- S1 edit ${files.map(f => `\`${f}\``).join(', ')}. Files: ${files.map(f => `\`${f}\``).join(', ')}`,
 		extra,
 		'## Reuse map',
 		'- none found',
@@ -309,30 +309,29 @@ describe('wc.mjs plan check', () => {
 
 	const auto = (opts = {}) => plan(opts).replace(' (manual)', '');
 	const FIRST =
-		'## Tests first\nCommand: `node --test --test-name-pattern {id}`\n- A1 Expect: boom';
-	const withTasks = text => text.replace('## Execution', '## Tasks\n- T1: S1\n## Execution');
+		'## Tests first\nSteps: S1\nCommand: `node --test --test-name-pattern {id}`\n- A1 Expect: boom';
 
 	test('A2: a full feature plan with an automatic criterion needs a Tests first part', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		assert.match(check(p, auto()).stdout, /needs a `## Tests first` part/);
-		assert.equal(check(p, withTasks(auto({ extra: FIRST }))).status, 0);
+		assert.equal(check(p, auto({ extra: FIRST })).status, 0);
 		assert.equal(check(p, auto({ mode: 'quick' })).status, 0);
 		assert.equal(check(p, plan()).status, 0);
 		assert.doesNotMatch(check(p, plan({ kind: 'bug' })).stdout, /Tests first/);
 	});
 
-	test('A3: plan check reports a command with no {id}, a criterion with no line, no Tasks', () => {
+	test('A3: plan check reports a command with no {id}, a criterion with no line, no Steps:', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
 		const r = check(p, auto({ extra: '## Tests first\nCommand: `node --test`' }));
 		for (const re of [
 			/Command:` line with `\{id\}`/,
 			/needs `A1 Expect: <text>` or `A1 \(holds\)`/,
-			/needs a `## Tasks` part/,
+			/Tests first part needs a `Steps:` line/,
 		]) {
 			assert.match(r.stdout, re);
 		}
 		const holds = FIRST.replace('A1 Expect: boom', 'A1 (holds)');
-		assert.equal(check(p, withTasks(auto({ extra: holds }))).status, 0);
+		assert.equal(check(p, auto({ extra: holds })).status, 0);
 	});
 
 	test('state start does not start a run with a plan that misses parts', () => {
@@ -654,8 +653,10 @@ describe('config writing section', () => {
 });
 
 describe('wc.mjs progress ledger', () => {
-	const STEPS = '- S2 two\n- S3 three';
-	const TASKS = `${STEPS}\n## Tasks\n- T1: S1, S2\n- T2: S3`;
+	const STEPS = ['a.ts', 'b.ts', 'b.ts', 'b.ts', 'b.ts']
+		.map((f, i) => `- S${i + 2} step. Files: \`${f}\``)
+		.join('\n');
+	const NO_FILES = STEPS.replace(' Files: `b.ts`', '');
 	const startWith = (config, extra) => {
 		const p = createProject({ config, files: { 'a.ts': '' } });
 		assert.equal(wc(p, ['state', 'start', '--plan', '-'], plan({ extra })).status, 0);
@@ -720,29 +721,24 @@ describe('wc.mjs progress ledger', () => {
 		assert.equal(existsSync(ledger(p)), false);
 	});
 
-	test('A5: plan check reports task problems', () => {
+	test('A5: plan check refuses a Tasks part and a step without Files:', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
-		const extra = `${STEPS}\n## Tasks\n- T1: S1, S2\n- T1: S2, S9`;
+		const extra = `${NO_FILES}\n## Tasks\n- T1: S1, S2`;
 		const r = wc(p, ['plan', 'check', '--plan', '-'], plan({ extra }));
 		assert.equal(r.status, 1);
-		for (const re of [
-			/the task T1 is used two times/,
-			/the task T1 has the unknown step S9/,
-			/the step S3 is in no task/,
-			/the step S2 is in two tasks/,
-		]) {
+		for (const re of [/remove the `## Tasks` part/, /the step S3 has no `Files:` line/]) {
 			assert.match(r.stdout, re);
 		}
 	});
 
-	test('A6: a plan without tasks, and a plan with good tasks, have no task problem', () => {
+	test('A6: a plan with few steps and a plan with Files: on every step have no task problem', () => {
 		const p = createProject({ config: APP, files: { 'a.ts': '' } });
+		assert.equal(wc(p, ['plan', 'check', '--plan', '-'], plan()).status, 0);
 		assert.equal(wc(p, ['plan', 'check', '--plan', '-'], plan({ extra: STEPS })).status, 0);
-		assert.equal(wc(p, ['plan', 'check', '--plan', '-'], plan({ extra: TASKS })).status, 0);
 	});
 
 	test('A7: starting a task resets the round, and metrics counts the rounds of all tasks', () => {
-		const p = startWith({ ...APP, process: { maxRounds: 2 } }, TASKS);
+		const p = startWith({ ...APP, process: { maxRounds: 2 } }, STEPS);
 		const dir = stateDir(p);
 		round(p, 2);
 		round(p, 2);
@@ -761,7 +757,7 @@ describe('wc.mjs progress ledger', () => {
 	});
 
 	test('A7: starting the current task again keeps the rounds', () => {
-		const p = startWith({ ...APP, process: { maxRounds: 2 } }, TASKS);
+		const p = startWith({ ...APP, process: { maxRounds: 2 } }, STEPS);
 		startTask(stateDir(p), 'T1');
 		round(p, 2);
 		startTask(stateDir(p), 'T1');
@@ -776,24 +772,24 @@ describe('wc.mjs progress ledger', () => {
 	});
 
 	test('A8: starting an unknown task throws and keeps the run', () => {
-		const p = startWith(APP, TASKS);
+		const p = startWith(APP, STEPS);
 		assert.throws(() => startTask(stateDir(p), 'T9'), /T9 is not a task/);
 		assert.equal(runOf(p).task, undefined);
-		const none = startWith(APP, STEPS);
+		const none = startWith(APP, '');
 		assert.throws(() => startTask(stateDir(none), 'T1'));
 		assert.doesNotThrow(() => startTask(stateDir(none), 'final'));
 	});
 
 	test('A9: session start shows the steps, the next step, the task and the ledger', () => {
-		const p = startWith(APP, TASKS);
+		const p = startWith(APP, STEPS);
 		wc(p, ['state', 'step', 'S1', 'done']);
 		startTask(stateDir(p), 'T1');
 		const out = runScript('session-start.mjs', [], { root: p.root }).stdout;
-		assert.match(out, /steps=1\/3 next=S2 task=T1 /);
+		assert.match(out, /steps=1\/6 next=S2 task=T1 /);
 		assert.ok(out.includes(ledger(p)));
-		for (const id of ['S2', 'S3']) wc(p, ['state', 'step', id, 'done']);
+		for (const id of ['S2', 'S3', 'S4', 'S5', 'S6']) wc(p, ['state', 'step', id, 'done']);
 		const all = runScript('session-start.mjs', [], { root: p.root }).stdout;
-		assert.match(all, /steps=3\/3 task=T1/);
+		assert.match(all, /steps=6\/6 task=T1/);
 		assert.doesNotMatch(all, /next=/);
 	});
 

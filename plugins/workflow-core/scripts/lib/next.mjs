@@ -11,7 +11,6 @@ import {
 	needsTestsFirst,
 	rootCause,
 	stepIds,
-	tasks,
 	testsFirst,
 } from './plan.mjs';
 import { branchTicket, preflight } from './preflight.mjs';
@@ -37,6 +36,7 @@ import {
 	writeRun,
 } from './runstate.mjs';
 import { matchedReviewers, renderScope, scope } from './scope.mjs';
+import { taskSteps } from './tasks.mjs';
 import { testerResult } from './summary.mjs';
 import { touched } from './touched.mjs';
 
@@ -82,10 +82,13 @@ const implementerName = task => {
 	return task ? `implementer-${task}` : 'implementer';
 };
 const roundLimit = (c, run) => c.config.process.maxRounds + run.extraRounds;
-const context = (model, config, dir) => {
-	const plan = readPlan(dir);
-	return { model, config, dir, plan, list: tasks(plan) };
-};
+const context = (model, config, dir, run) => ({
+	model,
+	config,
+	dir,
+	plan: readPlan(dir),
+	list: run.tasks ?? [],
+});
 
 // A message longer than LONG lines goes to a file. The agent gets the lines that are not indented
 // output, and the path of the full text.
@@ -168,7 +171,7 @@ const promptBase = (c, run) => ({
 });
 
 function implementerPrompt(c, run, id) {
-	const steps = id ? c.list.find(t => t.id === id).steps : stepIds(c.plan);
+	const steps = id ? taskSteps(c.list, id, run.steps ?? []) : stepIds(c.plan);
 	return fill('implementer', {
 		...promptBase(c, run),
 		name: outerName(run, implementerName(id)),
@@ -363,7 +366,7 @@ async function afterTester(c, run) {
 		);
 	}
 	if (midTask(c, run)) {
-		const ids = criteriaUpTo(c.plan, run.task);
+		const ids = criteriaUpTo(c.plan, c.list, run.task, run.steps ?? []);
 		const failed = await runCriteria(c.model, c.plan, ids);
 		if (failed.length) {
 			const text = [
@@ -643,14 +646,14 @@ export async function next(model, config, { fresh = false } = {}) {
 			`${existsSync(reportFile(dir)) && run.phase ? `Details of the last run: ${reportFile(dir)}\n` : ''}Start a run with \`node "${WC}" state start --plan <file>\` after the user approves a plan.`
 		);
 	}
-	if (run.engine !== 2) {
+	if (run.engine !== 3) {
 		console.error(
-			`This is an old run (engine 1). Run \`node "${WC}" state clear\`, then start the run again.`
+			`This is an old run (engine ${run.engine ?? 1}). Run \`node "${WC}" state clear\`, then start the run again.`
 		);
 		return 1;
 	}
 	if (run.ask) return showAsk(run);
-	return proceed(context(model, config, dir), run, fresh);
+	return proceed(context(model, config, dir, run), run, fresh);
 }
 
 // The user answers the open question. Every choice leaves a note with the words of the user.
@@ -672,7 +675,7 @@ export async function decide(model, config, choice, words) {
 	}
 	addNote(dir, `${choice}: ${words}`);
 	const run = readRun(dir);
-	const c = context(model, config, dir);
+	const c = context(model, config, dir, run);
 	const { kind, resume } = run.ask;
 	delete run.ask;
 	if (choice === 'stop') return toReport(c, run, 'FAIL');

@@ -182,19 +182,21 @@ and `next` reads it from `run.json`.
    plan file. Plan mode writes no run state.
 2. **Start the run.** After the approval, `state start` checks the parts of the plan (`plan check`). A
    plan that misses parts does not start a run. A full plan needs `Why:`, `Approach:` and a `Q:` line in
-   its Interview part, and a quick plan needs `Why:`. Then the script writes the run: `engine: 2`, the
-   mode, the kind, a copy of the plan and the branch of each repo. This is the first step of the session after plan mode.
+   its Interview part, and a quick plan needs `Why:`. Then the script writes the run: `engine: 3`, the
+   built tasks, the mode, the kind, a copy of the plan and the branch of each repo. This is the first step of the session after plan mode.
 3. **Preflight.** `next` runs preflight inside. It checks the branch and the dirty files. With `branchTicket` and
    a `ticketPattern`, the branch must contain the ticket. The workflow never switches or creates
    branches. `next` asks the user if the dirty files are part of the task. It records the dirty files
    one time for each run. It runs no check.
-4. **Implement.** A full plan with more than five steps has a `## Tasks` part (`T1: S1, S2`). For each
-   task, `next` starts a fresh `implementer-Tn`, which does only the steps of its task. The implementer
+4. **Implement.** The script builds the tasks for a plan with a Tests first part or with more than five
+   steps. Each step has a `Files:` line. A task is a run of adjacent steps. The script does
+   not cut between steps that share a file or a direct import. In a tests-first plan, T1 is the steps of
+   the `Steps:` line. The script refuses a hand-written `## Tasks` part. For each task, `next` starts a fresh `implementer-Tn`, which does only the steps of its task. The implementer
    runs `state step <Sn> done` after each step. In the fix rounds of the task, `next` sends a message
    to the same agent. Then `next` runs the checks for that task, and after each fix round. A plan
-   without tasks is one task, with one `implementer`. A bug fix is a tests-first run: T1 writes the test, and `red` runs after it. A task line
-   of a tests-first plan can name the criteria that the task makes pass (`T2: S2 (A1)`). A criterion
-   that no task names belongs to the last task. The tests of later tasks fail by design. So before the
+   without tasks is one task, with one `implementer`. A bug fix is a tests-first run: T1 writes the test, and `red` runs after it. A criterion
+   names its steps (`A1 (S2) Expect: …`) and goes to the task of its last step. A criterion that names no
+   step belongs to the last task, and `next` does not check a criterion before its steps finish. The tests of later tasks fail by design. So before the
    last task, `next` runs only `--kind typecheck,lint,other`. It also runs the criterion tests of
    the done tasks: the script decides which tests must pass.
 5. **Test.** `next` runs `wc.mjs check --retry` for the touched units, with a Bash timeout of 600000 ms, and records the `tester` result itself. No agent runs the checks. The script tags each failure and writes the report (`summary.report`):
@@ -294,7 +296,7 @@ history or project rules, so the model must not start them by itself.
 A bug fix has `Kind: bug` in the `## Execution` section, in quick or full mode. The user starts it with
 `/workflow-core:bugfix`, or the skill selects it. A bug run is always tests-first (see 5.4.1), in quick
 and full mode, and `process.testsFirst` does not change it. The plan has a `## Tests first` part with
-the criteria of the bug, each with `Expect:`, and a `## Tasks` part. T1 has only the test: it changes no
+the criteria of the bug, each with `Expect:`, and a `Steps:` line. T1 has only the test: it changes no
 product code. A criterion that only a person can check has "(manual)". A bug plan with only manual
 criteria has no Tests first part. Then `red` prints `RED: manual` and `NEXT: ask`. The user does the
 steps before the fix and after it.
@@ -309,7 +311,7 @@ the fix changes the code of the root cause, not only the symptom.
 A bug run is always tests-first. A feature in full mode is tests-first when `process.testsFirst` is `full` (default) or `always`. The
 plan has a `## Tests first` part with `Unit:` and a `Command:` that has the placeholder `{id}`. It has a
 line for each automatic criterion: `A1 Expect: <text>`, or `A5 (holds)` for a criterion that is true
-before the change. The plan also has a `## Tasks` part. T1 has only the steps that write the tests and
+before the change. The plan also has a `Steps:` line. T1 is the steps that write the tests and
 the empty stubs (new exports with their signatures and no logic).
 
 After T1, `next` runs `red` instead of the checks. The first call needs each `Expect:` test to fail
@@ -376,15 +378,15 @@ missing.
 
 ## 6. Hooks
 
-| Event                         | Hook          | Behavior                                                                                                            |
-| ----------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------- |
-| PreToolUse `Edit\|Write`      | guard-files   | match `guards.protectedPaths`; exit 2 with the message                                                              |
-| PreToolUse `Bash`             | guard-bash    | match `guards.blockedCommands` against each command segment; exit 2 with the message                                |
-| PostToolUse `Edit\|Write`     | format        | run the most specific `format`; never blocks                                                                        |
-| Pre/PostToolUse `Bash`        | track-bash    | snapshot of the changed files before the command; after it, format each changed file; records nothing; never blocks |
-| PreToolUse `SubagentHandback` | agent-hook    | auto mode: record the report with `recordResult`; deny a bad report                                                 |
-| SubagentStop                  | agent-hook    | record tokens and duration; outside auto mode, also record and check the report                                     |
-| SessionStart                  | session-start | one line per repo: `branch=… changed=N`; one line for an open workflow run                                          |
+| Event                           | Hook          | Behavior                                                                                                            |
+| ------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| PreToolUse `Edit\|Write`        | guard-files   | match `guards.protectedPaths`; exit 2 with the message                                                              |
+| PreToolUse `Bash`               | guard-bash    | match `guards.blockedCommands` against each command segment; exit 2 with the message                                |
+| PostToolUse `Edit\|Write`       | format        | run the most specific `format`; never blocks                                                                        |
+| Pre/PostToolUse(Failure) `Bash` | track-bash    | snapshot of the changed files before the command; after it, format each changed file; records nothing; never blocks |
+| PreToolUse `SubagentHandback`   | agent-hook    | auto mode: record the report with `recordResult`; deny a bad report                                                 |
+| SubagentStop                    | agent-hook    | record tokens and duration; outside auto mode, also record and check the report                                     |
+| SessionStart                    | session-start | one line per repo: `branch=… changed=N`; one line for an open workflow run                                          |
 
 - Changes through Bash (`sed -i`, `git mv`, codemods, `prettier --write`) get the format too. `track-bash` keeps
   the changed files of each repo and their hashes before the command, and compares after it. A
@@ -443,7 +445,7 @@ worktrees share (`--git-common-dir`). With Claude Code worktrees, a session work
 away after the task, and its metrics went away with it. An earlier `metrics.path` option gave one file
 for several clones, but nobody used more clones, so we removed it.
 
-- **Run state.** `state start` writes a new run with `engine: 2`. `next` moves it through the phases and
+- **Run state.** `state start` writes a new run with `engine: 3`. `next` moves it through the phases and
   keeps the `stage` (what it waits for) and `awaiting` (the agents that owe a result). `result` stores
   the parsed report of each agent in `results`. `state clear`
   removes the run. The input comes on stdin, so that quotes in the text cannot break the command.

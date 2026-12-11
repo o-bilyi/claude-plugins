@@ -72,40 +72,37 @@ function ids(text, letter) {
 	return text.split('\n').flatMap(line => line.match(re)?.[1] ?? []);
 }
 
-// The step IDs of a plan (S1, S2 and so on), in the order of the plan.
-export function stepIds(text) {
+function stepPart(text) {
 	const list = parts(text ?? '');
 	const steps = findPart(list, /^steps$/i);
-	return ids(steps ? steps.body : list.map(p => p.body).join('\n'), 'S');
+	return steps ? steps.body : list.map(p => p.body).join('\n');
 }
 
-// The `## Tasks` part: lines such as `T1: S1, S2` or `T2: S3 (A1, A2)`, with the criteria that the task
-// makes pass. An empty list when the plan has no such part.
-export function tasks(text) {
-	const part = findPart(parts(text ?? ''), /^tasks$/i);
-	const re = /^\s*(?:[-*]|\d+\.)?\s*\**\s*(T\d+)\b\**\s*:(.*)$/;
-	return (part?.body.split('\n') ?? []).flatMap(line => {
-		const m = line.match(re);
-		if (!m) return [];
-		return [
-			{ id: m[1], steps: m[2].match(/\bS\d+\b/g) ?? [], criteria: m[2].match(/\bA\d+\b/g) ?? [] },
-		];
-	});
+// The step IDs of a plan (S1, S2 and so on), in the order of the plan.
+export const stepIds = text => ids(stepPart(text), 'S');
+
+// The steps of a plan in order, each with the text after its ID: `[{ id, text }]`.
+export function stepLines(text) {
+	const re = new RegExp(String.raw`${ITEM_PREFIX}(S\d+)\b(.*)$`);
+	return stepPart(text)
+		.split('\n')
+		.flatMap(line => {
+			const m = line.match(re);
+			return m ? [{ id: m[1], text: m[2] }] : [];
+		});
 }
 
 // The criteria with an `Expect:` line of the Tests first part that the tasks up to `taskId` make pass.
-// A criterion that no task names belongs to the last task.
-export function criteriaUpTo(text, taskId) {
-	const list = tasks(text);
+// A criterion whose named steps are not all done is left out.
+export function criteriaUpTo(text, list, taskId, doneSteps) {
 	const index = list.findIndex(t => t.id === taskId);
-	const expected = (testsFirst(text)?.criteria ?? [])
+	return (testsFirst(text)?.criteria ?? [])
 		.filter(c => c.expect && !c.holds)
+		.filter(c => {
+			const owner = list.findIndex(t => t.criteria.includes(c.id));
+			return owner !== -1 && owner <= index && c.steps.every(id => doneSteps.includes(id));
+		})
 		.map(c => c.id);
-	const named = new Set(list.flatMap(t => t.criteria));
-	return expected.filter(id => {
-		const owner = list.findIndex(t => t.criteria.includes(id));
-		return named.has(id) ? owner <= index : index === list.length - 1;
-	});
 }
 
 const TESTS_FIRST = /\btests first\b/i;
@@ -142,6 +139,7 @@ export function testsFirst(text) {
 	return {
 		unit: valueOf(part.body, 'unit'),
 		command: valueOf(part.body, 'command'),
+		steps: valueOf(part.body, 'steps')?.match(/\bS\d+\b/g) ?? [],
 		criteria: part.body.split('\n').flatMap(line => {
 			const m = line.match(CRITERION_LINE);
 			if (!m) return [];
@@ -150,7 +148,8 @@ export function testsFirst(text) {
 					.match(/\bExpect\s*:\s*(.+)$/i)?.[1]
 					.replace(/^`|`$/g, '')
 					.trim() ?? null;
-			return [{ id: m[1], expect, holds: /\(holds\)/i.test(m[2]) }];
+			const steps = m[2].split(/\bExpect\b/i)[0].match(/\bS\d+\b/g) ?? [];
+			return [{ id: m[1], steps, expect, holds: /\(holds\)/i.test(m[2]) }];
 		}),
 	};
 }
@@ -201,18 +200,8 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 	if (criterionIds.length === 0) add('no acceptance criteria with the IDs A1, A2 and so on');
 	for (const id of duplicates([...steps, ...criterionIds])) add(`the ID ${id} is used two times`);
 
-	const taskList = tasks(text);
-	const taskSteps = taskList.flatMap(t => t.steps);
-	for (const id of duplicates(taskList.map(t => t.id))) add(`the task ${id} is used two times`);
-	for (const t of taskList) {
-		for (const id of t.steps.filter(id => !steps.includes(id))) {
-			add(`the task ${t.id} has the unknown step ${id}`);
-		}
-	}
-	if (taskList.length) {
-		for (const id of steps.filter(id => !taskSteps.includes(id)))
-			add(`the step ${id} is in no task`);
-		for (const id of duplicates(taskSteps)) add(`the step ${id} is in two tasks`);
+	if (findPart(list, /^tasks$/i)) {
+		add('the script builds the tasks: remove the `## Tasks` part and write `Files:` on each step');
 	}
 
 	const talk = interview(text);
@@ -260,21 +249,6 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 				}
 			}
 		}
-		if (!taskList.length) add('a tests-first plan needs a `## Tasks` part');
-		const expected = (first?.criteria ?? []).filter(c => c.expect && !c.holds).map(c => c.id);
-		for (const id of duplicates(taskList.flatMap(t => t.criteria))) {
-			add(`the criterion ${id} is in two tasks`);
-		}
-		for (const t of taskList) {
-			for (const id of t.criteria.filter(id => !expected.includes(id))) {
-				add(
-					`the task ${t.id} names ${id}: a task names only criteria with \`Expect:\` in Tests first`
-				);
-			}
-		}
-		for (const id of taskList[0]?.criteria ?? []) {
-			add(`the first task ${taskList[0].id} names ${id}: its tests fail after the first task`);
-		}
 	}
 
 	if (chosenKind === 'bug') {
@@ -310,7 +284,15 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 }
 
 export function renderPlanCheck(result) {
-	if (result.ok) return `Plan check: ok (mode=${result.mode}, kind=${result.kind}).`;
+	if (result.ok) {
+		const tasks = (result.tasks ?? []).map(
+			t => `${t.id}: ${t.steps.join(', ')}${t.criteria.length ? ` (${t.criteria.join(', ')})` : ''}`
+		);
+		return [
+			`Plan check: ok (mode=${result.mode}, kind=${result.kind}).`,
+			...(tasks.length ? ['Tasks (built by the script):', ...tasks] : []),
+		].join('\n');
+	}
 	return [
 		`Plan check: ${result.problems.length} problem(s) (mode=${result.mode}, kind=${result.kind}):`,
 		...result.problems.map(p => `- ${p}`),

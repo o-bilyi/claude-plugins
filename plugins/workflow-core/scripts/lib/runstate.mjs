@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { commonGitPath, git } from './git.mjs';
-import { stepIds, tasks } from './plan.mjs';
+import { stepIds } from './plan.mjs';
 
 const RUN_FILE = 'run.json';
 const PLAN_FILE = 'plan.md';
@@ -186,7 +186,7 @@ export function repoBranches(model) {
 }
 
 // Starts a new run after the plan is approved. It keeps a copy of the plan for `scope`.
-export function startRun(dir, model, { mode, plan, planText, kind = 'feature' }) {
+export function startRun(dir, model, { mode, plan, planText, kind = 'feature', tasks = [] }) {
 	const chosen = mode ?? planMode(planText) ?? 'full';
 	if (!MODES.includes(chosen)) throw new Error(`mode must be one of ${MODES.join(', ')}`);
 	clearRun(dir);
@@ -194,13 +194,14 @@ export function startRun(dir, model, { mode, plan, planText, kind = 'feature' })
 	if (planText) writeFileSync(join(dir, PLAN_FILE), planText);
 	const run = {
 		id: randomBytes(4).toString('hex'),
-		engine: 2,
+		engine: 3,
 		mode: chosen,
 		kind,
 		phase: 'preflight',
 		round: 0,
 		pass: 0,
 		plan: plan ?? null,
+		tasks,
 		branches: repoBranches(model),
 		findings: [],
 		startedAt: new Date().toISOString(),
@@ -261,7 +262,7 @@ export function startTask(dir, id) {
 	const run = readRun(dir);
 	const planText = readPlan(dir);
 	if (!run.phase || planText === null) throw new Error('state task needs a run with a plan');
-	if (id !== 'final' && !tasks(planText).some(t => t.id === id)) {
+	if (id !== 'final' && !(run.tasks ?? []).some(t => t.id === id)) {
 		throw new Error(`state task: ${id} is not a task of the plan, and not final`);
 	}
 	if (run.task !== id) {
@@ -288,7 +289,7 @@ export function addNote(dir, text) {
 // `taskNext` is the same inside the current task.
 export function progress(run, planText) {
 	const all = stepIds(planText);
-	const groups = tasks(planText);
+	const groups = run.tasks ?? [];
 	const doneSteps = new Set(run.steps ?? []);
 	const open = list => list.find(id => !doneSteps.has(id)) ?? null;
 	const current = groups.find(t => t.id === run.task);
