@@ -45,9 +45,9 @@ const SENT_TAGS = ['caused', 'unsure'];
 const CHOICES = ['continue', 'accept', 'stop'];
 const MEANS = {
 	continue:
-		'go on; the words of the user go to the agent, with one more round when the rounds are used',
-	accept: 'end the run as ACCEPTED (at a red question: accept the changed tests)',
-	stop: 'end the run as FAIL',
+		'continue: go on; your words go to the agent, with one more round when the rounds are used',
+	accept: 'accept: end the run as ACCEPTED (at a red question: accept the changed tests)',
+	stop: 'stop: end the run as FAIL',
 };
 // The choices that fit each kind of question.
 const VALID = {
@@ -90,19 +90,21 @@ const context = (model, config, dir, run) => ({
 	list: run.tasks ?? [],
 });
 
-// A message longer than LONG lines goes to a file. The agent gets the lines that are not indented
-// output, and the path of the full text.
-const LONG = 60;
-function brief(c, run, name, text) {
-	const lines = text.split('\n');
-	if (lines.length <= LONG) return text;
+// A message body goes to a file in the `messages` folder. The agent gets one line that names the file.
+// A filled prompt of more than LONG_PROMPT lines goes to a file too.
+const LONG_PROMPT = 20;
+function stash(c, run, name, text) {
 	const file = join(c.dir, 'messages', `${outerName(run, name)}-${(run.events ?? []).length}.md`);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, text);
-	return [
-		...lines.filter(line => !/^ {4}/.test(line)),
-		`The full text (${lines.length} lines, with the output of each test) is in ${file}. Read it.`,
-	].join('\n');
+	return file;
+}
+const brief = (c, run, name, text) =>
+	`Read the file ${stash(c, run, name, text)}. It has the full message.`;
+
+function promptLine(c, run, name, prompt, label = outerName(run, name)) {
+	if (prompt.split('\n').length <= LONG_PROMPT) return prompt;
+	return `You are ${label}. Read the file ${stash(c, run, name, prompt)}. It has your full prompt.`;
 }
 
 // `prompt` is a function of the run: the start is in the events before the prompt names the agent.
@@ -118,7 +120,7 @@ function sendAgent(c, run, { agent, name, stage, why, prompt, message }) {
 			MODEL: agentModel(c.config, agent),
 		},
 		why,
-		`PROMPT:\n${prompt(run)}`
+		`PROMPT:\n${promptLine(c, run, name, prompt(run))}`
 	);
 }
 
@@ -230,7 +232,7 @@ async function runTester(c, run) {
 			c,
 			run,
 			'check',
-			`No result: the checks did not end. They started at ${run.checkStartedAt}, and they may take longer than the 600000 ms limit of one Bash call. Run \`node "${WC}" check --retry --report\` by hand and show the report to the user.`,
+			`The checks did not end. Did you run them by hand, so that the run can go on?\nNo result: the checks did not end. They started at ${run.checkStartedAt}, and they may take longer than the 600000 ms limit of one Bash call. Run \`node "${WC}" check --retry --report\` by hand and show the report to the user.`,
 			'a check that did not end could loop: the user decides'
 		);
 	}
@@ -277,7 +279,7 @@ function round(c, run, text, why, stage = 'task') {
 			c,
 			current,
 			'round',
-			`no round left (${result.round} of ${result.maxRounds}).\n${text}`,
+			`The task used all its rounds and still fails. Give one more round, accept, or stop?\nno round left (${result.round} of ${result.maxRounds}).\n${text}`,
 			'the task used all its rounds: the user decides',
 			{ text, why, stage }
 		);
@@ -303,19 +305,22 @@ function askStop(c, run, name) {
 	const stop = run.results[name]?.stop;
 	if (!stop) return null;
 	delete run.results[name].stop;
-	const what = {
-		plan: 'the correct fix changes the plan',
-		test: 'a test is wrong',
-		finding: 'a review finding is wrong',
+	const question = {
+		plan: 'The implementer says that the plan must change. Do you agree with the change below?',
+		test: 'The implementer says that a test is wrong. Do you agree that the test must change?',
+		finding: 'The implementer says that a review finding is wrong. Do you agree to skip it?',
 	}[stop.kind];
 	return ask(
 		c,
 		run,
 		stop.kind,
-		`The implementer reports that ${what}.\n${stop.reason}`,
+		`${question}\n${stop.reason}`,
 		'only the user can change the plan or judge a test or a finding'
 	);
 }
+
+const redQuestion = red =>
+	`The new tests do not fail as the plan expects. Fix them, accept them, or stop?\n${renderRed(red)}`;
 
 // Runs `red` in a tests-first run. Returns the action of an ask or a fix round, or null when the tests
 // are as they must be.
@@ -323,7 +328,7 @@ async function redGate(c, why, stage) {
 	const red = await runRed(c.model, c.dir, c.plan);
 	const current = readRun(c.dir);
 	if (red.next === 'ask') {
-		return ask(c, current, 'red', renderRed(red), 'the red check needs a decision of the user');
+		return ask(c, current, 'red', redQuestion(red), 'the red check needs a decision of the user');
 	}
 	if (red.next === 'fix') return round(c, current, renderRed(red), why, stage);
 	return null;
@@ -344,7 +349,7 @@ async function afterImplementer(c, run) {
 				c,
 				run,
 				'cause',
-				`The implementer refutes the hypothesis of the plan.\nRoot cause: refuted — ${run.cause.evidence}`,
+				`The implementer says that the cause in the plan is wrong. Do you agree?\nThe implementer refutes the hypothesis of the plan.\nRoot cause: refuted — ${run.cause.evidence}`,
 				'the plan rests on a cause that the code does not show: the user decides'
 			);
 		}
@@ -434,15 +439,21 @@ function reviewerBlocks(c, run) {
 			`NAME: ${outerName(current, names[n], 1)}`,
 			...(agentModel(c.config, agent) ? [`MODEL: ${agentModel(c.config, agent)}`] : []),
 			'PROMPT:',
-			fill('reviewer', {
-				name: outerName(current, names[n], 1),
-				wc: WC,
-				planFile: planPath(c.dir),
-				scopeReport: renderScope(found),
-				coverageReport: coverageReport(c.model, c.plan, current.red),
-				facts: renderFacts(facts),
-				preExisting: preExisting.length ? preExisting.join('\n') : 'none',
-			}),
+			promptLine(
+				c,
+				current,
+				names[n],
+				fill('reviewer', {
+					name: outerName(current, names[n], 1),
+					wc: WC,
+					planFile: planPath(c.dir),
+					scopeReport: renderScope(found),
+					coverageReport: coverageReport(c.model, c.plan, current.red),
+					facts: renderFacts(facts),
+					preExisting: preExisting.length ? preExisting.join('\n') : 'none',
+				}),
+				outerName(current, names[n], 1)
+			),
 		].join('\n'),
 	}));
 	return { current, names, blocks, facts };
@@ -517,7 +528,7 @@ function afterReview(c, run) {
 		c,
 		current,
 		'review',
-		`${result.reason}.\n${text}`,
+		`The review still has blocking findings. Fix them, accept, or stop?\n${result.reason}.\n${text}`,
 		'the review needs a decision of the user',
 		{
 			text,
@@ -580,7 +591,7 @@ async function runPreflight(c) {
 		c,
 		current,
 		'preflight',
-		`${problems.join('\n')}\nAre the dirty files part of the task? Is the branch right?`,
+		`Are the dirty files part of the task, and is the branch right?\n${problems.join('\n')}`,
 		'preflight found something that only the user can judge'
 	);
 }
@@ -596,7 +607,7 @@ async function startFirst(c, run) {
 				c,
 				readRun(c.dir),
 				'red',
-				renderRed(red),
+				redQuestion(red),
 				'the red check needs a decision of the user'
 			);
 		}

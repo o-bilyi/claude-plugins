@@ -81,15 +81,17 @@ function stepPart(text) {
 // The step IDs of a plan (S1, S2 and so on), in the order of the plan.
 export const stepIds = text => ids(stepPart(text), 'S');
 
-// The steps of a plan in order, each with the text after its ID: `[{ id, text }]`.
+// The steps of a plan in order, each with the text after its ID: `[{ id, text }]`. An indented `Files:`
+// line under a step belongs to that step.
 export function stepLines(text) {
 	const re = new RegExp(String.raw`${ITEM_PREFIX}(S\d+)\b(.*)$`);
-	return stepPart(text)
-		.split('\n')
-		.flatMap(line => {
-			const m = line.match(re);
-			return m ? [{ id: m[1], text: m[2] }] : [];
-		});
+	const steps = [];
+	for (const line of stepPart(text).split('\n')) {
+		const m = line.match(re);
+		if (m) steps.push({ id: m[1], text: m[2] });
+		else if (steps.length && /^\s+Files:/.test(line)) steps.at(-1).text += `. ${line.trim()}`;
+	}
+	return steps;
 }
 
 // The criteria with an `Expect:` line of the Tests first part that the tasks up to `taskId` make pass.
@@ -106,13 +108,15 @@ export function criteriaUpTo(text, list, taskId, doneSteps) {
 }
 
 const TESTS_FIRST = /\btests first\b/i;
+const CRITERIA_PART = /\bacceptance criteria\b/i;
 
 // The acceptance criteria of a plan. A criterion with the word "(manual)" on its line needs no test; a
 // quoted "(manual)" in the text of the criterion does not count. The lines of the `Tests first` part are
 // not criteria.
 export function criteria(text) {
-	return parts(text ?? '')
-		.filter(p => !TESTS_FIRST.test(p.title))
+	const list = parts(text ?? '');
+	const own = findPart(list, CRITERIA_PART);
+	return (own ? [own] : list.filter(p => !TESTS_FIRST.test(p.title)))
 		.flatMap(p => p.body.split('\n'))
 		.flatMap(line => {
 			const m = line.match(CRITERION_LINE);
@@ -170,7 +174,8 @@ function duplicates(list) {
 function pathExists(model, path) {
 	if (!path.includes('/')) return true;
 	const repos = Object.values(model.repos).map(r => r.path);
-	const bases = [model.root, ...repos, ...Object.values(model.units).map(u => u.path)];
+	const states = Object.values(model.repos).flatMap(r => r.state ?? []);
+	const bases = [model.root, ...repos, ...states, ...Object.values(model.units).map(u => u.path)];
 	if (bases.some(base => existsSync(join(base, path)))) return true;
 	return repos.some(repo => gitList(repo, ['ls-files']).some(file => file.endsWith(`/${path}`)));
 }
@@ -195,7 +200,7 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 	if (!PLAN_KINDS.includes(chosenKind)) add(`Kind must be one of ${PLAN_KINDS.join(', ')}`);
 
 	const steps = stepIds(text);
-	const criterionIds = ids(all, 'A');
+	const criterionIds = ids(findPart(list, CRITERIA_PART)?.body ?? all, 'A');
 	if (steps.length === 0) add('no steps with the IDs S1, S2 and so on');
 	if (criterionIds.length === 0) add('no acceptance criteria with the IDs A1, A2 and so on');
 	for (const id of duplicates([...steps, ...criterionIds])) add(`the ID ${id} is used two times`);

@@ -29,7 +29,7 @@ const section = (title, body) => `## ${title}\n\n${body}`;
 const duration = s => `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 const thousands = n => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 const usageText = a =>
-	`${duration(a.seconds)} — ${thousands(a.tokens)} tokens (${thousands(a.output)} output)`;
+	`${duration(a.seconds)} — ${thousands(a.tokens)} tokens (${thousands(a.output)} output, ${thousands(a.cacheRead ?? 0)} cache reads)`;
 
 function reviewLine(run) {
 	if (!run.pass) return 'REVIEW: not run';

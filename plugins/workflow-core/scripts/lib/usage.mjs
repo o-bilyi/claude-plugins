@@ -5,9 +5,10 @@ const isPrompt = entry =>
 	(typeof entry.message?.content === 'string' ||
 		!entry.message?.content?.some?.(b => b.type === 'tool_result'));
 
-// The tokens and the active seconds of a subagent transcript, or null when it has no usage. The usage
-// counts once for each `message.id`. A turn starts at a prompt and ends at the last entry before the
-// next prompt, so the time that an agent waits for a message does not count.
+// The tokens (without the cache reads), the cache reads and the active seconds of a subagent
+// transcript, or null when it has no usage. The usage counts once for each `message.id`. A turn
+// starts at a prompt and ends at the last entry before the next prompt, so the time that an agent
+// waits for a message does not count.
 export function agentUsage(file) {
 	const byId = new Map();
 	let seconds = 0;
@@ -34,13 +35,11 @@ export function agentUsage(file) {
 	if (!byId.size) return null;
 	let tokens = 0;
 	let output = 0;
+	let cacheRead = 0;
 	for (const u of byId.values()) {
 		output += u.output_tokens ?? 0;
-		tokens +=
-			(u.input_tokens ?? 0) +
-			(u.cache_read_input_tokens ?? 0) +
-			(u.cache_creation_input_tokens ?? 0) +
-			(u.output_tokens ?? 0);
+		cacheRead += u.cache_read_input_tokens ?? 0;
+		tokens += (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0);
 	}
-	return { seconds: Math.round(seconds), tokens, output };
+	return { seconds: Math.round(seconds), tokens, output, cacheRead };
 }

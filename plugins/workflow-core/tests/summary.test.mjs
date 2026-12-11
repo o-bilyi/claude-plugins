@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { renderReport, summarize, testerResult } from '../scripts/lib/summary.mjs';
 import { cleanup, createProject, git, runScript, stubOutput, writeFile } from './helpers.mjs';
-import { begin, CLEAN, nx as nextOf, result as resultOf, toReview } from './next-helpers.mjs';
+import { begin, CLEAN, nx as nextOf, result as resultOf, text, toReview } from './next-helpers.mjs';
 
 after(cleanup);
 
@@ -265,7 +265,7 @@ test('A15: the reviewer gets the pre-existing failures, and the report counts th
 	git(p.root, ['commit', '-q', '-m', 'docs test']);
 	stubOutput(p, 't', 'test at test/docs.test.mjs:1:1\n✖ docs (1ms)\n', 1);
 	const review = toReview(p);
-	assert.match(review.stdout, /- \[pre-existing\] app — test — test\/docs\.test\.mjs: ✖ docs/);
+	assert.match(text(review), /- \[pre-existing\] app — test — test\/docs\.test\.mjs: ✖ docs/);
 	for (const name of review.stdout.match(/^NAME: \S+/gm).map(n => n.slice(6))) {
 		resultOf(p, name, CLEAN);
 	}

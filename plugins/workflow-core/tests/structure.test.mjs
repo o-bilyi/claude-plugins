@@ -119,7 +119,7 @@ describe('references', () => {
 	});
 
 	test('git runs per repo in every prompt', () => {
-		const forbidden = ['stash', 'checkout', 'reset', 'restore'];
+		const forbidden = ['stash', 'checkout', 'reset', 'restore', 'add', 'rm'];
 		for (const file of prompts) {
 			const allowed =
 				file === 'agents/implementer.md' ? ['-C', 'init', ...forbidden] : ['-C', 'init'];

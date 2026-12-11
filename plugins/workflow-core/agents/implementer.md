@@ -84,7 +84,7 @@ style of the project, not these rules.
   them.
 - Run git at the project root. Always use `git -C <repo> …`.
 - Run git commands that change the work tree or the index, such as `git stash`, `git checkout`,
-  `git reset` and `git restore`.
+  `git reset`, `git restore`, `git add` and `git rm`.
 
 If a step is not clear, or it conflicts with the code, stop and report. Also stop and report when the
 correct fix changes the plan. Do not improvise.
@@ -107,10 +107,15 @@ When the plan has a `## Tests first` part, T1 writes the tests and the empty stu
 - Start the name of each test with the ID of its criterion. Then the `{id}` pattern of the plan selects
   it.
 - Do not run the tests. The main session runs `node "<wc>" red`.
+- The red step checks only the first failing assertion of each test. The Expect text of the criterion
+  must be the message of that assertion, not only the name of the test.
+- Write no assertion that always passes.
+- If the code writes its output to a file, the test reads that file, not stdout.
 - After red, you can change a test file only when the test still fails without the code. The main
   session replays the tests against the code of the red call. A test that passes there, or a test that
-  no longer runs, stops the run. If a test is wrong, stop and report it with evidence. The user
-  decides. After that, the main session runs `red --accept`.
+  no longer runs, stops the run. If a test is wrong, do not change the test file: end with
+  `Stop: wrong test — <reason>` and the evidence. The user decides. After that, the main session runs
+  `red --accept`.
 
 ## Before you report
 
@@ -118,6 +123,7 @@ When the plan has a `## Tests first` part, T1 writes the tests and the empty stu
 2. For each changed hunk, find the plan step that it serves.
 3. Remove each hunk that serves no step.
 4. Find more code that you can remove while every acceptance criterion stays true. Remove it.
+5. Run git status as `git -C <repo> status` in each repo. Remove each stray file that you made.
 
 ## Fix mode
 

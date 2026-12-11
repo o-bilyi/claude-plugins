@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
 	APP,
 	createProject,
@@ -31,7 +32,14 @@ export const BUG = plan({
 	extra: '## Root cause\nHypothesis: the loop ends too early',
 });
 
-export const text = r => r.stdout + r.stderr;
+// The output, with the content of each file that a `Read the file <path>.` line names (also in a file).
+export const text = r => {
+	const read = out => {
+		const files = [...out.matchAll(/^(?:You are \S+\. )?Read the file (\S+)\. It has /gm)];
+		return [out, ...files.map(m => read(readFileSync(m[1], 'utf8')))].join('\n');
+	};
+	return read(r.stdout + r.stderr);
+};
 export const names = r => [...text(r).matchAll(/^NAME: (\S+)/gm)].map(m => m[1]);
 // The Expect text goes into the message, so that a failure shows what the output must have.
 export const expect = (r, want) => assert.ok(text(r).includes(want), `Expect: ${want}\n${text(r)}`);

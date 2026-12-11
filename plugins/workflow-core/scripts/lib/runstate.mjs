@@ -85,15 +85,16 @@ const LOCK_DIR = 'run.lock';
 const LOCK_WAIT_MS = 5000;
 const LOCK_STALE_MS = 30000;
 
-// The sums of the seconds, tokens and output tokens of the agents of a run.
+// The sums of the seconds, tokens, output tokens and cache reads of the agents of a run.
 export function agentTotals(run) {
 	return Object.values(run.agents ?? {}).reduce(
 		(t, a) => ({
 			seconds: t.seconds + a.seconds,
 			tokens: t.tokens + a.tokens,
 			output: t.output + a.output,
+			cacheRead: t.cacheRead + (a.cacheRead ?? 0),
 		}),
-		{ seconds: 0, tokens: 0, output: 0 }
+		{ seconds: 0, tokens: 0, output: 0, cacheRead: 0 }
 	);
 }
 
