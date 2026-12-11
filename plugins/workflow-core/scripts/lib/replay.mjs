@@ -1,4 +1,12 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { git, gitList } from './git.mjs';
@@ -53,7 +61,8 @@ export function snapshotTree(repo, ref) {
 // test file (repo-relative), without the ones that are deleted, and links to the ignored dependency
 // dirs of the repo. The worktree is always removed.
 export async function withCopy(repo, commit, testFiles, fn) {
-	const copy = mkdtempSync(join(tmpdir(), 'wc-copy-'));
+	// A real path: tools print real paths, and tmpdir() can be under a symlink (/var on macOS).
+	const copy = realpathSync(mkdtempSync(join(tmpdir(), 'wc-copy-')));
 	try {
 		if (git(repo, ['worktree', 'add', '--detach', copy, commit]) === null) {
 			throw new Error(`cannot make a worktree of ${commit}`);

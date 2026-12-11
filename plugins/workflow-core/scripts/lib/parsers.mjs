@@ -10,6 +10,11 @@ const OXLINT_LINE = /^(.+?):(\d+):(\d+): (.*) \[(?:Warning|Error|Advice)(?:\/(.+
 const OXLINT_SUMMARY = /^\d+ problems?$/;
 const NO_FILE = '-';
 
+const UNION = /"(?:[^"\\]|\\.)*"(?: \| "(?:[^"\\]|\\.)*")+/g;
+
+// tsc prints the members of a union of literals in an order that changes between runs.
+const sortUnions = message =>
+	message.replace(UNION, union => union.split(' | ').sort().join(' | '));
 const squeeze = s => s.replace(/\s+/g, ' ').trim();
 const unreadable = reason => ({ ok: false, reason });
 const done = lines => ({ ok: true, lines: lines.map(squeeze) });
@@ -32,8 +37,9 @@ function tsc(stdout, unitDir) {
 	for (const line of textLines(stdout)) {
 		const file = line.match(TSC_PLAIN) ?? line.match(TSC_PRETTY);
 		const global = !file && line.match(TSC_GLOBAL);
-		if (file) lines.push(errorLine('tsc', unitPath(file[1], unitDir), file[4], file[5]));
-		else if (global) lines.push(errorLine('tsc', NO_FILE, global[1], global[2]));
+		if (file)
+			lines.push(errorLine('tsc', unitPath(file[1], unitDir), file[4], sortUnions(file[5])));
+		else if (global) lines.push(errorLine('tsc', NO_FILE, global[1], sortUnions(global[2])));
 		else if (line.trim()) other = true;
 	}
 	if (other && lines.length === 0) return unreadable('no tsc diagnostics found in the output');

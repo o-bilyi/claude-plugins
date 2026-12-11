@@ -23,6 +23,7 @@ const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
 const SNAPSHOT_REFS = ['red', 'preflight'];
 const ITEMS_DIR = 'items';
+const PLANNER_USAGE_FILE = 'planner-usage.json';
 
 // The ref of a snapshot of the run. Each run has its own refs: the worktrees of a repo share them.
 // The name of an agent outside the run state: the name with a tag of the run, so that the agents of two
@@ -193,12 +194,25 @@ export function repoBranches(model) {
 	return branches;
 }
 
+// The saved usage of the planner, or null when there is none or it is not valid JSON. The file is deleted.
+function takePlannerUsage(dir) {
+	const file = join(dir, PLANNER_USAGE_FILE);
+	if (!existsSync(file)) return null;
+	let usage = null;
+	try {
+		usage = JSON.parse(readFileSync(file, 'utf8'));
+	} catch {}
+	rmSync(file, { force: true });
+	return usage;
+}
+
 // Starts a new run after the plan is approved. It keeps a copy of the plan for `scope`.
 export function startRun(dir, model, { mode, plan, planText, kind = 'feature', items = [] }) {
 	const chosen = mode ?? planMode(planText) ?? 'full';
 	if (!MODES.includes(chosen)) throw new Error(`mode must be one of ${MODES.join(', ')}`);
 	clearRun(dir);
 	mkdirSync(dir, { recursive: true });
+	const planner = takePlannerUsage(dir);
 	if (planText) writeFileSync(join(dir, PLAN_FILE), planText);
 	if (items.length) writeItems(dir, planText, items);
 	const run = {
@@ -216,6 +230,7 @@ export function startRun(dir, model, { mode, plan, planText, kind = 'feature', i
 		findings: [],
 		startedAt: new Date().toISOString(),
 	};
+	if (planner) run.agents = { planner };
 	addEvent(run, 'start', `mode=${chosen}, kind=${kind}`);
 	return writeRun(dir, run);
 }
@@ -604,4 +619,10 @@ export function renderMetrics(summary) {
 		lines.push('findings by category:', ...pairs(summary.categories));
 	}
 	return lines.join('\n');
+}
+
+// Keeps the usage of the planner, which ends before a run starts, for `startRun`.
+export function savePlannerUsage(dir, usage) {
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, PLANNER_USAGE_FILE), JSON.stringify(usage));
 }
