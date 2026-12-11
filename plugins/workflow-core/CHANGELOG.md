@@ -4,6 +4,18 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.33.1 - 2026-12-11
+
+### Fixed
+
+- **Reference errors match on macOS.** `withCopy` resolves the real path of the copy dir. Before, the reference
+  keys had a `/var/...` path and no error matched, so every error was `caused`. The reference cache has a
+  `format` (now 2): a cache of 0.33.0 runs again once.
+- **The `tsc` parser sorts unions of string literals** (`"a" | "b"`), so an incremental and a full run give the
+  same key.
+- **The planner is in `## Agents`.** The hook saves its usage in `planner-usage.json` when no run is open, and
+  `state start` moves it into the run.
+
 ## 0.33.0 - 2026-12-11
 
 ### Changed

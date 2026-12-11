@@ -3,7 +3,14 @@ import { agentName, handbackReport, metaName } from './lib/agent-hook.mjs';
 import { findRoot, loadConfig, UnsupportedVersionError } from './lib/config.mjs';
 import { buildModel } from './lib/model.mjs';
 import { recordResult } from './lib/result.mjs';
-import { outerName, projectState, readRun, withRunLock, writeRun } from './lib/runstate.mjs';
+import {
+	outerName,
+	projectState,
+	readRun,
+	savePlannerUsage,
+	withRunLock,
+	writeRun,
+} from './lib/runstate.mjs';
 import { agentUsage } from './lib/usage.mjs';
 import { readStdin } from './lib/stdin.mjs';
 
@@ -20,6 +27,15 @@ function recordUsage(dir, run, payload) {
 		fresh.agents = { ...fresh.agents, [meta ?? outerName(fresh, name)]: usage };
 		writeRun(dir, fresh);
 	});
+}
+
+// The planner ends before `state start`: its usage waits in a file until the run starts.
+function keepPlannerUsage(dir, payload) {
+	const meta = metaName(payload);
+	const planner = meta ? meta === 'planner' : payload.agent_type === 'workflow-core:planner';
+	const usage =
+		planner && payload.agent_transcript_path && agentUsage(payload.agent_transcript_path);
+	if (usage) savePlannerUsage(dir, usage);
 }
 
 // Records the report of an awaited agent in the run. PreToolUse on SubagentHandback checks the report
@@ -40,7 +56,10 @@ async function main() {
 	if (!config) return;
 	const dir = projectState(buildModel(root, config));
 	const run = readRun(dir);
-	if (!run.phase) return;
+	if (!run.phase || run.phase === 'done') {
+		if (!handback) keepPlannerUsage(dir, payload);
+		return;
+	}
 	if (!handback) recordUsage(dir, run, payload);
 	const name = agentName(run, payload);
 	if (!name) return;
