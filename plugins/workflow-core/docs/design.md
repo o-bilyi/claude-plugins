@@ -235,22 +235,13 @@ and `next` reads it from `run.json`.
    `BLOCKING` review goes to the implementer, then the checks and the reviewers run again. `next` counts
    the rounds, and `process.maxRounds` alone ends a loop. `next` asks the user in these cases:
    - the run has no more rounds;
-   - a reviewer confirms a dispute, or lists a disputed finding again without `confirms` (see Disputes
-     below);
    - the T1 implementer refutes the hypothesis of a bug plan;
-   - the implementer reports that the correct fix changes the plan, or that a test is wrong;
+   - the implementer reports that the correct fix changes the plan, that a test is wrong, or that a
+     review finding is wrong (`Stop: wrong finding — <id> — <evidence>`);
    - `red` asks.
 
    The user answers with `next decide <continue|accept|stop> -`. `next` records the words of the user as a
    note. `continue` gives the task one more round.
-
-   **Disputes.** The implementer may dispute a blocking finding instead of a fix, with evidence that it
-   verified (`path:line`, a test or the output of a command). It lists the dispute in its report, and
-   `result` records it: each ID must be a blocking finding of the last pass. The reviewers of the next
-   pass get the disputed findings with the evidence. A reviewer withdraws a finding (does not list
-   it), or confirms it with new evidence and `(confirms <id>)`. Then `next` asks, and the user decides.
-   A disputed finding that the reviewer lists again without `confirms` also asks. The ledger shows each
-   dispute as open, confirmed, unanswered or withdrawn.
 
 10. **Report.** The report gives the files per repo and the dependency and lockfile changes. It gives
     the diffstat against the size estimate, the files outside the plan, and the last `RESULT:` and
@@ -372,6 +363,9 @@ It reads the touched test files (by path: a test dir, or a name such as `a.test.
 `test_a.py`) and looks for the ID of each criterion, such as `A1`. The implementer puts the ID in the
 name of the test that checks the criterion. A criterion with "(manual)" after its ID needs no test, and
 the report lists it for the user.
+
+In a tests-first run, `red` already proved the criteria. The text is then
+`COVERAGE: the red step proved the criteria (RED: <status>)`, with the notes of `red`.
 
 The problem it solves: a PASS of the checks means that the checks are green, not that the new behavior has a
 test. A first version blocked: each criterion without a named test printed `NEXT: fix` and cost a round.
@@ -542,7 +536,7 @@ Each finding has an ID and a `path:line`.
 on the JS/TS files of the change. It finds added function bodies of five or more lines that another file
 already has. It also finds exports that the change adds and no other file names. The reviewer gets both lists as
 facts, and its reuse rules cover libraries, impossible states and long forms. Each added duplicate is
-also a blocking finding `script D<n>` in the category `reuse`. The implementer can dispute it.
+also a blocking finding `script D<n>` in the category `reuse`. The implementer can end with the `Stop: wrong finding` line.
 
 ## 9. Writing style
 

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { coverage, renderCoverage } from './coverage.mjs';
+import { coverageReport } from './coverage.mjs';
 import { agentTotals, recordMetrics, metricsFile } from './runstate.mjs';
 import { say } from './say.mjs';
 import { diffstat, renderDiffstat, renderScope, scope } from './scope.mjs';
@@ -44,7 +44,6 @@ export function buildReport(c, run, result) {
 	const changes = touched(c.model);
 	const size = diffstat(c.model, changes, {});
 	const found = scope(c.model, changes, c.plan, { mode: run.mode });
-	const cover = coverage(c.model, c.plan);
 	const tester = run.results?.tester;
 	const estimate = estimateOf(c.plan);
 	const shouldFix = (run.findings ?? []).filter(f => f.severity === 'should-fix');
@@ -69,7 +68,7 @@ export function buildReport(c, run, result) {
 		),
 		section('Scope', renderScope(found)),
 		section('Tests', tester ? `${tester.table}\n\nRESULT: ${tester.result}` : 'No tester result.'),
-		section('Checks', [redLine, renderCoverage(cover), review].join('\n')),
+		section('Checks', [redLine, coverageReport(c.model, c.plan, run.red), review].join('\n')),
 		section(
 			'Should fix',
 			bullets(shouldFix.map(f => `${f.id} [${f.category}] ${f.path} — ${f.summary}`))

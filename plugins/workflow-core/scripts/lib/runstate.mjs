@@ -336,17 +336,7 @@ export function renderProgress(run, planText) {
 		? p.tasks.flatMap(t => [`### ${t.id}`, ...t.steps.map(mark)])
 		: p.all.map(mark);
 	const finding = f =>
-		`- ${f.id} ${f.path}${f.category ? ` (${f.category})` : ''}: ${f.summary ?? ''}${f.disputed ? ' [disputed]' : ''}`;
-	const disputes = (run.findings ?? []).filter(f => f.disputed);
-	const disputeState = f => {
-		if ((run.findings ?? []).some(g => g.confirms === f.id && g.pass > f.pass)) return 'confirmed';
-		const key = findingKey(f);
-		const relisted = (run.findings ?? []).some(
-			g => g.pass > f.pass && g.severity === 'blocking' && findingKey(g) === key
-		);
-		if (relisted) return 'unanswered';
-		return run.pass > f.pass ? 'withdrawn' : 'open';
-	};
+		`- ${f.id} ${f.path}${f.category ? ` (${f.category})` : ''}: ${f.summary ?? ''}`;
 	return [
 		'# Workflow progress',
 		'',
@@ -368,14 +358,6 @@ export function renderProgress(run, planText) {
 		'',
 		...(p.blocking.length ? p.blocking.map(finding) : ['none']),
 		'',
-		...(disputes.length
-			? [
-					'## Disputes',
-					'',
-					...disputes.map(f => `- ${f.id}: ${disputeState(f)} - ${f.disputed.evidence}`),
-					'',
-				]
-			: []),
 		'## Events',
 		'',
 		...(run.events ?? []).map(e => `- ${e.at} ${e.type}: ${e.text}`),
@@ -383,41 +365,19 @@ export function renderProgress(run, planText) {
 	].join('\n');
 }
 
-// The same finding: the same reviewer, file and category. A line number does not count.
-const findingKey = f => [f.reviewer, f.path.replace(/:\d.*$/, ''), f.category ?? ''].join(' | ');
-
 // Records the findings of one review pass, and decides the next step:
-// report (no blocking finding), fix (another round), or ask (a confirmed or unanswered dispute, or no
-// round left). A finding is {reviewer, id, severity, path, category, summary, confirms?}.
+// report (no blocking finding), fix (another round), or ask (no round left). A finding is
+// {reviewer, id, severity, path, category, summary}.
 export function recordReview(dir, findings, maxRounds) {
 	const run = readRun(dir);
-	for (const f of findings) {
-		if (
-			f.confirms !== undefined &&
-			!(run.findings ?? []).some(g => g.id === f.confirms && g.disputed)
-		) {
-			throw new Error(`state review: ${f.confirms} is not a disputed finding of an earlier pass`);
-		}
-	}
 	const pass = (run.pass ?? 0) + 1;
 	const round = run.round ?? 0;
 	const all = [...(run.findings ?? []), ...findings.map(f => ({ ...f, pass, round }))];
 	const blocking = findings.filter(f => f.severity === 'blocking');
 	let next;
 	let reason;
-	const confirmed = blocking.find(f => f.confirms !== undefined);
-	const disputedKeys = new Map(
-		(run.findings ?? []).filter(g => g.pass === pass - 1 && g.disputed).map(g => [findingKey(g), g])
-	);
-	const unanswered = blocking.map(f => disputedKeys.get(findingKey(f))).find(g => g !== undefined);
 	if (blocking.length === 0) next = 'report';
-	else if (confirmed) {
-		next = 'ask';
-		reason = `the reviewer confirms the dispute of ${confirmed.confirms}`;
-	} else if (unanswered) {
-		next = 'ask';
-		reason = `the reviewer lists the disputed finding ${unanswered.id} again without confirms`;
-	} else if (round >= maxRounds) {
+	else if (round >= maxRounds) {
 		next = 'ask';
 		reason = `no round left (${round} of ${maxRounds})`;
 	} else next = 'fix';
@@ -446,24 +406,6 @@ function renderReview(result) {
 	];
 	lines.push(`NEXT: ${result.next}${result.reason ? ` (${result.reason})` : ''}`);
 	return lines.join('\n');
-}
-
-// Records the disputes of the implementer, as [{id, evidence}]: each ID must be a blocking finding of the
-// last review pass.
-export function recordDisputes(dir, disputes) {
-	const run = readRun(dir);
-	const targets = disputes.map(d => {
-		const found = (run.findings ?? []).find(
-			f => f.id === d.id && f.pass === run.pass && f.severity === 'blocking'
-		);
-		if (!found)
-			throw new Error(`state dispute: ${d.id} is not a blocking finding of the last pass`);
-		return [found, d.evidence];
-	});
-	for (const [found, evidence] of targets) found.disputed = { evidence, round: run.round ?? 0 };
-	addEvent(run, 'dispute', targets.map(([f]) => f.id).join(', '));
-	writeRun(dir, run);
-	return targets.map(([f]) => f.id);
 }
 
 const METRIC_INPUT = ['result', 'caused', 'unsure', 'flaky', 'estimate'];
@@ -543,12 +485,8 @@ export function summarizeMetrics(entries) {
 	const num = v => (typeof v === 'number' ? v : 0);
 	const blocking = {};
 	const categories = {};
-	let disputes = 0;
-	let confirmedDisputes = 0;
 	for (const e of entries) {
 		for (const f of Array.isArray(e.findings) ? e.findings : []) {
-			if (f.disputed) disputes++;
-			if (f.confirms) confirmedDisputes++;
 			const reviewer = f.reviewer ?? 'unknown';
 			if (f.severity === 'blocking') blocking[reviewer] = (blocking[reviewer] ?? 0) + 1;
 			if (f.category) categories[f.category] = (categories[f.category] ?? 0) + 1;
@@ -571,8 +509,6 @@ export function summarizeMetrics(entries) {
 		meanRounds: runs ? entries.reduce((n, e) => n + num(e.rounds), 0) / runs : null,
 		caused: entries.reduce((n, e) => n + num(e.caused), 0),
 		asked: entries.filter(e => e.asked).length,
-		disputes,
-		confirmedDisputes,
 		medianRatio: median(ratios),
 		meanSeconds: timed.length ? timed.reduce((n, e) => n + e.seconds, 0) / timed.length : null,
 		meanPhaseSeconds: phases,
@@ -595,7 +531,6 @@ export function renderMetrics(summary) {
 		`mean rounds: ${summary.meanRounds.toFixed(1)}`,
 		`caused failures: ${summary.caused}`,
 		`stopped to ask: ${summary.asked} of ${summary.runs}`,
-		`disputes: ${summary.disputes} (${summary.confirmedDisputes} confirmed)`,
 	];
 	if (summary.medianRatio !== null) {
 		lines.push(`size against the estimate (median): ${summary.medianRatio.toFixed(2)}x`);

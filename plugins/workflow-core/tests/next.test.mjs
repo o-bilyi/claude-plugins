@@ -33,13 +33,11 @@ import {
 	FEW_ROUNDS,
 	GREEN,
 	impl,
-	isReviewer,
 	MANY_ROUNDS,
 	names,
 	nx,
 	RED,
 	result,
-	review,
 	text,
 	finishT2,
 	toFailure,
@@ -173,29 +171,6 @@ test('A13: a blocking finding starts implementer-fix, then messages it; no findi
 	expect(answer(q, toReview(q), cleanFor), 'ACTION: report');
 });
 
-test('A14: a dispute goes into the next review prompt; a confirming reviewer makes next ask', () => {
-	const p = begin({ config: MANY_ROUNDS });
-	answer(p, toReview(p), blockingFor);
-	result(
-		p,
-		'implementer-fix',
-		impl('**Disputed findings**\n- reviewer B1 — proof-xyz at a.ts:1 — it works')
-	);
-	const prompt = nx(p);
-	expect(prompt, 'confirms');
-	expect(prompt, 'proof-xyz');
-	const asked = answer(p, prompt, name =>
-		isReviewer(name)
-			? review(
-					'- B1 [correctness] a.ts:1 — it breaks — new proof — fix it (confirms reviewer B1)',
-					'REVIEW: BLOCKING (1)'
-				)
-			: CLEAN
-	);
-	expect(asked, 'ACTION: ask');
-	expect(asked, 'B1');
-});
-
 test('A15: no round left asks; continue gives one more round; result takes an agent type', () => {
 	const p = begin({ config: FEW_ROUNDS });
 	toFailure(p);
@@ -226,29 +201,6 @@ test('A13b: a Stop line of the implementer makes next ask; the reason is in the 
 	const r = nx(p);
 	expect(r, 'ACTION: ask');
 	expect(r, 'A2 checks the wrong file');
-});
-
-test('A14b: a dispute of an unknown id gets a message to the implementer, which can report again', () => {
-	const p = begin({ config: MANY_ROUNDS });
-	answer(p, toReview(p), blockingFor);
-	result(p, 'implementer-fix', impl('**Disputed findings**\n- reviewer B9 — proof — it works'));
-	const r = nx(p);
-	expect(r, 'ACTION: message');
-	expect(r, 'B9');
-	result(p, 'implementer-fix', impl('**Disputed findings**\n- reviewer B1 — proof — it works'));
-	expect(nx(p), 'ACTION: agents');
-});
-
-test('A14c: a reviewer that confirms an undisputed finding gets a message', () => {
-	const p = begin({ config: MANY_ROUNDS });
-	const out = toReview(p);
-	const bad = review(
-		'- B1 [correctness] a.ts:1 — it breaks — a call fails — fix (confirms reviewer B7)',
-		'REVIEW: BLOCKING (1)'
-	);
-	const r = answer(p, out, name => (isReviewer(name) ? bad : CLEAN));
-	expect(r, 'ACTION: message');
-	expect(r, 'B7');
 });
 
 test('A15b: continue gives one more round and the round count stays true', () => {
@@ -364,21 +316,6 @@ test('A20: next --fresh restarts a lost implementer and reviewer, not only a mes
 	const lost = nx(r, '--fresh');
 	expect(lost, 'ACTION: agents');
 	assert.deepEqual(names(lost), names(rev));
-});
-
-test('A20: next --fresh for a refused reviewer starts a reviewer with the open message', () => {
-	const p = begin({ config: MANY_ROUNDS });
-	const bad = review(
-		'- B1 [correctness] a.ts:1 — it breaks — a call fails — fix (confirms reviewer B7)',
-		'REVIEW: BLOCKING (1)'
-	);
-	const msg = answer(p, toReview(p), name => (isReviewer(name) ? bad : CLEAN));
-	expect(msg, 'ACTION: message');
-	const lost = nx(p, '--fresh');
-	expect(lost, 'AGENT: workflow-core:reviewer');
-	expect(lost, 'NAME: reviewer');
-	expect(lost, 'B7');
-	assert.doesNotMatch(text(lost), /AGENT: workflow-core:implementer/);
 });
 
 test('A22: result without a config exits 0 and records nothing; the SKILL has a no-config loop', () => {

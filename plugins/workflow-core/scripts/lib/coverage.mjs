@@ -66,3 +66,13 @@ export function renderCoverage(result) {
 	}
 	return lines.join('\n');
 }
+
+// The COVERAGE text: in a tests-first run the red step proved the criteria, so the ID-text match is
+// not used.
+export function coverageReport(model, planText, red) {
+	if (!red) return renderCoverage(coverage(model, planText));
+	return [
+		`COVERAGE: the red step proved the criteria (RED: ${red.status})`,
+		...(red.criteria ?? []).map(c => `- ${c.id}: ${c.note}`),
+	].join('\n');
+}

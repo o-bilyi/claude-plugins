@@ -9,7 +9,6 @@ import {
 	advancePhase,
 	nextRound,
 	readPlan,
-	recordDisputes,
 	recordReview,
 	startTask,
 } from '../scripts/lib/runstate.mjs';
@@ -87,7 +86,6 @@ const plan = ({
 const stateDir = p => join(p.realRoot, '.git/workflow-core');
 const review = (p, findings, maxRounds = 3) => recordReview(stateDir(p), findings, maxRounds);
 const round = (p, maxRounds = 3) => nextRound(stateDir(p), maxRounds);
-const dispute = (p, list) => recordDisputes(stateDir(p), list);
 
 describe('wc.mjs state', () => {
 	test('set several fields, read and clear', () => {
@@ -815,109 +813,17 @@ describe('wc.mjs progress ledger', () => {
 	});
 });
 
-describe('wc.mjs disputes and root cause', () => {
+describe('wc.mjs root cause', () => {
 	const start = (config = APP, kind = 'feature') => {
 		const p = createProject({ config, files: { 'a.ts': '' } });
 		assert.equal(wc(p, ['state', 'start', '--plan', '-'], plan({ kind })).status, 0);
 		return p;
 	};
-	const ledger = p => readFileSync(join(p.realRoot, '.git/workflow-core/progress.md'), 'utf8');
-	const B1 = { id: 'reviewer B1', evidence: 'the input is checked in b.ts:4' };
 
-	test('A4: a dispute of a blocking finding of the last pass records its evidence', () => {
-		const p = start();
-		review(p, [finding(), finding({ id: 'reviewer F1', severity: 'should-fix' })]);
-		const before = wc(p, ['state', '--json']).stdout;
-		for (const list of [
-			[{ id: 'reviewer F1', evidence: 'x' }],
-			[{ id: 'reviewer B9', evidence: 'x' }],
-			[B1, { id: 'reviewer B9', evidence: 'x' }],
-		]) {
-			assert.throws(() => dispute(p, list), /not a blocking finding/);
-		}
-		assert.equal(wc(p, ['state', '--json']).stdout, before);
-		assert.deepEqual(dispute(p, [B1]), ['reviewer B1']);
-		const run = json(wc(p, ['state', '--json']));
-		assert.deepEqual(run.findings[0].disputed, { evidence: B1.evidence, round: 0 });
-		assert.equal(run.findings[1].disputed, undefined);
-		assert.equal(run.events.filter(e => e.type === 'dispute').length, 1);
-		round(p, 5);
-		review(p, [finding({ id: 'reviewer B2' })]);
-		assert.throws(() => dispute(p, [B1]), /not a blocking finding/);
-	});
-
-	test('A5: a blocking finding that confirms a dispute asks the user', () => {
-		const p = start();
-		review(p, [finding()]);
-		dispute(p, [B1]);
-		round(p, 5);
-		const r = review(p, [finding({ id: 'reviewer B2', confirms: 'reviewer B1' })]);
-		assert.equal(r.next, 'ask');
-		assert.match(r.reason, /reviewer B1/);
-		assert.equal(json(wc(p, ['state', '--json'])).asked, true);
-	});
-
-	test('A6: confirms with an ID that nobody disputed exits 2 and keeps the run', () => {
-		const p = start();
-		review(p, [finding()]);
-		const before = wc(p, ['state', '--json']).stdout;
-		assert.throws(
-			() => review(p, [finding({ id: 'reviewer B2', confirms: 'reviewer B1' })]),
-			/not a disputed finding/
-		);
-		assert.throws(() => review(p, [finding({ confirms: 7 })]), /not a disputed finding/);
-		assert.equal(wc(p, ['state', '--json']).stdout, before);
-	});
-
-	test('A7: a disputed finding does not count for the repeat of a blocking finding', () => {
-		const p = start({ ...APP, process: { maxRounds: 5 } });
-		review(p, [finding()]);
-		round(p, 5);
-		review(p, [finding()]);
-		dispute(p, [B1]);
-		round(p, 5);
-		const r = review(p, [finding()]);
-		assert.equal(r.next, 'ask');
-		assert.match(r.reason, /again without confirms/);
-	});
-
-	test('A8: a relisted disputed finding without confirms asks, and the ledger shows it unanswered', () => {
-		const p = start({ ...APP, process: { maxRounds: 5 } });
-		review(p, [finding()]);
-		dispute(p, [B1]);
-		round(p, 5);
-		const r = review(p, [finding({ id: 'reviewer B2' })]);
-		assert.equal(r.next, 'ask');
-		assert.match(r.reason, /disputed finding reviewer B1 again without confirms/);
-		assert.equal(json(wc(p, ['state', '--json'])).asked, true);
-		assert.match(ledger(p), /- reviewer B1: unanswered - /);
-	});
-
-	test('A8: the ledger shows each dispute as open, confirmed or withdrawn', () => {
-		const p = start({ ...APP, process: { maxRounds: 5 } });
-		assert.doesNotMatch(ledger(p), /## Disputes/);
-		review(p, [finding(), finding({ id: 'reviewer B2', path: 'b.ts:1' })]);
-		dispute(p, [B1, { id: 'reviewer B2', evidence: 'the path is right' }]);
-		assert.match(ledger(p), /reviewer B1 a\.ts:3.*\[disputed\]/);
-		assert.match(ledger(p), /## Disputes\n\n- reviewer B1: open - the input is checked/);
-		round(p, 5);
-		review(p, [finding({ id: 'reviewer B3', confirms: 'reviewer B1' })]);
-		assert.match(ledger(p), /- reviewer B1: confirmed - /);
-		assert.match(ledger(p), /- reviewer B2: withdrawn - /);
-	});
-
-	test('A10: metrics keeps the cause, and counts the disputes and the confirmed ones', () => {
+	test('A10: metrics keeps the cause', () => {
 		const p = start(APP, 'bug');
 		patchRun(p, { cause: { status: 'confirmed', evidence: 'a.ts:3' } });
-		review(p, [finding(), finding({ id: 'reviewer B2', path: 'b.ts:1' })]);
-		dispute(p, [B1, { id: 'reviewer B2', evidence: 'fine' }]);
-		round(p, 5);
-		review(p, [finding({ id: 'reviewer B3', confirms: 'reviewer B1' })]);
 		const entry = recordRun(p, '{}');
 		assert.deepEqual(entry.cause, { status: 'confirmed', evidence: 'a.ts:3' });
-		const summary = json(wc(p, ['metrics', '--json'])).summary;
-		assert.equal(summary.disputes, 2);
-		assert.equal(summary.confirmedDisputes, 1);
-		assert.match(wc(p, ['metrics']).stdout, /disputes: 2 \(1 confirmed\)/);
 	});
 });

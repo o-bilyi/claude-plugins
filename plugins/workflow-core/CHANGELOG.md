@@ -4,6 +4,19 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.29.0 - 2026-12-11
+
+### Changed
+
+- **A plain stop replaces the disputes.** The implementer ends with `Stop: wrong finding — <id> —
+<evidence>`, and `next` asks the user (`continue` or `stop`).
+- In a tests-first run, the coverage text says that the `red` step proved the criteria.
+
+### Removed
+
+- The disputes: the `Disputed findings` report section, `(confirms <id>)`, the dispute ledger part and
+  the dispute metrics.
+
 ## 0.28.0 - 2026-12-11
 
 ### Changed

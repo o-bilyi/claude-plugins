@@ -124,9 +124,10 @@ When the plan has a `## Tests first` part, T1 writes the tests and the empty stu
 In later rounds, you get the failures from the checks and the blocking findings from the reviewers. Each
 finding has an ID, for example `reviewer B2`.
 
-- Fix every `caused` failure and every blocking finding that you do not dispute.
-- You may dispute a blocking finding instead of a fix. You need evidence that you verified: a
-  `path:line`, a test or the output of a command. Do not dispute a finding to save work.
+- Fix every `caused` failure and every blocking finding.
+- If you think that a blocking finding is wrong, do not fix it. End with
+  `Stop: wrong finding — <id> — <evidence>`. The evidence is a `path:line`, a test or the output of a
+  command that you verified.
 - Examine every `unsure` failure. If your change caused it, fix it. If not, report the evidence.
 - Do not fix `pre-existing` failures.
 - For a failing test, first decide if it is a bad test, a product bug or a problem in the environment.
@@ -144,8 +145,6 @@ End with these sections:
 - **Duplication found**: existing code that does the same work as your code or as a step, or "none".
 - **Dependency or lockfile changes**, or "none".
 - **Fixed findings** (fix mode only): the IDs of the findings that you fixed.
-- **Disputed findings** (fix mode only): one line for each, in this form:
-  `<id> — <evidence> — why the finding is wrong`.
-- **Uncertainties**: what you guessed, what the plan must change, and open questions. When the correct fix changes the plan, or a test is wrong, add a line `Stop: plan change — <reason>` or `Stop: wrong test — <reason>`.
+- **Uncertainties**: what you guessed, what the plan must change, and open questions. When the correct fix changes the plan, or a test is wrong, add a line `Stop: plan change — <reason>`, `Stop: wrong test — <reason>` or `Stop: wrong finding — <id> — <evidence>`.
 
 Give the report as your final message. Write nothing after its last line.

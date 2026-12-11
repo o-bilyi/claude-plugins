@@ -14,13 +14,14 @@ const CATEGORIES = [
 	'writing',
 ];
 const REQUIRED_SECTIONS = ['Steps', 'Reused', 'Duplication found', 'Uncertainties'];
-const SECTIONS = [...REQUIRED_SECTIONS, 'Disputed findings'];
 
 const TAILS = {
 	reviewer:
 		'Each finding is `- B1 [<category>] <path:line> — <problem> — <scenario> — <fix>` (`F1` under "## Should fix"). The last line is `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.',
-	implementer: `The report has the sections ${REQUIRED_SECTIONS.map(s => `**${s}**`).join(', ')}, and **Disputed findings** in a fix round. Each dispute is \`- <id> — <evidence> — <why the finding is wrong>\`. An optional \`Stop: plan change — <reason>\` or \`Stop: wrong test — <reason>\` line makes the user decide. A bug T1 report with a hypothesis also has \`Root cause: confirmed|refuted — <path>:<line> — <evidence>\`.`,
+	implementer: `The report has the sections ${REQUIRED_SECTIONS.map(s => `**${s}**`).join(', ')}. An optional \`Stop: plan change — <reason>\`, \`Stop: wrong test — <reason>\` or \`Stop: wrong finding — <id> — <evidence>\` line makes the user decide. A bug T1 report with a hypothesis also has \`Root cause: confirmed|refuted — <path>:<line> — <evidence>\`.`,
 };
+
+const STOP_KINDS = { 'plan change': 'plan', 'wrong test': 'test', 'wrong finding': 'finding' };
 
 class FormatError extends Error {}
 
@@ -74,15 +75,7 @@ function parseReview(text) {
 			if (!f || !f[1].startsWith(prefix) || !CATEGORIES.includes(f[2])) {
 				throw new FormatError(`this line is not a finding of "## ${heading}": ${line}`);
 			}
-			const confirms = f[4].match(/\(confirms ([^)]+)\)\s*$/)?.[1];
-			findings.push({
-				id: f[1],
-				severity,
-				category: f[2],
-				path: f[3],
-				summary: f[4],
-				...(confirms && { confirms }),
-			});
+			findings.push({ id: f[1], severity, category: f[2], path: f[3], summary: f[4] });
 		}
 	}
 	const blocking = findings.filter(f => f.severity === 'blocking').length;
@@ -95,7 +88,7 @@ function parseReview(text) {
 }
 
 const HEADING = new RegExp(
-	`^(?:[-*]\\s+)?(?:#{1,6}\\s+|\\*\\*)(${SECTIONS.join('|')}):?(?:\\*\\*)?:?\\s*(.*)$`,
+	`^(?:[-*]\\s+)?(?:#{1,6}\\s+|\\*\\*)(${REQUIRED_SECTIONS.join('|')}):?(?:\\*\\*)?:?\\s*(.*)$`,
 	'i'
 );
 
@@ -106,7 +99,7 @@ function sections(text) {
 	for (const line of text.split('\n')) {
 		const m = line.trim().match(HEADING);
 		if (m) {
-			current = SECTIONS.find(s => s.toLowerCase() === m[1].toLowerCase());
+			current = REQUIRED_SECTIONS.find(s => s.toLowerCase() === m[1].toLowerCase());
 			found[current] = m[2] ? [m[2]] : [];
 		} else if (current && line.trim()) found[current].push(line.trim());
 	}
@@ -119,24 +112,18 @@ function parseImplementer(text, { needsCause }) {
 	if (missing.length) throw new FormatError(`the report has no ${missing.join(', ')} section`);
 	const cause = text.match(/^\W*Root cause\W*:\W*(confirmed|refuted)\b\s*[—-]+\s*(.+)$/im);
 	if (needsCause && !cause) throw new FormatError('the report has no `Root cause:` line');
-	const stop = text.match(/^\W*Stop\W*:\s*(plan change|wrong test)\s*[—-]+\s*(.+)$/im);
-	const disputes = (found['Disputed findings'] ?? [])
-		.filter(l => l !== 'none')
-		.map(l => l.replace(/^[-*]\s+/, '').split(' — '))
-		.map(([id, ...evidence]) => ({ id: id.trim(), evidence: evidence.join(' — ').trim() }));
-	if (disputes.some(d => !d.id || !d.evidence)) {
-		throw new FormatError('a dispute is `- <id> — <evidence> — <why the finding is wrong>`');
-	}
+	const stop = text.match(
+		/^\W*Stop\W*:\s*(plan change|wrong test|wrong finding)\s*[—-]+\s*(.+)$/im
+	);
 	const body = key => (found[key] ?? []).join('\n');
 	return {
 		steps: body('Steps'),
 		reused: body('Reused'),
 		duplication: body('Duplication found'),
 		uncertainties: body('Uncertainties'),
-		disputes,
 		...(stop && {
 			stop: {
-				kind: stop[1].toLowerCase() === 'plan change' ? 'plan' : 'test',
+				kind: STOP_KINDS[stop[1].toLowerCase()],
 				reason: stop[2].trim(),
 			},
 		}),

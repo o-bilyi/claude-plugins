@@ -85,7 +85,7 @@ only. See [docs/extras.md](docs/extras.md).
    there. Then `red` runs them on the real code, where they must pass. The workflow stops and
    asks you in these cases:
    - the run has no more rounds;
-   - a reviewer confirms a dispute of the implementer;
+   - an implementer reports a wrong finding of a reviewer;
    - a check shows that the hypothesis of a bug plan is wrong (refuted);
    - an implementer says that the correct fix changes the plan;
    - a test passes without the code, or no test runs for a criterion, after `red`;

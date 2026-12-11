@@ -152,15 +152,15 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   SessionStart tells you when the open run belongs to another branch.
 - `next` decides each step from `run.json`. It prints one action with a `WHY:` line (see the CLI table).
   It runs the preflight, `red`, the coverage, the scope check and the diffstat, counts the rounds, and records
-  the findings, the disputes and the metrics. A run that has no `engine: 2` (a run of 0.21.0 or
+  the findings and the metrics. A run that has no `engine: 2` (a run of 0.21.0 or
   older) makes `next` exit 1: the user runs `state clear`.
 - The hooks record the result of each agent. `result <name> -` (the report on stdin) does the same by hand, and is the fallback of `ACTION: wait`. The script checks the
   format of the last lines, and keeps the result in `run.results`. It exits 1 with the expected tail on a
   broken format. `result tester` exits 1: the script records the tester result, and no agent reports it.
   Without a run, `result` exits 0 and records nothing. When `next` waits for exactly one agent of a type, the type is a valid
   name.
-- A review pass asks in three cases. The run has no round left. A reviewer confirms a dispute
-  (`(confirms <id>)`). A reviewer lists a disputed finding again without `confirms`. The checks
+- A review pass asks when the run has no round left. An implementer `Stop:` line (`plan change`,
+  `wrong test`, `wrong finding`) makes `next` ask with `continue` or `stop`. The checks
   run again after each fix round. The `maxRounds` limit alone ends a loop.
 - A bug plan with `Hypothesis:` has `Root cause:` in the report of T1. `refuted` makes `next` ask, and
   `confirmed` goes on. A `## Root cause` part has `Cause:` with `Evidence: <path>:<line>`, or
@@ -211,7 +211,7 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   snapshot refs.
 - The coverage check runs inside `next`, after the last PASS of the checks and before the review pass. It lists the acceptance criteria that no touched test names by
   ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
-  listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user.
+  listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user. In a tests-first run, the line is `COVERAGE: the red step proved the criteria (RED: <status>)`, with the notes of `red`, in place of the ID match.
 - At the report, `next` adds what the run knows to the metrics. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the red state and the findings. `next` records them once. `metrics`
   shows the means and the median size against the estimate.
 

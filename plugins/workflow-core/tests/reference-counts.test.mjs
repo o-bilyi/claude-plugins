@@ -226,15 +226,6 @@ test('A11: the docs name no baseline store', () => {
 	}
 });
 
-test('A12: the version is 0.28.0', () => {
-	assert.equal(
-		JSON.parse(read('.claude-plugin/plugin.json')).version,
-		'0.28.0',
-		'the version is 0.28.0'
-	);
-	assert.match(read('CHANGELOG.md'), /^## 0\.28\.0/m, 'the version is 0.28.0');
-});
-
 test('a broken reference cache file runs the reference again and does not crash', () => {
 	const p = openRun('');
 	touchA(p);

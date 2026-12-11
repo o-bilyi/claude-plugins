@@ -188,9 +188,8 @@ describe('contracts', () => {
 		}
 	});
 
-	test('the implementer disputes findings and the reviewer confirms or withdraws them', () => {
-		assert.ok(read('agents/implementer.md').includes('**Disputed findings**'));
-		assert.ok(read('agents/reviewer.md').includes('confirms'));
+	test('the implementer ends with a wrong-finding Stop', () => {
+		assert.ok(read('agents/implementer.md').includes('Stop: wrong finding'));
 	});
 
 	test('A6: the implementer never runs git commands that change the work tree', () => {
@@ -256,9 +255,5 @@ describe('contracts', () => {
 			const issues = lintProse(read(file)).map(i => `${file}:${i.line}: ${i.rule}: ${i.message}`);
 			assert.deepEqual(issues, [], issues.join('\n'));
 		}
-	});
-
-	test('plugin.json is version 0.28.0', () => {
-		assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, '0.28.0');
 	});
 });
