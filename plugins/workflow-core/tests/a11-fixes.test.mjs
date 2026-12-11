@@ -8,6 +8,7 @@ import {
 	cleanup,
 	createProject,
 	git,
+	modelOf,
 	plan,
 	results,
 	runScript,
@@ -15,6 +16,7 @@ import {
 	wc,
 	writeFile,
 } from './helpers.mjs';
+import { coverage, renderCoverage } from '../scripts/lib/coverage.mjs';
 import {
 	begin,
 	CLEAN,
@@ -88,19 +90,6 @@ test('F5: a message of more than 60 lines goes to a file, and the message names 
 	assert.match(readFileSync(file, 'utf8'), /error 69/);
 });
 
-test('F7: the Stop hook is silent while a run is open', () => {
-	const p = begin();
-	nx(p);
-	writeFile(p.root, 'a.ts', 'broken\n');
-	const r = runScript('verify-changed.mjs', [], {
-		root: p.root,
-		input: '{}',
-		env: { STUB_FAIL: 'tsc vitest node sh' },
-	});
-	assert.equal(r.status, 0, text(r));
-	assert.equal(r.stderr, '');
-});
-
 test('F3: plan check does not check the paths in the criteria and Tests first parts', () => {
 	const p = createProject({ config: APP, files: { 'a.ts': '' } });
 	const text = plan().replace(
@@ -126,9 +115,9 @@ test('F8: coverage counts only the test lines that the change adds', () => {
 		'test/a.test.ts',
 		"test('A1: an old test of an old plan', () => {});\ntest('A2: rounds', () => {});\n"
 	);
-	const r = wc(p, ['coverage']);
-	assert.match(r.stdout, /- A1: no touched test names A1/);
-	assert.match(r.stdout, /- A2: test\/a\.test\.ts/);
+	const out = renderCoverage(coverage(modelOf(p), planText));
+	assert.match(out, /- A1: no touched test names A1/);
+	assert.match(out, /- A2: test\/a\.test\.ts/);
 });
 
 test('F2: the planner checks its SAY block with say before it sends it', () => {

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentModel } from './config.mjs';
 import { runChecks } from './check.mjs';
-import { coverage, renderCoverage } from './coverage.mjs';
+import { coverageReport } from './coverage.mjs';
 import { duplicates, unusedExports } from './duplicates.mjs';
 import {
 	alsoCheck,
@@ -30,7 +30,6 @@ import {
 	projectState,
 	readPlan,
 	readRun,
-	recordDisputes,
 	recordReview,
 	snapshotRef,
 	startTask,
@@ -55,6 +54,7 @@ const VALID = {
 	preflight: ['continue', 'stop'],
 	plan: ['continue', 'stop'],
 	test: ['continue', 'stop'],
+	finding: ['continue', 'stop'],
 	check: ['continue', 'stop'],
 	cause: ['continue', 'stop'],
 	red: CHOICES,
@@ -238,6 +238,7 @@ async function runTester(c, run) {
 		kinds: midTask(c, run) ? ['typecheck', 'lint', 'other'] : null,
 		also: alsoCheck(c.plan),
 		reference: run.reference,
+		parserReference: run.reference,
 	});
 	const current = readRun(c.dir);
 	delete current.checkStartedAt;
@@ -299,13 +300,17 @@ function askStop(c, run, name) {
 	const stop = run.results[name]?.stop;
 	if (!stop) return null;
 	delete run.results[name].stop;
-	const what = stop.kind === 'plan' ? 'the correct fix changes the plan' : 'a test is wrong';
+	const what = {
+		plan: 'the correct fix changes the plan',
+		test: 'a test is wrong',
+		finding: 'a review finding is wrong',
+	}[stop.kind];
 	return ask(
 		c,
 		run,
 		stop.kind,
 		`The implementer reports that ${what}.\n${stop.reason}`,
-		'only the user can change the plan or judge a test'
+		'only the user can change the plan or judge a test or a finding'
 	);
 }
 
@@ -383,11 +388,6 @@ function preExistingLines(run) {
 	return (last?.failures ?? []).filter(f => f.tag === 'pre-existing').map(f => f.line);
 }
 
-const disputeLines = run =>
-	(run.findings ?? [])
-		.filter(f => f.disputed && f.pass === run.pass)
-		.map(f => `- ${f.id} (${f.path}): ${f.disputed.evidence}`);
-
 function renderFacts({ duplicates: dups, unusedExports: unused }) {
 	const lines = [
 		...dups.map(
@@ -419,7 +419,6 @@ function reviewerBlocks(c, run) {
 		for (let n = 2; names.includes(name); n++) name = `${base}-${n}`;
 		names.push(name);
 	}
-	const disputes = disputeLines(current);
 	const preExisting = preExistingLines(current);
 	const facts = {
 		duplicates: duplicates(c.model, changed),
@@ -437,12 +436,9 @@ function reviewerBlocks(c, run) {
 				wc: WC,
 				planFile: planPath(c.dir),
 				scopeReport: renderScope(found),
-				coverageReport: renderCoverage(coverage(c.model, c.plan)),
+				coverageReport: coverageReport(c.model, c.plan, current.red),
 				facts: renderFacts(facts),
 				preExisting: preExisting.length ? preExisting.join('\n') : 'none',
-				disputes: disputes.length
-					? `${disputes.join('\n')}\nIf you still find a disputed finding wrong in the code, list it again and end its line with \`(confirms <id>)\` and your new evidence.`
-					: 'none',
 			}),
 		].join('\n'),
 	}));
@@ -473,23 +469,13 @@ function startReview(c, run) {
 	return showAgents(blocks, 'the final check is done: the reviewers read the change');
 }
 
-// The reviewers that gave no result start again, with the open message when it is for them.
+// The reviewers that gave no result start again.
 function startLostReviewers(c, run) {
-	const open = run.message;
-	const lost = run.reviewerBlocks
-		.filter(b => run.awaiting.includes(b.name))
-		.map(b =>
-			open?.name === b.name
-				? { ...b, text: `${b.text}\n\nThe open message for you:\n\n${open.text}` }
-				: b
-		);
+	const lost = run.reviewerBlocks.filter(b => run.awaiting.includes(b.name));
 	// A restart keeps the name of the lost agent: it is not a new start.
 	for (const { name } of lost) addEvent(run, 'restart', name);
 	writeRun(c.dir, run);
-	return showAgents(
-		lost,
-		'an agent is lost: a new agent gets its start prompt and the open message'
-	);
+	return showAgents(lost, 'an agent is lost: a new agent gets its start prompt');
 }
 
 // The final check after the last task: `red` in a tests-first run, then the review.
@@ -505,17 +491,6 @@ function afterReview(c, run) {
 	const found = run.reviewers.flatMap(name =>
 		run.results[name].findings.map(f => ({ ...f, reviewer: name, id: `${name} ${f.id}` }))
 	);
-	const disputed = new Set((run.findings ?? []).filter(f => f.disputed).map(f => f.id));
-	const bad = found.find(f => f.confirms !== undefined && !disputed.has(f.confirms));
-	if (bad) {
-		return refuse(
-			c,
-			run,
-			bad.reviewer,
-			'review',
-			`${bad.id} confirms ${bad.confirms}, and the implementer did not dispute that finding. Use \`(confirms <id>)\` only for a finding in the disputed list.`
-		);
-	}
 	found.push(
 		...(run.facts?.duplicates ?? []).map((d, n) => ({
 			reviewer: 'script',
@@ -549,35 +524,10 @@ function afterReview(c, run) {
 	);
 }
 
-// A new agent message after a bad report: the result is cleared, so that the agent can record again.
-function refuse(c, run, name, stage, error) {
-	delete run.results[name];
-	return sendMessage(c, run, {
-		name,
-		stage,
-		why: 'the report of the agent does not fit the run',
-		text: `${error}\nReport again.`,
-	});
-}
-
-// The fix is done: its disputes are recorded, then the checks run again.
+// The fix is done: the checks run again.
 function afterFix(c, run) {
 	const stopped = askStop(c, run, FIX);
 	if (stopped !== null) return stopped;
-	const { disputes } = run.results[FIX];
-	if (disputes.length) {
-		try {
-			recordDisputes(c.dir, disputes);
-		} catch (err) {
-			return refuse(
-				c,
-				run,
-				FIX,
-				'fix',
-				`${err.message}. A dispute is \`- <id> — <evidence> — <why the finding is wrong>\`, and the id is a blocking finding of the last review, for example \`reviewer B1\`.`
-			);
-		}
-	}
 	return runTester(c, readRun(c.dir));
 }
 
@@ -737,7 +687,7 @@ export async function decide(model, config, choice, words) {
 		writeRun(dir, run);
 		return round(c, run, `${resume.text}\n\nUser decision: ${words}`, resume.why, resume.stage);
 	}
-	if (['plan', 'test', 'cause'].includes(kind)) {
+	if (['plan', 'test', 'finding', 'cause'].includes(kind)) {
 		const name = implementerName(run.task);
 		return sendMessage(c, run, {
 			name,

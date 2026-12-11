@@ -31,7 +31,7 @@ test('A1: the docs skill is user-only', () => {
 test('A2: the README is a short core README', () => {
 	const lines = read('README.md').split('\n');
 	const quickstart = lines.findIndex(l => l === '## Quickstart');
-	const moved = ['Config reference', 'Hook behavior', 'State and baseline', 'Parsers', 'CLI'];
+	const moved = ['Config reference', 'Hook behavior', 'State', 'Parsers', 'CLI'];
 	const short =
 		lines.length <= 200 &&
 		quickstart >= 0 &&

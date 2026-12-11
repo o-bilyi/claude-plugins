@@ -3,7 +3,6 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-	agentModel,
 	ConfigError,
 	findRoot,
 	getValue,
@@ -13,14 +12,11 @@ import {
 	MISSING_MESSAGE,
 	UnsupportedVersionError,
 } from './lib/config.mjs';
-import { baselineStatus, clearBaseline, saveBaseline } from './lib/baseline.mjs';
 import { renderChecks, runChecks } from './lib/check.mjs';
-import { coverage, renderCoverage } from './lib/coverage.mjs';
 import { checkDocs, renderDocs } from './lib/docs.mjs';
 import { git, refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
 import { decide, next } from './lib/next.mjs';
-import { preflight, renderBaselineSave, renderPreflight } from './lib/preflight.mjs';
 import { checkPlan, needsTestsFirst, planKind, renderPlanCheck } from './lib/plan.mjs';
 import { lintProse, renderProse } from './lib/prose.mjs';
 import { renderRed, runRed } from './lib/red.mjs';
@@ -28,8 +24,6 @@ import { saveDetails } from './lib/report.mjs';
 import { recordResult } from './lib/result.mjs';
 import { say } from './lib/say.mjs';
 import {
-	addNote,
-	advancePhase,
 	clearRun,
 	markStep,
 	progress,
@@ -38,46 +32,37 @@ import {
 	readMetrics,
 	readPlan,
 	readRun,
-	recordMetrics,
 	renderMetrics,
 	renderProgress,
 	renderRun,
-	setRun,
 	startRun,
 	summarizeMetrics,
-	switchMode,
 } from './lib/runstate.mjs';
-import { diffstat, matchedReviewers, renderDiffstat, renderScope, scope } from './lib/scope.mjs';
 import { missingOnPath, missingTool } from './lib/shell.mjs';
 import { renderTable } from './lib/table.mjs';
 import { mergeBase, touched } from './lib/touched.mjs';
 
 const USAGE = `usage: wc.mjs <command> [--json]
-  doctor | units | table | get <dot.path> | config
-  touched [--since-base] | reviewers [--since-base] | diffstat [--since-base]
-  check [unit...] [--stop] [--since-base] [--kind <kind>[,<kind>]] [--retry]
+  doctor | units | table | get <dot.path>
+  touched [--since-base]
+  check [unit...] [--since-base] [--kind <kind>[,<kind>]] [--retry]
         [--also <unit>[,<unit>]] [--report]   (an unknown unit exits 2; --report prints the report of the checks with the RESULT line)
-  scope [--plan <file|->] [--since-base]   (without --plan: the plan of the run)
-  plan check [--plan <file|->] | coverage [--plan <file|->]   (without --plan: the plan of the run)
+  plan check [--plan <file|->]   (without --plan: the plan of the run)
   red [--accept]   (--accept: the user agreed to a changed test file)
   docs [--staged]
-  preflight [unit...] [--force]
-  baseline save [unit...] [--force] | baseline status | baseline clear [unit...]
-  state | state get <key> | state set <key=value...> | state clear
-  state start [quick|full] [--plan <file|->] | state step <Sn> done | state note -   (text on stdin)
+  state | state clear
+  state start [quick|full] [--plan <file|->] | state step <Sn> done
   state progress
   next [--fresh] | next decide <continue|accept|stop> -   (the words of the user on stdin)
   result <agent name> -   (the report of the agent on stdin)
-  metrics | metrics record -   (JSON on stdin)
+  metrics
   say <understand|ask|report> -   (JSON {points, question?, details?} on stdin; prints the message)
-  model <agent>   (the model of the agent from the config models, or nothing)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
-exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; scope: files outside the plan; plan check and state start: the plan misses parts; red: a test fails for the wrong reason or does not pass after the code; prose --strict: writing issues; next: an old run, a run with a missing result, a second action in one call, or no open question for next decide; result: a report in the wrong format), 2 invalid config or usage (state step: an ID that is not in the plan; next decide: a wrong choice; red: the run is not tests-first, or the plan has no Tests first part; red --accept: no changed test file to accept), 3 no config or unsupported config version`;
+exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; plan check and state start: the plan misses parts; red: a test fails for the wrong reason or does not pass after the code; prose --strict: writing issues; next: an old run, a run with a missing result, a second action in one call, or no open question for next decide; result: a report in the wrong format), 2 invalid config or usage (state step: an ID that is not in the plan; next decide: a wrong choice; red: the run is not tests-first, or the plan has no Tests first part; red --accept: no changed test file to accept), 3 no config or unsupported config version`;
 const FLAGS = new Set([
 	'--json',
 	'--since-base',
 	'--force',
-	'--stop',
 	'--staged',
 	'--strict',
 	'--rules',
@@ -220,38 +205,11 @@ function unitsText(model) {
 		for (const name of repo.units) {
 			const unit = model.units[name];
 			const checks = unit.checks.map(c => c.name).join(', ') || '-';
-			const stop = unit.stopHook ? '' : ' [no stop hook]';
 			const deps = unit.dependsOn ? ` [depends on ${unit.dependsOn.join(', ')}]` : '';
-			lines.push(`  ${name} (${unit.dir})${stop}${deps}: ${checks}`);
+			lines.push(`  ${name} (${unit.dir})${deps}: ${checks}`);
 		}
 	}
 	if (model.orphans.length) lines.push(`outside git: ${model.orphans.join(', ')}`);
-	return lines.join('\n');
-}
-
-function statusText(repos) {
-	const lines = [];
-	for (const [key, repo] of Object.entries(repos)) {
-		if (!repo.present) {
-			lines.push(`repo ${key}: no baseline`);
-			continue;
-		}
-		const stale = repo.stale ? ' (stale: HEAD changed since)' : '';
-		lines.push(
-			`repo ${key}: saved ${repo.savedAt} at ${repo.head?.slice(0, 12)}${stale}, ${repo.dirty ?? 0} dirty file(s)`
-		);
-		for (const [unit, checks] of Object.entries(repo.units)) {
-			for (const [name, c] of Object.entries(checks)) {
-				const what =
-					c.count !== undefined
-						? `${c.count} errors`
-						: c.unparseable
-							? `unparseable (${c.unparseable})`
-							: `skipped (${c.skipped})`;
-				lines.push(`  ${unit} ${name}: ${what}`);
-			}
-		}
-	}
 	return lines.join('\n');
 }
 
@@ -277,8 +235,6 @@ export async function main(rawArgv) {
 	}
 	const json = argv.includes('--json');
 	const sinceBase = argv.includes('--since-base');
-	const force = argv.includes('--force');
-	const stop = argv.includes('--stop');
 	const staged = argv.includes('--staged');
 	const accept = argv.includes('--accept');
 	const [command, ...args] = argv.filter(a => !a.startsWith('--'));
@@ -336,11 +292,6 @@ export async function main(rawArgv) {
 		return 0;
 	}
 
-	if (command === 'config') {
-		console.log(JSON.stringify(config, null, '\t'));
-		return 0;
-	}
-
 	const commands = {
 		doctor: model => {
 			const problems = doctor(model);
@@ -365,25 +316,24 @@ export async function main(rawArgv) {
 			// The reference of the pre-existing tags: the run snapshot, else the merge base, else HEAD.
 			const run = readRun(projectState(model));
 			const open = run.phase && run.phase !== 'done';
-			const reference = stop
-				? null
-				: ((open ? run.reference : null) ??
-					Object.fromEntries(
-						Object.entries(model.repos).map(([key, repo]) => [
-							key,
-							sinceBase
-								? mergeBase(repo)
-								: git(repo.path, ['rev-parse', '--verify', '-q', 'HEAD'])?.trim(),
-						])
-					));
+			const reference =
+				(open ? run.reference : null) ??
+				Object.fromEntries(
+					Object.entries(model.repos).map(([key, repo]) => [
+						key,
+						sinceBase
+							? mergeBase(repo)
+							: git(repo.path, ['rev-parse', '--verify', '-q', 'HEAD'])?.trim(),
+					])
+				);
 			const report = await runChecks(model, {
 				units: args,
-				stop,
 				sinceBase,
 				kinds,
 				retry,
 				also,
 				reference,
+				parserReference: open ? run.reference : null,
 			});
 			print(report, json, () =>
 				argv.includes('--report') ? report.summary.report : renderChecks(report)
@@ -398,44 +348,6 @@ export async function main(rawArgv) {
 			const report = checkDocs(model, config.docs, { staged });
 			print(report, json, () => renderDocs(report, config.docs));
 			return report.ok || config.docs.mode !== 'require' ? 0 : 1;
-		},
-		preflight: async model => {
-			const result = await preflight(model, args, { force });
-			advancePhase(projectState(model), 'implement');
-			print(result, json, () => renderPreflight(result));
-		},
-		baseline: async model => {
-			const [action, ...units] = args;
-			if (action === 'save') {
-				const result = await saveBaseline(model, units, { force });
-				print(result, json, () => renderBaselineSave(result));
-			} else if (action === 'status') {
-				const repos = baselineStatus(model);
-				print(repos, json, () => statusText(repos));
-			} else if (action === 'clear') {
-				const cleared = clearBaseline(model, units);
-				print({ cleared }, json, () => `Cleared: ${cleared.join(', ') || 'nothing'}`);
-			} else {
-				console.error(USAGE);
-				return 2;
-			}
-		},
-		diffstat: model => {
-			const result = diffstat(model, touched(model, { sinceBase }), { sinceBase });
-			print(result, json, () => renderDiffstat(result));
-		},
-		scope: model => {
-			const dir = projectState(model);
-			const text = values.plan ? readInput(values.plan) : readPlan(dir);
-			if (text === null) {
-				console.error(`scope needs --plan <file|->: the run has no plan\n${USAGE}`);
-				return 2;
-			}
-			const run = readRun(dir);
-			const result = scope(model, touched(model, { sinceBase }), text, { mode: run.mode });
-			if (result.quickExceeded) switchMode(dir, 'full');
-			print(result, json, () => renderScope(result));
-			return result.ok ? 0 : 1;
 		},
 		plan: model => {
 			if (args[0] !== 'check') {
@@ -472,16 +384,6 @@ export async function main(rawArgv) {
 			print(result, json, () => renderRed(result));
 			return result.ok ? 0 : 1;
 		},
-		coverage: model => {
-			const text = values.plan ? readInput(values.plan) : readPlan(projectState(model));
-			if (text === null) {
-				console.error(`coverage needs --plan <file|->: the run has no plan\n${USAGE}`);
-				return 2;
-			}
-			const result = coverage(model, text);
-			print(result, json, () => renderCoverage(result));
-			return 0;
-		},
 		state: model => {
 			const dir = projectState(model);
 			const [action, ...rest] = args;
@@ -490,25 +392,9 @@ export async function main(rawArgv) {
 				print(run, json, () => renderRun(run));
 				return 0;
 			}
-			if (action === 'get') {
-				const value = readRun(dir)[rest[0]];
-				if (value === undefined) {
-					console.error(`No state at ${rest[0]}`);
-					return 1;
-				}
-				print(value, json, () =>
-					typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-				);
-				return 0;
-			}
 			if (action === 'clear') {
 				clearRun(dir);
 				print({}, json, () => 'Run state cleared.');
-				return 0;
-			}
-			if (action === 'set') {
-				const run = setRun(dir, rest);
-				print(run, json, () => `Saved ${rest.map(p => p.split('=')[0]).join(', ')}.`);
 				return 0;
 			}
 			if (action === 'start') {
@@ -538,11 +424,6 @@ export async function main(rawArgv) {
 				);
 				return 0;
 			}
-			if (action === 'note') {
-				const run = addNote(dir, readStdin(rest[0], 'state note'));
-				print(run, json, () => 'Noted.');
-				return 0;
-			}
 			if (action === 'progress') {
 				const run = readRun(dir);
 				const planText = readPlan(dir);
@@ -553,20 +434,7 @@ export async function main(rawArgv) {
 			return 2;
 		},
 		metrics: model => {
-			const dir = projectState(model);
-			const [action, arg] = args;
-			if (action === 'record') {
-				const size = diffstat(model, touched(model, {}), {});
-				const entry = recordMetrics(
-					dir,
-					readStdin(arg, 'metrics record'),
-					size,
-					metricsFile(model)
-				);
-				print(entry, json, () => 'Recorded.');
-				return 0;
-			}
-			if (action) {
+			if (args[0]) {
 				console.error(USAGE);
 				return 2;
 			}
@@ -608,14 +476,6 @@ export async function main(rawArgv) {
 			);
 			(code ? console.error : console.log)(message);
 			return code;
-		},
-		model: () => {
-			const model = agentModel(config, args[0] ?? '');
-			if (model) console.log(model);
-		},
-		reviewers: model => {
-			const matched = matchedReviewers(model, config, { sinceBase });
-			print(matched, json, () => matched.map(r => r.agent).join('\n'));
 		},
 	};
 

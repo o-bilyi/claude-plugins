@@ -11,8 +11,7 @@ the same way in a single repo, a monorepo or a workspace of several git repos.
   fixed output contracts (`RESULT:` and `REVIEW:` lines).
 - **Core skills:** `feature-workflow` (the whole loop), `quick`, `bugfix`, `verify` (checks for the
   touched units).
-- **Hooks:** guards for protected files and commands, formatting on edit, and a Stop hook that
-  verifies the files the session edited. With a baseline, only errors the change introduced block.
+- **Hooks:** guards for protected files and commands, formatting after an edit or a Bash command.
 - **`/workflow-core:init`** inspects the project and writes `.claude/workflow.config.json`, the only
   place a project describes itself (units, check commands, branches, PR title format, guards).
 - **Extras:** `commit`, `pr`, `docs`, `learn` and `prose`. The user starts them. See

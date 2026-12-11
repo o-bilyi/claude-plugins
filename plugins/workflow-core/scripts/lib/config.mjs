@@ -159,7 +159,6 @@ function validateCheck(c, at, check) {
 		optional(c.parser, v => PARSER_NAMES.includes(v)),
 		`${at}.parser must be one of ${PARSER_NAMES.join(', ')}`
 	);
-	check(optional(c.stopHook, isBoolean), `${at}.stopHook must be a boolean`);
 	return compact({
 		name: c.name ?? c.kind,
 		kind: c.kind,
@@ -168,7 +167,6 @@ function validateCheck(c, at, check) {
 		related: c.related,
 		fullWhen: c.fullWhen,
 		parser: c.parser,
-		stopHook: c.stopHook ?? c.kind !== 'other',
 	});
 }
 
@@ -179,7 +177,6 @@ function validateUnit(name, u, check) {
 	const dir = isNonEmptyString(u.dir) ? normalizeDir(u.dir) : '.';
 	const triggers = u.triggers ?? [dir === '.' ? '' : `${dir}/`];
 	check(isNonEmptyStringArray(triggers), `${at}.triggers must be a non-empty array of strings`);
-	check(optional(u.stopHook, isBoolean), `${at}.stopHook must be a boolean`);
 	check(optional(u.notes, isString), `${at}.notes must be a string`);
 	check(
 		optional(u.dependsOn, isNonEmptyStringArray),
@@ -204,7 +201,6 @@ function validateUnit(name, u, check) {
 		dir,
 		triggers: isStringArray(triggers) ? triggers.map(normalizeTrigger) : [],
 		checks,
-		stopHook: u.stopHook ?? true,
 		notes: u.notes,
 		dependsOn: isNonEmptyStringArray(u.dependsOn) ? [...new Set(u.dependsOn)] : undefined,
 		format,
@@ -282,14 +278,12 @@ function validateProcess(p, check) {
 	if (!check(isObject(preflight), 'process.preflight must be an object')) preflight = {};
 	const branchTicket = preflight.branchTicket ?? true;
 	check(isBoolean(branchTicket), 'process.preflight.branchTicket must be a boolean');
-	const baseline = preflight.baseline ?? 'auto';
-	check(['auto', 'off'].includes(baseline), 'process.preflight.baseline must be "auto" or "off"');
 	const testsFirst = p.testsFirst ?? 'full';
 	check(
 		['full', 'always', 'off'].includes(testsFirst),
 		'process.testsFirst must be "full", "always" or "off"'
 	);
-	return { maxRounds, preflight: { branchTicket, baseline }, testsFirst };
+	return { maxRounds, preflight: { branchTicket }, testsFirst };
 }
 
 const DOCS_MODES = ['warn', 'require'];

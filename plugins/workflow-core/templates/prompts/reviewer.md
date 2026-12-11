@@ -18,7 +18,3 @@ The test failures that the script tagged pre-existing. If the change caused one 
 blocking finding, with the file that the change touched:
 
 {{preExisting}}
-
-The disputed findings, with the evidence of the implementer:
-
-{{disputes}}

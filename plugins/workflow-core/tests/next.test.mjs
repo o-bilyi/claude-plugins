@@ -11,7 +11,9 @@ import {
 	json,
 	plan,
 	results,
+	patchRun,
 	RUNNER,
+	runOf,
 	runScript,
 	wc,
 	writeFile,
@@ -31,13 +33,11 @@ import {
 	FEW_ROUNDS,
 	GREEN,
 	impl,
-	isReviewer,
 	MANY_ROUNDS,
 	names,
 	nx,
 	RED,
 	result,
-	review,
 	text,
 	finishT2,
 	toFailure,
@@ -58,7 +58,7 @@ test('A1: next with no run says ACTION: none and tells the model to run state st
 
 test('A2: a run without engine 2 is an old run: next exits 1 and names state clear', () => {
 	const p = begin();
-	wc(p, ['state', 'set', 'engine=1']);
+	patchRun(p, { engine: 1 });
 	const r = nx(p);
 	expect(r, 'state clear');
 	expect(r, 'old run');
@@ -171,29 +171,6 @@ test('A13: a blocking finding starts implementer-fix, then messages it; no findi
 	expect(answer(q, toReview(q), cleanFor), 'ACTION: report');
 });
 
-test('A14: a dispute goes into the next review prompt; a confirming reviewer makes next ask', () => {
-	const p = begin({ config: MANY_ROUNDS });
-	answer(p, toReview(p), blockingFor);
-	result(
-		p,
-		'implementer-fix',
-		impl('**Disputed findings**\n- reviewer B1 — proof-xyz at a.ts:1 — it works')
-	);
-	const prompt = nx(p);
-	expect(prompt, 'confirms');
-	expect(prompt, 'proof-xyz');
-	const asked = answer(p, prompt, name =>
-		isReviewer(name)
-			? review(
-					'- B1 [correctness] a.ts:1 — it breaks — new proof — fix it (confirms reviewer B1)',
-					'REVIEW: BLOCKING (1)'
-				)
-			: CLEAN
-	);
-	expect(asked, 'ACTION: ask');
-	expect(asked, 'B1');
-});
-
 test('A15: no round left asks; continue gives one more round; result takes an agent type', () => {
 	const p = begin({ config: FEW_ROUNDS });
 	toFailure(p);
@@ -226,36 +203,13 @@ test('A13b: a Stop line of the implementer makes next ask; the reason is in the 
 	expect(r, 'A2 checks the wrong file');
 });
 
-test('A14b: a dispute of an unknown id gets a message to the implementer, which can report again', () => {
-	const p = begin({ config: MANY_ROUNDS });
-	answer(p, toReview(p), blockingFor);
-	result(p, 'implementer-fix', impl('**Disputed findings**\n- reviewer B9 — proof — it works'));
-	const r = nx(p);
-	expect(r, 'ACTION: message');
-	expect(r, 'B9');
-	result(p, 'implementer-fix', impl('**Disputed findings**\n- reviewer B1 — proof — it works'));
-	expect(nx(p), 'ACTION: agents');
-});
-
-test('A14c: a reviewer that confirms an undisputed finding gets a message', () => {
-	const p = begin({ config: MANY_ROUNDS });
-	const out = toReview(p);
-	const bad = review(
-		'- B1 [correctness] a.ts:1 — it breaks — a call fails — fix (confirms reviewer B7)',
-		'REVIEW: BLOCKING (1)'
-	);
-	const r = answer(p, out, name => (isReviewer(name) ? bad : CLEAN));
-	expect(r, 'ACTION: message');
-	expect(r, 'B7');
-});
-
 test('A15b: continue gives one more round and the round count stays true', () => {
 	const p = begin({ config: FEW_ROUNDS });
 	toFailure(p);
 	result(p, 'implementer', impl());
 	nx(p);
 	decide(p, 'continue', 'once more');
-	assert.equal(wc(p, ['state', 'get', 'round']).stdout, '2\n');
+	assert.equal(runOf(p).round, 2);
 });
 
 test('A16: accept after a round ask gives ACCEPTED, stop gives FAIL, accept after a red ask runs red --accept', () => {
@@ -277,7 +231,7 @@ test('A16: accept after a round ask gives ACCEPTED, stop gives FAIL, accept afte
 	finishT2(s);
 	expect(nx(s), 'ACTION: ask');
 	decide(s, 'accept', 'the test change is right');
-	assert.match(text(wc(s, ['state', 'get', 'red'])), /"accepted": true/);
+	assert.equal(runOf(s).red.accepted, true);
 });
 
 test('A17: next ends with ACTION: report, the lines in the details, one metrics entry, phase done', () => {
@@ -292,7 +246,7 @@ test('A17: next ends with ACTION: report, the lines in the details, one metrics 
 		assert.ok(details.includes(line), `Expect: ${line} in details\n${details}`);
 	}
 	assert.equal(json(wc(p, ['metrics', '--json'])).entries.length, 1);
-	assert.equal(wc(p, ['state', 'get', 'phase']).stdout, 'done\n');
+	assert.equal(runOf(p).phase, 'done');
 });
 
 test('A18: every action of next has a WHY line', () => {
@@ -364,21 +318,6 @@ test('A20: next --fresh restarts a lost implementer and reviewer, not only a mes
 	assert.deepEqual(names(lost), names(rev));
 });
 
-test('A20: next --fresh for a refused reviewer starts a reviewer with the open message', () => {
-	const p = begin({ config: MANY_ROUNDS });
-	const bad = review(
-		'- B1 [correctness] a.ts:1 — it breaks — a call fails — fix (confirms reviewer B7)',
-		'REVIEW: BLOCKING (1)'
-	);
-	const msg = answer(p, toReview(p), name => (isReviewer(name) ? bad : CLEAN));
-	expect(msg, 'ACTION: message');
-	const lost = nx(p, '--fresh');
-	expect(lost, 'AGENT: workflow-core:reviewer');
-	expect(lost, 'NAME: reviewer');
-	expect(lost, 'B7');
-	assert.doesNotMatch(text(lost), /AGENT: workflow-core:implementer/);
-});
-
 test('A22: result without a config exits 0 and records nothing; the SKILL has a no-config loop', () => {
 	const r = wc(createProject(), ['result', 'implementer', '-'], 'x');
 	expect(r, 'nothing recorded');
@@ -423,13 +362,13 @@ test('F4: a check failure at the final check goes to the fix stage', () => {
 	failChecks(p);
 	result(p, 'implementer-fix', impl());
 	expect(nx(p), 'implementer-fix');
-	assert.equal(wc(p, ['state', 'get', 'stage']).stdout.trim(), 'fix');
+	assert.equal(runOf(p).stage, 'fix');
 });
 
 test('F6: a bug T1 round needs no Root cause when the run has one', () => {
 	const p = begin({ plan: BUG });
 	nx(p);
-	wc(p, ['state', 'set', 'cause={"status":"confirmed","evidence":"a.ts:1"}']);
+	patchRun(p, { cause: { status: 'confirmed', evidence: 'a.ts:1' } });
 	assert.equal(result(p, 'implementer-T1', impl()).status, 0);
 });
 
@@ -492,7 +431,7 @@ test('A23: in a workspace, the state is in the first repo and the prompt names g
 	expect(r, 'git -C');
 	assert.match(text(r), /git -C \S*a\b/);
 	assert.match(text(r), /git -C \S*b\b/);
-	assert.equal(run(['state', 'get', 'phase']).status, 0);
+	assert.equal(run(['state', '--json']).status, 0);
 	assert.ok(existsSync(join(p.root, 'a', '.git', 'workflow-core')));
 });
 

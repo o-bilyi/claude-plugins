@@ -165,13 +165,8 @@ function countLines(abs) {
 	}
 }
 
-function baseRef(repo) {
-	const ref = refExists(repo.path, repo.baseBranch) ? repo.baseBranch : `origin/${repo.baseBranch}`;
-	return git(repo.path, ['merge-base', ref, 'HEAD'])?.trim() || null;
-}
-
-// The content of each file that was dirty at the baseline save: path → blob, or '' when the file was
-// absent. A file without a stored blob (a baseline from before 0.14.0) is left out, so it falls back
+// The content of each file that was dirty at preflight: path → blob, or '' when the file was
+// absent. A file without a stored blob (a preflight from before 0.14.0) is left out, so it falls back
 // to HEAD.
 function dirtyBlobs(repo) {
 	const blobs = new Map();
@@ -183,7 +178,7 @@ function dirtyBlobs(repo) {
 	return blobs;
 }
 
-// Lines from the baseline blob to the file now. The empty blob stands for an absent file.
+// Lines from the preflight blob to the file now. The empty blob stands for an absent file.
 function blobStat(repo, file, from) {
 	const empty = git(repo.path, ['hash-object', '-w', '--stdin'], { input: '' })?.trim();
 	const to = existsSync(join(repo.path, file))
@@ -198,12 +193,9 @@ function blobStat(repo, file, from) {
 	};
 }
 
-// Added and deleted lines per touched file, against HEAD (or the merge base with --since-base). A file
-// that was dirty at the baseline save counts from that content, so changes from before the task are
-// left out.
 // The reviewers of the config that have a touched file in their paths.
-export function matchedReviewers(model, config, { sinceBase = false } = {}) {
-	const { files } = touched(model, { sinceBase });
+export function matchedReviewers(model, config) {
+	const { files } = touched(model, {});
 	return config.reviewers.filter(
 		r =>
 			r.agent !== 'workflow-core:simplifier' &&
@@ -211,16 +203,17 @@ export function matchedReviewers(model, config, { sinceBase = false } = {}) {
 	);
 }
 
-export function diffstat(model, touchedResult, { sinceBase = false } = {}) {
+// Added and deleted lines per touched file, against HEAD. A file that was dirty at preflight
+// counts from that content, so changes from before the task are left out.
+export function diffstat(model, touchedResult) {
 	const files = [];
 	for (const [key, result] of Object.entries(touchedResult.repos)) {
 		const repo = model.repos[key];
 		if (result.files.length === 0) continue;
-		const dirty = sinceBase ? new Map() : dirtyBlobs(repo);
-		const from = sinceBase ? (baseRef(repo) ?? 'HEAD') : 'HEAD';
+		const dirty = dirtyBlobs(repo);
 		const hasHead = refExists(repo.path, 'HEAD');
 		const out = hasHead
-			? (git(repo.path, ['diff', '--numstat', '--no-renames', from, '--', ...result.files]) ?? '')
+			? (git(repo.path, ['diff', '--numstat', '--no-renames', 'HEAD', '--', ...result.files]) ?? '')
 			: '';
 		const stats = new Map();
 		for (const line of out.split('\n').filter(Boolean)) {

@@ -13,6 +13,17 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadConfig } from '../scripts/lib/config.mjs';
+import { buildModel } from '../scripts/lib/model.mjs';
+import {
+	metricsFile,
+	projectState,
+	readRun,
+	recordMetrics,
+	writeRun,
+} from '../scripts/lib/runstate.mjs';
+import { diffstat } from '../scripts/lib/scope.mjs';
+import { touched } from '../scripts/lib/touched.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
 const sandboxes = [];
@@ -204,3 +215,17 @@ export function start(text = plan(), { config = APP, tests = true, message } = {
 	writeFile(p.root, 'a.ts', 'export const stub = 1;\n');
 	return p;
 }
+
+// The lib calls that replace the removed `config`, `state get`, `state set` and `metrics record` commands.
+export const modelOf = p => buildModel(p.root, loadConfig(p.root));
+export const runOf = p => readRun(projectState(modelOf(p)));
+export const patchRun = (p, fields) => {
+	const dir = projectState(modelOf(p));
+	return writeRun(dir, { ...readRun(dir), ...fields });
+};
+// `input` is the JSON text that `metrics record` read from stdin.
+export const recordRun = (p, input) => {
+	const model = modelOf(p);
+	const size = diffstat(model, touched(model, {}), {});
+	return recordMetrics(projectState(model), input, size, metricsFile(model));
+};

@@ -112,7 +112,7 @@ test('A11: A typical task names the interview, red and each reason to stop and a
 		interview: /interview/i,
 		red: /`red`/,
 		'no more rounds': /no more rounds/i,
-		'a dispute that a reviewer confirms': /dispute/i,
+		'a wrong finding': /wrong finding/i,
 		'a refuted hypothesis': /hypothesis/i,
 		'a change of the plan': /changes the plan/i,
 		'a changed test file': /test file/i,

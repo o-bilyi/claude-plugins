@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { agentModel, loadConfig } from '../scripts/lib/config.mjs';
 import { cleanup, createProject, runScript } from './helpers.mjs';
 
 after(cleanup);
@@ -19,7 +20,7 @@ const words = n => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
 const fail = (r, expect) => `expected output with "${expect}", got status ${r.status}: ${out(r)}`;
 
 test('A1: models must be an object of agent name to model', () => {
-	const r = wc(project({ models: { planner: 1 } }), ['config']);
+	const r = wc(project({ models: { planner: 1 } }), ['units']);
 	assert.equal(r.status, 2, fail(r, 'models must be'));
 	assert.match(
 		r.stderr,
@@ -29,7 +30,7 @@ test('A1: models must be an object of agent name to model', () => {
 });
 
 test('A2: writing.limits is validated and has defaults', () => {
-	const bad = wc(project({ writing: { limits: { points: 0 } } }), ['config']);
+	const bad = wc(project({ writing: { limits: { points: 0 } } }), ['units']);
 	assert.equal(bad.status, 2, fail(bad, 'writing.limits'));
 	assert.match(bad.stderr, /writing\.limits/, fail(bad, 'writing.limits'));
 	const nine = say(project(), 'understand', {
@@ -81,15 +82,12 @@ test('A6: report writes the details to report.md in the state dir', () => {
 	assert.match(readFileSync(file, 'utf8'), /the tester table/, fail(r, 'Details:'));
 });
 
-test('A7: model prints the model of an agent, by full or short name', () => {
+test('A7: agentModel gives the model of an agent, by full or short name', () => {
 	const p = project({ models: { planner: 'opus' } });
 	for (const name of ['planner', 'workflow-core:planner']) {
-		const r = wc(p, ['model', name]);
-		assert.equal(r.stdout.trim(), 'opus', fail(r, 'opus'));
+		assert.equal(agentModel(loadConfig(p.root), name), 'opus');
 	}
-	const none = wc(p, ['model', 'tester']);
-	assert.equal(none.status, 0, fail(none, 'opus'));
-	assert.equal(none.stdout, '', fail(none, 'opus'));
+	assert.ok(!agentModel(loadConfig(p.root), 'tester'));
 });
 
 test('A8: the planner has no AskUserQuestion tool and names the SAY, ASK and PLAN blocks', () => {

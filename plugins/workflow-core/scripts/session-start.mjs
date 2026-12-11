@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { baselineErrorCount } from './lib/baseline.mjs';
 import { findRoot, loadConfig } from './lib/config.mjs';
 import { git } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
@@ -29,9 +28,7 @@ function main() {
 	for (const [key, repo] of Object.entries(model.repos)) {
 		const branch = git(repo.path, ['branch', '--show-current'])?.trim() || '(detached)';
 		const changed = result.repos[key].entries.length;
-		const errors = baselineErrorCount(repo);
-		const baseline = errors === null ? 'no' : `yes (${errors} errors)`;
-		console.log(`${key}: branch=${branch} changed=${changed} baseline=${baseline}`);
+		console.log(`${key}: branch=${branch} changed=${changed}`);
 	}
 	const run = readRun(projectState(model));
 	if (run.phase && run.phase !== 'done') {

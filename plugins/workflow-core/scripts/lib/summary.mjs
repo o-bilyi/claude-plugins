@@ -5,7 +5,7 @@ const COUNTER = { caused: 'caused', unsure: 'unsure', 'pre-existing': 'preExisti
 // The counts of a check report by the tester rules: `{ caused, unsure, preExisting, flaky, failures,
 // result }`. `failures` are the items of `## Failures`: `{ tag, unit, check, ... }`. A parser line has
 // `line`, a raw failure has `spec` and `lines`. A raw `unsure` failure of a test check that passed on
-// retry is flaky. A line of a dependent unit without a baseline is never caused.
+// retry is flaky. A line of a dependent unit without a reference is never caused.
 export function summarize(report) {
 	const sum = { caused: 0, unsure: 0, preExisting: 0, flaky: [], failures: [] };
 	const add = (item, tag) => {
@@ -15,7 +15,7 @@ export function summarize(report) {
 	for (const unit of report.units) {
 		for (const check of unit.checks) {
 			const where = { unit: unit.name, check: check.name };
-			const dependentLines = unit.dependentOf && !check.baseline && check.tags;
+			const dependentLines = unit.dependentOf && !check.reference && check.tags;
 			if (dependentLines) {
 				for (const { line, tag, reason, count = 1 } of check.tags) {
 					if (tag === 'unsure') add({ ...where, line, reason }, tag);

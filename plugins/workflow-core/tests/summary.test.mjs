@@ -85,7 +85,7 @@ test('A2: a bare import of a touched workspace package is unsure', () => {
 	assert.equal(line.tag, 'unsure');
 });
 
-test('A3: lines of a dependent unit without a baseline are never caused', () => {
+test('A3: lines of a dependent unit without a reference are never caused', () => {
 	const p = monorepo(true);
 	stubOutput(p, 'tsc', tscLines(['src/cart.tsx', 'TS2339'], ['src/legacy.tsx', 'TS2304']), 2);
 	const { report } = check(p);

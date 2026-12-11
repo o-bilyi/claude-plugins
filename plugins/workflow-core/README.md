@@ -38,8 +38,7 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
 - **Hooks:**
   - Guards for protected files and commands (PreToolUse).
   - Formatting (PostToolUse).
-  - A record of the files that each session edits, also through Bash.
-  - The verification of the touched units (Stop).
+  - Formatting also after a Bash command that changes files.
   - The report, the tokens and the duration of each workflow agent (PreToolUse `SubagentHandback`, SubagentStop).
   - The repo status (SessionStart).
 - **CLI:** `scripts/wc.mjs`. The hooks, skills and agents use it. See [CLI](docs/reference.md#cli).
@@ -85,7 +84,7 @@ only. See [docs/extras.md](docs/extras.md).
    there. Then `red` runs them on the real code, where they must pass. The workflow stops and
    asks you in these cases:
    - the run has no more rounds;
-   - a reviewer confirms a dispute of the implementer;
+   - an implementer reports a wrong finding of a reviewer;
    - a check shows that the hypothesis of a bug plan is wrong (refuted);
    - an implementer says that the correct fix changes the plan;
    - a test passes without the code, or no test runs for a criterion, after `red`;
@@ -98,8 +97,8 @@ only. See [docs/extras.md](docs/extras.md).
    and `REVIEW:` lines, and the open questions.
 5. Run `/workflow-core:commit`, then `/workflow-core:pr`. See [the extras](docs/extras.md).
 
-Outside the workflow, the hooks still work. The Stop hook checks the files that the session edited at
-the end of each reply, also the files that a Bash command changed.
+Outside the workflow, the hooks still work: the guards and the format after an edit or a Bash command.
+The plugin adds no checks. Run `/workflow-core:verify` to check by hand.
 
 ## Language support
 

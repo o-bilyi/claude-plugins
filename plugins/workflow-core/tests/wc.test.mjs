@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
-import { cleanup, createProject, createWorkspace, runScript, writeFile } from './helpers.mjs';
+import { matchedReviewers } from '../scripts/lib/scope.mjs';
+import {
+	cleanup,
+	createProject,
+	createWorkspace,
+	modelOf,
+	runScript,
+	writeFile,
+} from './helpers.mjs';
 
 after(cleanup);
 
@@ -24,7 +32,6 @@ const MONOREPO = {
 		},
 		backend: {
 			dir: 'apps/backend',
-			stopHook: false,
 			notes: 'Also verify web when an API response type changes.',
 			checks: [
 				{ kind: 'typecheck', run: './node_modules/.bin/tsc --noEmit' },
@@ -127,8 +134,8 @@ describe('wc.mjs subcommands', () => {
 	test('get reads normalized values, as text or JSON', () => {
 		const p = monorepoProject();
 		assert.equal(runScript(CLI, ['get', 'baseBranch'], { root: p.root }).stdout, 'main\n');
-		const r = runScript(CLI, ['get', 'units.backend.stopHook', '--json'], { root: p.root });
-		assert.equal(r.stdout, 'false\n');
+		const r = runScript(CLI, ['get', 'units.backend.notes', '--json'], { root: p.root });
+		assert.equal(r.stdout, '"Also verify web when an API response type changes."\n');
 	});
 
 	test('touched and reviewers follow the changed files', () => {
@@ -137,8 +144,11 @@ describe('wc.mjs subcommands', () => {
 		const t = JSON.parse(runScript(CLI, ['touched', '--json'], { root: p.root }).stdout);
 		assert.deepEqual(t.files, ['apps/backend/src/api/x.ts']);
 		assert.deepEqual(t.units, ['backend']);
-		const r = runScript(CLI, ['reviewers'], { root: p.root });
-		assert.equal(r.stdout, 'api-reviewer\n');
+		const model = modelOf(p);
+		assert.deepEqual(
+			matchedReviewers(model, model.config).map(r => r.agent),
+			['api-reviewer']
+		);
 	});
 
 	test('units and doctor in a multi-repo workspace', () => {

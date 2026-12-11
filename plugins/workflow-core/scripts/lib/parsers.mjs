@@ -99,6 +99,14 @@ export function parseCounted(name, stdout, { unitDir } = {}) {
 	return { ok: true, errors: [...counts.keys()].sort(), counts };
 }
 
+export function parseOutput(parser, result, cwd) {
+	const parsed = parseCounted(parser, result.stdout, { unitDir: cwd });
+	if (parsed.ok && result.code !== 0 && parsed.errors.length === 0) {
+		return { ok: false, reason: `exit code ${result.code} with no parsed errors` };
+	}
+	return parsed;
+}
+
 export function compareCounts(current, baseline) {
 	const caused = [];
 	let preExisting = 0;

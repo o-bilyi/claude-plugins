@@ -4,6 +4,58 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.30.0 - 2026-12-11
+
+### Changed
+
+- The hooks still format each file after an `Edit`, a `Write` or a Bash command. `/workflow-core:verify`
+  stays.
+- The config ignores an old `stopHook` key.
+
+### Removed
+
+- The Stop hook (`verify-changed.mjs`), `track-edit.mjs` and the session record.
+- `check --stop` and the fingerprint cache. You can delete the old `checked/<unit>.fp` files in the git
+  dir.
+- The `stopHook` setting of a unit and of a check.
+
+## 0.29.0 - 2026-12-11
+
+### Changed
+
+- **A plain stop replaces the disputes.** The implementer ends with `Stop: wrong finding — <id> —
+<evidence>`, and `next` asks the user (`continue` or `stop`).
+- In a tests-first run, the coverage text says that the `red` step proved the criteria.
+
+### Removed
+
+- The disputes: the `Disputed findings` report section, `(confirms <id>)`, the dispute ledger part and
+  the dispute metrics.
+
+## 0.28.0 - 2026-12-11
+
+### Changed
+
+- **One reference for pre-existing errors.** In an open run, a parser check (lint, typecheck) that has
+  errors runs its `run` command again at the run reference, in a temporary copy. An error is `caused`
+  when it occurs more often than there. The counts are cached per reference commit, unit, check and
+  command. The preflight runs no parser check.
+
+### Removed
+
+- `wc.mjs baseline save`, the baseline store (`baseline/meta.json` and the `.errors` files),
+  `process.preflight.baseline` and `baseline=` in the session-start line. `baseline/dirty` stays.
+
+## 0.27.0 - 2026-12-11
+
+### Removed
+
+- **Unused `wc.mjs` commands.** No skill, agent, command or hook used them. The commands are `config`,
+  `reviewers`, `diffstat`, `coverage`, `preflight`, `scope` and `model`, `baseline status` and
+  `baseline clear`, `state get`, `state set` and `state note`, and `metrics record`. `next` still runs
+  the preflight, the coverage, the scope check and the diffstat. The removed commands now exit 2 with
+  the usage. The lib code that only they used is gone.
+
 ## 0.26.0 - 2026-12-10
 
 ### Changed

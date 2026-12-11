@@ -58,9 +58,8 @@ decisions.
 - **Unit.** A unit must have a `dir`. The `triggers` are path prefixes from the project root. The
   default is `<dir>/`, and `""` means the whole repo. `notes` is text for the planner,
   for example "also verify web when an API type changes". The planner writes it as an `Also check: web` plan line, and `next` gives it to `check --also`. `dependsOn` names the units that a unit uses.
-  A change in one of them makes `check` also check the unit, with full commands; the Stop hook leaves
-  dependents out because full runs on each stop are too slow. A dependent unit has no touched files, so
-  without a baseline every error in it counts, with a warning. We chose an explicit list over reading
+  A change in one of them makes `check` also check the unit, with full commands. A dependent unit has no touched files, so
+  outside a run every error in it counts, with a warning. We chose an explicit list over reading
   imports or `package.json` workspaces: it works the same for every language and the user can see it.
   `"app": {…}` is a short form of one unit with the name `app` at `.`.
 - **Repo.** The repo of a unit is `git -C <root>/<dir> rev-parse --show-toplevel`. Each git command runs
@@ -81,18 +80,17 @@ decisions.
 - **Writing.** `writing.style` is `plain` (default) or `ste100`. `writing.guide` is an optional path to
   the writing rules of the project. Section 9 tells how the agents use it.
 
-**Which command runs.** Verify, `next` and the Stop hook use the same rule:
+**Which command runs.** Verify and `next` use the same rule:
 
-| Check                    | With a baseline for this check                                                  | Without a baseline                                                                   |
+| Check                    | In an open run, with a reference                                                | Outside a run                                                                        |
 | ------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| typecheck / lint / other | `run`, then compare with the baseline                                           | `changed` if set, else `run` (errors filtered to touched files when a parser exists) |
+| typecheck / lint / other | `run`, then compare with the reference counts                                   | `changed` if set, else `run` (errors filtered to touched files when a parser exists) |
 | test                     | `run` if any touched file matches `fullWhen`, else `related` if set, else `run` | same                                                                                 |
 
-With a baseline, the script always uses `run`, so that it compares the same set of files. `changed` can
+In an open run, the script always uses `run` for parser checks, so that it compares the same set of files. `changed` can
 lint files that `run` does not cover.
 
-`check --kind <kind>[,<kind>]` runs only the checks of the kinds in the list. A run with `--kind` does not read or write the
-fingerprint of the Stop hook. `check --retry` runs a failed test check one more time. The status stays
+`check --kind <kind>[,<kind>]` runs only the checks of the kinds in the list. `check --retry` runs a failed test check one more time. The status stays
 `fail`, and `retry` gives the result of the second run. `next` and `verify` use it for the flaky check.
 
 ### 3.1 Parsers and error identity
@@ -118,23 +116,22 @@ lists all subcommands. The guards are separate hook scripts that use the same li
 
 <!-- prose-ignore -->
 
-Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `scope` found files outside the plan, `prose --strict` found writing issues); 2 config not valid, or a usage error; 3 no config, or a config without `version: 1`.
+Exit codes: 0 ok; 1 a check failed (also: `get` found no value, `docs` found old docs in `require` mode, `prose --strict` found writing issues); 2 config not valid, or a usage error; 3 no config, or a config without `version: 1`.
 
 **Touched files.** For each repo, these are the files that are different from `HEAD`: changed, deleted
-or untracked. The script keeps them as `"<sha1> <path>"` entries. With a baseline, an entry counts only
+or untracked. The script keeps them as `"<sha1> <path>"` entries. In an open run, an entry counts only
 when `baseline/dirty` does not have the same entry with the same hash. Thus a file that was dirty before
 the task stays out until somebody edits it again.
 
 `--since-base` adds `git diff --name-only <base>...HEAD`, for verify and PRs. A unit is touched when a
 touched file starts with one of its triggers.
 
-**Scope.** `scope` reads the plan of the run, or the plan of `--plan <file|->`. It takes each backticked
+**Scope.** The scope check reads the plan of the run. It takes each backticked
 path that ends in `/` or has a lowercase extension. It skips globs, URLs and names such as
 `Array.isArray`. The paths of the "Out of scope" part are a second list.
 
 Then it lists the touched files
-that the plan does not name, and the touched files that the "Out of scope" part names. It exits 1 when
-there are any. In a workspace, a plan path can be relative to the project root or to the repo.
+that the plan does not name, and the touched files that the "Out of scope" part names. In a workspace, a plan path can be relative to the project root or to the repo.
 
 The reviewers get this list. A file outside the plan is not always an error, but the reviewer must find
 a reason for it. In a quick run, `scope` also counts the touched units and files. Past one unit or three
@@ -144,19 +141,18 @@ files, it changes the run to full mode and prints `MODE: full`.
 the same file pass the file check. So `scope` also reads the touched manifests: `package.json` (the
 four dependency sections), `go.mod` (the direct `require` lines; `// indirect` lines change with
 `go mod tidy`) and `requirements.txt`. It compares each with its content before the task: the
-baseline blob when the file was dirty, else HEAD. Each added, removed or changed dependency must have
+preflight blob when the file was dirty, else HEAD. Each added, removed or changed dependency must have
 its name in backticks in the plan. A token such as `date-fns@3`, `requests==2.31` or
 `github.com/pkg/errors v0.9.1` names the package. Python names compare without case, and `-`, `_` and
-`.` are the same. A dependency change that the plan does not name makes `scope` exit 1, like a file
+`.` are the same. A dependency change that the plan does not name gets a report, like a file
 outside the plan. In a quick run, any dependency change prints `MODE: full`, because quick mode allows
 none. The tool finds the manifest by its file name, so it needs no language setting.
 
-**Diffstat.** `diffstat [--since-base]` counts the added and deleted lines per repo. It also counts the
+**Diffstat.** The diffstat counts the added and deleted lines per repo. It also counts the
 lines of untracked files. The report and the reviewer compare it with the size estimate of the plan.
 
-`baseline save` stores the content of each dirty file in the git object database. Thus `diffstat` counts
-a file that was dirty before the task from that content, not from `HEAD`. With `--since-base`, it counts
-from the merge base.
+Preflight stores the content of each dirty file in the git object database. Thus the diffstat counts
+a file that was dirty before the task from that content, not from `HEAD`.
 
 **Writing.** `writing` prints the writing rules for the prompts in one call. These are the STE rules for
 `ste100`, and the project guide when there is one. It works without a config.
@@ -188,10 +184,10 @@ and `next` reads it from `run.json`.
    plan that misses parts does not start a run. A full plan needs `Why:`, `Approach:` and a `Q:` line in
    its Interview part, and a quick plan needs `Why:`. Then the script writes the run: `engine: 2`, the
    mode, the kind, a copy of the plan and the branch of each repo. This is the first step of the session after plan mode.
-3. **Preflight.** `next` runs preflight inside. It checks the branch, the dirty files and the baseline. With `branchTicket` and
+3. **Preflight.** `next` runs preflight inside. It checks the branch and the dirty files. With `branchTicket` and
    a `ticketPattern`, the branch must contain the ticket. The workflow never switches or creates
-   branches. `next` asks the user if the dirty files are part of the task. It saves the baseline one
-   time for each run.
+   branches. `next` asks the user if the dirty files are part of the task. It records the dirty files
+   one time for each run. It runs no check.
 4. **Implement.** A full plan with more than five steps has a `## Tasks` part (`T1: S1, S2`). For each
    task, `next` starts a fresh `implementer-Tn`, which does only the steps of its task. The implementer
    runs `state step <Sn> done` after each step. In the fix rounds of the task, `next` sends a message
@@ -203,11 +199,11 @@ and `next` reads it from `run.json`.
    the done tasks: the script decides which tests must pass.
 5. **Test.** `next` runs `wc.mjs check --retry` for the touched units, with a Bash timeout of 600000 ms, and records the `tester` result itself. No agent runs the checks. The script tags each failure and writes the report (`summary.report`):
 
-   | Tag            | Parser check, with a baseline | Parser check, without a baseline                                | Tests and parser-less checks (script)           |
+   | Tag            | Parser check, in a run        | Parser check, outside a run                                     | Tests and parser-less checks (script)           |
    | -------------- | ----------------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
-   | `caused`       | new vs the baseline (script)  | in a touched file (script)                                      | the failing spec is touched, or fails in one    |
+   | `caused`       | new vs the reference (script) | in a touched file (script)                                      | the failing spec is touched, or fails in one    |
    | `unsure`       | –                             | an untouched line in a file that imports a touched file or unit | the spec imports or reads a touched file        |
-   | `pre-existing` | in the baseline (script)      | every other untouched line (script)                             | the spec does not import or read a touched file |
+   | `pre-existing` | at the reference (script)     | every other untouched line (script)                             | the spec does not import or read a touched file |
 
    `next` keeps the report in `run.json`. It ends with `RESULT: PASS` or `RESULT: FAIL (<c> caused, <u> unsure, <p> pre-existing)`.
    PASS means no `caused` and no `unsure` failures. A spec reads a touched file when a quoted path in
@@ -237,22 +233,13 @@ and `next` reads it from `run.json`.
    `BLOCKING` review goes to the implementer, then the checks and the reviewers run again. `next` counts
    the rounds, and `process.maxRounds` alone ends a loop. `next` asks the user in these cases:
    - the run has no more rounds;
-   - a reviewer confirms a dispute, or lists a disputed finding again without `confirms` (see Disputes
-     below);
    - the T1 implementer refutes the hypothesis of a bug plan;
-   - the implementer reports that the correct fix changes the plan, or that a test is wrong;
+   - the implementer reports that the correct fix changes the plan, that a test is wrong, or that a
+     review finding is wrong (`Stop: wrong finding — <id> — <evidence>`);
    - `red` asks.
 
    The user answers with `next decide <continue|accept|stop> -`. `next` records the words of the user as a
    note. `continue` gives the task one more round.
-
-   **Disputes.** The implementer may dispute a blocking finding instead of a fix, with evidence that it
-   verified (`path:line`, a test or the output of a command). It lists the dispute in its report, and
-   `result` records it: each ID must be a blocking finding of the last pass. The reviewers of the next
-   pass get the disputed findings with the evidence. A reviewer withdraws a finding (does not list
-   it), or confirms it with new evidence and `(confirms <id>)`. Then `next` asks, and the user decides.
-   A disputed finding that the reviewer lists again without `confirms` also asks. The ledger shows each
-   dispute as open, confirmed, unanswered or withdrawn.
 
 10. **Report.** The report gives the files per repo and the dependency and lockfile changes. It gives
     the diffstat against the size estimate, the files outside the plan, and the last `RESULT:` and
@@ -375,6 +362,9 @@ It reads the touched test files (by path: a test dir, or a name such as `a.test.
 name of the test that checks the criterion. A criterion with "(manual)" after its ID needs no test, and
 the report lists it for the user.
 
+In a tests-first run, `red` already proved the criteria. The text is then
+`COVERAGE: the red step proved the criteria (RED: <status>)`, with the notes of `red`.
+
 The problem it solves: a PASS of the checks means that the checks are green, not that the new behavior has a
 test. A first version blocked: each criterion without a named test printed `NEXT: fix` and cost a round.
 That judged the name, not the test. A test that checks A2 under another name cost a round for a rename,
@@ -386,28 +376,21 @@ missing.
 
 ## 6. Hooks
 
-| Event                                   | Hook           | Behavior                                                                                                      |
-| --------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------- |
-| PreToolUse `Edit\|Write`                | guard-files    | match `guards.protectedPaths`; exit 2 with the message                                                        |
-| PreToolUse `Bash`                       | guard-bash     | match `guards.blockedCommands` against each command segment; exit 2 with the message                          |
-| PostToolUse `Edit\|Write`               | format         | run the most specific `format`; never blocks                                                                  |
-| PostToolUse `Edit\|Write\|NotebookEdit` | track-edit     | append the edited path to `sessions/<session_id>` of its repo; never blocks                                   |
-| Pre/PostToolUse `Bash`                  | track-bash     | snapshot of the changed files before the command; after it, append and format each changed file; never blocks |
-| Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output    |
-| PreToolUse `SubagentHandback`           | agent-hook     | auto mode: record the report with `recordResult`; deny a bad report                                           |
-| SubagentStop                            | agent-hook     | record tokens and duration; outside auto mode, also record and check the report                               |
-| SessionStart                            | session-start  | one line per repo: `branch=… changed=N baseline=yes/no`; one line for an open workflow run                    |
+| Event                         | Hook          | Behavior                                                                                                            |
+| ----------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| PreToolUse `Edit\|Write`      | guard-files   | match `guards.protectedPaths`; exit 2 with the message                                                              |
+| PreToolUse `Bash`             | guard-bash    | match `guards.blockedCommands` against each command segment; exit 2 with the message                                |
+| PostToolUse `Edit\|Write`     | format        | run the most specific `format`; never blocks                                                                        |
+| Pre/PostToolUse `Bash`        | track-bash    | snapshot of the changed files before the command; after it, format each changed file; records nothing; never blocks |
+| PreToolUse `SubagentHandback` | agent-hook    | auto mode: record the report with `recordResult`; deny a bad report                                                 |
+| SubagentStop                  | agent-hook    | record tokens and duration; outside auto mode, also record and check the report                                     |
+| SessionStart                  | session-start | one line per repo: `branch=… changed=N`; one line for an open workflow run                                          |
 
-- The Stop hook checks only the edits of the session. Thus the uncommitted work of the user never blocks
-  a session.
-- Changes through Bash (`sed -i`, `git mv`, codemods, `prettier --write`) count too. `track-bash` keeps
+- Changes through Bash (`sed -i`, `git mv`, codemods, `prettier --write`) get the format too. `track-bash` keeps
   the changed files of each repo and their hashes before the command, and compares after it. A
   snapshot costs about 55 ms with 100 changed files, and 105 ms in a repo of 20,000 files. Commands
   that only read (`git status`, `grep`, `ls`, `cat`, `wc.mjs`) get no snapshot. A command with
-  `run_in_background` changes files after the hook runs, so the checks find those changes. An edit of
-  another session during the command also counts for this session: then the Stop hook checks one file
-  too many.
-- The Stop hook and the checks share a fingerprint, so each state gets one check.
+  `run_in_background` changes files after the hook runs, so those files get no format.
 - Guard globs are relative to the project root, and they support `*`, `**` and `?`. `when: "tracked"`
   blocks only files that git tracks. Thus the agents can still create new files.
 - The guard tests a command regex on each segment of the command. The segments are split on newlines,
@@ -442,10 +425,8 @@ For each repo, the state is under `$(git -C <repo> rev-parse --git-path workflow
 
 ```
 baseline/dirty                     "<sha1> <path>" for files dirty at preflight
-baseline/meta.json                 when it was saved, HEAD, per-check counts or skip reasons
-baseline/<unit>/<check>.errors     error lines at preflight, with counts
-checked/<unit>.fp                  fingerprint of the last passing state (Stop hook and checks)
-sessions/<session_id>              repo-relative paths the session edited (Stop hook scope)
+reference/<unit>/<check>.json      error counts of a parser check at the run reference, with the commit and command
+sessions/<session_id>.<tool_use_id>.pre  snapshot of the changed files before a Bash command (deleted after it; files older than 7 days are dropped)
 tsbuildinfo/<unit>/<check>         incremental tsc state
 run.json                           the open workflow run: mode, kind, engine, phase, stage, round, roundsTotal, task, steps, events, pass, plan, branches, findings, results, phase times, red
 progress.md                        the progress ledger of the open run
@@ -453,8 +434,7 @@ plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
 ```
 
-The plugin writes nothing to the work tree or to `.claude/`. The fingerprint is the sha1 of HEAD, the
-touched entries under the triggers of the unit, the resolved config of the unit and the baseline.
+The plugin writes nothing to the work tree or to `.claude/`.
 
 `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
 dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. The run state
@@ -465,10 +445,10 @@ for several clones, but nobody used more clones, so we removed it.
 
 - **Run state.** `state start` writes a new run with `engine: 2`. `next` moves it through the phases and
   keeps the `stage` (what it waits for) and `awaiting` (the agents that owe a result). `result` stores
-  the parsed report of each agent in `results`. `state set key=value…` sets values, and `state clear`
+  the parsed report of each agent in `results`. `state clear`
   removes the run. The input comes on stdin, so that quotes in the text cannot break the command.
 - **Progress ledger.** `run.json` has the finished `steps`, the current `task`, the `events` and
-  `roundsTotal`. An event is `{at, type, text}`. `state start`, `preflight`, `state step`, `state note`,
+  `roundsTotal`. An event is `{at, type, text}`. `state start`, the preflight, `state step`,
   `red` and the actions of `next` each add one. Each write of the run also writes `progress.md` from
   the run and the plan copy. `state clear` removes it, and the report keeps it. A new session reads it
   with `state progress`.
@@ -545,7 +525,7 @@ Each finding has an ID and a `path:line`.
 on the JS/TS files of the change. It finds added function bodies of five or more lines that another file
 already has. It also finds exports that the change adds and no other file names. The reviewer gets both lists as
 facts, and its reuse rules cover libraries, impossible states and long forms. Each added duplicate is
-also a blocking finding `script D<n>` in the category `reuse`. The implementer can dispute it.
+also a blocking finding `script D<n>` in the category `reuse`. The implementer can end with the `Stop: wrong finding` line.
 
 ## 9. Writing style
 

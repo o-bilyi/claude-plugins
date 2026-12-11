@@ -51,7 +51,7 @@ code only.
      2. a dependency that the project has installed (see its `package.json` or lockfile);
      3. the standard library.
    - Plan a new dependency only when the user asks for one. Name each dependency that the plan adds,
-     removes or upgrades in backticks, for example `date-fns`. `wc.mjs scope` reports the others.
+     removes or upgrades in backticks, for example `date-fns`. The scope check of `next` reports the others.
 9. Find the nearest existing feature of the same kind: an endpoint, form, hook, command or job. This is
    the reference implementation. The new code copies its structure, names and error handling.
 10. Git is per repo. Always use `git -C <repo> …` with the repos from `units`. Never run git at the
@@ -156,7 +156,7 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
   true. Each criterion needs a test, except a criterion with "(manual)" after its ID: write that only
   when no automatic test can check it.
 - **Out of scope:** what the plan does not do. Include the ideas from the interview that the user
-  deferred. Put the files that the change must not touch here, in backticks: `wc.mjs scope` reports a
+  deferred. Put the files that the change must not touch here, in backticks. The scope check of `next` reports a
   change to them.
 - **Size estimate:** the estimated number of changed lines for the plan.
 - **Tests** to add or change, and the checks for each unit. The notes of a unit can add another unit to
@@ -178,7 +178,7 @@ Continue with `workflow-core:feature-workflow`: step 0, then step 2 (`state star
 
 Do not edit, write or create files. The main session writes the plan file. Use Bash only for commands that read:
 
-- `node "<wc>" …` commands that only read: `units`, `get`, `touched`, `reviewers`, `table`, `doctor`,
-  `state` (without an action), `diffstat`, `writing`, `prose`.
+- `node "<wc>" …` commands that only read: `units`, `get`, `touched`, `table`, `doctor`,
+  `state` (without an action), `writing`, `prose`.
 - `ls`.
 - `git -C <repo>` with `status`, `log`, `diff` or `show`.

@@ -7,8 +7,9 @@ import {
 	APP,
 	cleanup,
 	createProject,
-	json,
+	patchRun,
 	plan,
+	recordRun,
 	results,
 	start,
 	wc,
@@ -78,8 +79,8 @@ test('A5: repro is an unknown command, and the metrics of a bug run have no repr
 	wc(p, ['red']);
 	results(p, GREEN);
 	wc(p, ['red']);
-	wc(p, ['state', 'set', 'cause={"status":"confirmed","evidence":"a.ts:3"}']);
-	const entry = json(wc(p, ['metrics', 'record', '-', '--json'], '{}'));
+	patchRun(p, { cause: { status: 'confirmed', evidence: 'a.ts:3' } });
+	const entry = recordRun(p, '{}');
 	assert.equal(entry.red.status, 'green', message);
 	assert.equal(entry.cause.status, 'confirmed', message);
 	assert.equal('repro' in entry, false, message);
