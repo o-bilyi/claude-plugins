@@ -90,19 +90,6 @@ test('F5: a message of more than 60 lines goes to a file, and the message names 
 	assert.match(readFileSync(file, 'utf8'), /error 69/);
 });
 
-test('F7: the Stop hook is silent while a run is open', () => {
-	const p = begin();
-	nx(p);
-	writeFile(p.root, 'a.ts', 'broken\n');
-	const r = runScript('verify-changed.mjs', [], {
-		root: p.root,
-		input: '{}',
-		env: { STUB_FAIL: 'tsc vitest node sh' },
-	});
-	assert.equal(r.status, 0, text(r));
-	assert.equal(r.stderr, '');
-});
-
 test('F3: plan check does not check the paths in the criteria and Tests first parts', () => {
 	const p = createProject({ config: APP, files: { 'a.ts': '' } });
 	const text = plan().replace(

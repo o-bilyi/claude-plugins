@@ -155,19 +155,6 @@ test('A5: a reference that is not a commit falls back to the touched-file rule w
 	assert.match(typecheck.warning, /reference unavailable/, 'reference unavailable');
 });
 
-test('A6: a run reference does not prime the Stop cache', () => {
-	const p = openRun('');
-	touchA(p);
-	assert.equal(check(p).typecheck.status, 'pass', 'a run reference does not prime the Stop cache');
-	const before = runs(p, false);
-	assert.equal(
-		wc(p, ['check', 'app', '--stop']).status,
-		0,
-		'a run reference does not prime the Stop cache'
-	);
-	assert.ok(runs(p, false) > before, 'a run reference does not prime the Stop cache');
-});
-
 test('A7: preflight runs no check and writes the dirty entries', async () => {
 	const p = openRun('');
 	writeFile(p.root, 'src/b.ts', 'export const b = 2;\n');

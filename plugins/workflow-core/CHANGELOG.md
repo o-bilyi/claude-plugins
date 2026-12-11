@@ -4,6 +4,21 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.30.0 - 2026-12-11
+
+### Changed
+
+- The hooks still format each file after an `Edit`, a `Write` or a Bash command. `/workflow-core:verify`
+  stays.
+- The config ignores an old `stopHook` key.
+
+### Removed
+
+- The Stop hook (`verify-changed.mjs`), `track-edit.mjs` and the session record.
+- `check --stop` and the fingerprint cache. You can delete the old `checked/<unit>.fp` files in the git
+  dir.
+- The `stopHook` setting of a unit and of a check.
+
 ## 0.29.0 - 2026-12-11
 
 ### Changed

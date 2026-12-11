@@ -45,7 +45,7 @@ import { mergeBase, touched } from './lib/touched.mjs';
 const USAGE = `usage: wc.mjs <command> [--json]
   doctor | units | table | get <dot.path>
   touched [--since-base]
-  check [unit...] [--stop] [--since-base] [--kind <kind>[,<kind>]] [--retry]
+  check [unit...] [--since-base] [--kind <kind>[,<kind>]] [--retry]
         [--also <unit>[,<unit>]] [--report]   (an unknown unit exits 2; --report prints the report of the checks with the RESULT line)
   plan check [--plan <file|->]   (without --plan: the plan of the run)
   red [--accept]   (--accept: the user agreed to a changed test file)
@@ -63,7 +63,6 @@ const FLAGS = new Set([
 	'--json',
 	'--since-base',
 	'--force',
-	'--stop',
 	'--staged',
 	'--strict',
 	'--rules',
@@ -206,9 +205,8 @@ function unitsText(model) {
 		for (const name of repo.units) {
 			const unit = model.units[name];
 			const checks = unit.checks.map(c => c.name).join(', ') || '-';
-			const stop = unit.stopHook ? '' : ' [no stop hook]';
 			const deps = unit.dependsOn ? ` [depends on ${unit.dependsOn.join(', ')}]` : '';
-			lines.push(`  ${name} (${unit.dir})${stop}${deps}: ${checks}`);
+			lines.push(`  ${name} (${unit.dir})${deps}: ${checks}`);
 		}
 	}
 	if (model.orphans.length) lines.push(`outside git: ${model.orphans.join(', ')}`);
@@ -237,7 +235,6 @@ export async function main(rawArgv) {
 	}
 	const json = argv.includes('--json');
 	const sinceBase = argv.includes('--since-base');
-	const stop = argv.includes('--stop');
 	const staged = argv.includes('--staged');
 	const accept = argv.includes('--accept');
 	const [command, ...args] = argv.filter(a => !a.startsWith('--'));
@@ -319,26 +316,24 @@ export async function main(rawArgv) {
 			// The reference of the pre-existing tags: the run snapshot, else the merge base, else HEAD.
 			const run = readRun(projectState(model));
 			const open = run.phase && run.phase !== 'done';
-			const reference = stop
-				? null
-				: ((open ? run.reference : null) ??
-					Object.fromEntries(
-						Object.entries(model.repos).map(([key, repo]) => [
-							key,
-							sinceBase
-								? mergeBase(repo)
-								: git(repo.path, ['rev-parse', '--verify', '-q', 'HEAD'])?.trim(),
-						])
-					));
+			const reference =
+				(open ? run.reference : null) ??
+				Object.fromEntries(
+					Object.entries(model.repos).map(([key, repo]) => [
+						key,
+						sinceBase
+							? mergeBase(repo)
+							: git(repo.path, ['rev-parse', '--verify', '-q', 'HEAD'])?.trim(),
+					])
+				);
 			const report = await runChecks(model, {
 				units: args,
-				stop,
 				sinceBase,
 				kinds,
 				retry,
 				also,
 				reference,
-				parserReference: !stop && open ? run.reference : null,
+				parserReference: open ? run.reference : null,
 			});
 			print(report, json, () =>
 				argv.includes('--report') ? report.summary.report : renderChecks(report)

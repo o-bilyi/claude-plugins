@@ -13,6 +13,6 @@ await runSuite({
 	models: 'sonnet',
 	runs: '3',
 	budget: '0.5',
-	// In --agent mode the reviewer is the main session; the plugin's Stop hook must not block it.
+	// In --agent mode the reviewer is the main session; the plugin's hooks must not touch it.
 	extraArgs: ['--settings', '{"disableAllHooks":true}'],
 });

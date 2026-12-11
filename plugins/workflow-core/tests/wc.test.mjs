@@ -32,7 +32,6 @@ const MONOREPO = {
 		},
 		backend: {
 			dir: 'apps/backend',
-			stopHook: false,
 			notes: 'Also verify web when an API response type changes.',
 			checks: [
 				{ kind: 'typecheck', run: './node_modules/.bin/tsc --noEmit' },
@@ -135,8 +134,8 @@ describe('wc.mjs subcommands', () => {
 	test('get reads normalized values, as text or JSON', () => {
 		const p = monorepoProject();
 		assert.equal(runScript(CLI, ['get', 'baseBranch'], { root: p.root }).stdout, 'main\n');
-		const r = runScript(CLI, ['get', 'units.backend.stopHook', '--json'], { root: p.root });
-		assert.equal(r.stdout, 'false\n');
+		const r = runScript(CLI, ['get', 'units.backend.notes', '--json'], { root: p.root });
+		assert.equal(r.stdout, '"Also verify web when an API response type changes."\n');
 	});
 
 	test('touched and reviewers follow the changed files', () => {

@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import {
 	MAX_LINES,
@@ -10,27 +8,16 @@ import {
 	withoutReference,
 	workspacePackages,
 } from './failures.mjs';
-import { git } from './git.mjs';
 import { compareCounts, errorPath, parseOutput } from './parsers.mjs';
 import { referenceCounts } from './reference.mjs';
 import { withCopy } from './replay.mjs';
-import {
-	buildInfoFile,
-	excerpt,
-	PLACEHOLDER,
-	runCommand,
-	safeName,
-	withIncremental,
-} from './run.mjs';
-import { expand, hasExt, matchesAny, missingTool } from './shell.mjs';
+import { buildInfoFile, excerpt, PLACEHOLDER, runCommand, withIncremental } from './run.mjs';
+import { expand, matchesAny, missingTool } from './shell.mjs';
 import { renderReport, summarize } from './summary.mjs';
-import { checkApplies, DIRTY_FILE, entryPath, touched, unitFiles, unitPaths } from './touched.mjs';
+import { checkApplies, touched, unitFiles, unitPaths } from './touched.mjs';
 
 const compact = obj => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
 
-const head = repo => git(repo.path, ['rev-parse', 'HEAD'])?.trim() ?? null;
-
-const fpFile = (repo, unit) => join(repo.state, 'checked', `${safeName(unit)}.fp`);
 const UNTOUCHED_LIMIT = 200;
 
 // The units that `name` depends on, directly or through other units.
@@ -54,25 +41,6 @@ export function dependents(model, names) {
 		if (via) found.set(unit.name, via);
 	}
 	return found;
-}
-
-export function fingerprint(model, unit, touchedResult, parserReference) {
-	const hash = createHash('sha1');
-	hash.update(`${head(model.repos[unit.repo]) ?? ''}\n`);
-	const triggers = [
-		...unit.triggers,
-		...[...dependencies(model, unit.name)].flatMap(dep => model.units[dep].triggers),
-	];
-	for (const repo of Object.values(touchedResult.repos)) {
-		for (const entry of repo.projectEntries) {
-			if (matchesAny(entryPath(entry), triggers)) hash.update(`${entry}\n`);
-		}
-	}
-	hash.update(JSON.stringify({ unit, extensions: model.config.extensions }));
-	const dirty = join(model.repos[unit.repo].state, DIRTY_FILE);
-	hash.update(existsSync(dirty) ? readFileSync(dirty, 'utf8') : '-');
-	hash.update(`\0${parserReference?.[unit.repo] ?? ''}`);
-	return hash.digest('hex');
 }
 
 export function checkLabel(check, mode) {
@@ -244,15 +212,8 @@ async function runCheck(model, unit, check, ctx) {
 async function checkUnit(
 	model,
 	unit,
-	{ stop, touchedResult, kinds, retry, dependentOf, scope, reference, parserReference }
+	{ touchedResult, kinds, retry, dependentOf, scope, reference, parserReference }
 ) {
-	const repo = model.repos[unit.repo];
-	const fp = fingerprint(model, unit, touchedResult, parserReference);
-	const file = fpFile(repo, unit.name);
-	if (stop && !kinds && existsSync(file) && readFileSync(file, 'utf8') === fp) {
-		return compact({ name: unit.name, repo: unit.repo, dependentOf, cached: true, checks: [] });
-	}
-
 	const ctx = {
 		touched: touchedResult,
 		lists: unitFiles(model, touchedResult, unit.name),
@@ -264,36 +225,18 @@ async function checkUnit(
 		parserReference,
 	};
 	const checks = [];
-	const selected = unit.checks.filter(
-		c => (!stop || c.stopHook) && (!kinds || kinds.includes(c.kind))
-	);
+	const selected = unit.checks.filter(c => !kinds || kinds.includes(c.kind));
 	for (const check of selected) {
 		checks.push(await runCheck(model, unit, check, ctx));
 	}
-
-	// A run of only some kinds says nothing about the others, so it never records a pass.
-	if (checks.some(c => c.status === 'fail')) rmSync(file, { force: true });
-	else if (!kinds) {
-		mkdirSync(join(repo.state, 'checked'), { recursive: true });
-		writeFileSync(file, fp);
-	}
-	return compact({ name: unit.name, repo: unit.repo, dependentOf, cached: false, checks });
-}
-
-function stopUnits(model, touchedResult) {
-	const files = touchedResult.files.filter(f => hasExt(f, model.config.extensions.changed));
-	return Object.values(model.units).filter(
-		unit => unit.repo !== null && unit.stopHook && files.some(f => matchesAny(f, unit.triggers))
-	);
+	return compact({ name: unit.name, repo: unit.repo, dependentOf, checks });
 }
 
 export async function runChecks(
 	model,
 	{
 		units: names = [],
-		stop = false,
 		sinceBase = false,
-		only = null,
 		kinds = null,
 		retry = false,
 		also = [],
@@ -301,22 +244,20 @@ export async function runChecks(
 		parserReference = null,
 	} = {}
 ) {
-	const touchedResult = touched(model, { sinceBase, only });
+	const touchedResult = touched(model, { sinceBase });
 	const unknown = [...names, ...also].filter(name => !model.units[name]);
 	if (unknown.length) throw new Error(`Unknown unit: ${unknown.join(', ')}`);
 
 	let units;
 	let dependentOf = new Map();
 	if (names.length) units = names.map(name => model.units[name]);
-	else if (stop) units = stopUnits(model, touchedResult);
 	else {
-		// The Stop hook skips dependent units: they run full commands, too slow for each stop.
 		dependentOf = dependents(model, touchedResult.units);
 		units = [...touchedResult.units, ...dependentOf.keys()].map(name => model.units[name]);
 	}
-	if (!stop) units = [...new Set([...units, ...also.map(name => model.units[name])])];
+	units = [...new Set([...units, ...also.map(name => model.units[name])])];
 	const orphans = units.filter(unit => unit.repo === null).map(unit => unit.name);
-	units = units.filter(unit => unit.repo !== null && (!stop || unit.stopHook));
+	units = units.filter(unit => unit.repo !== null);
 
 	const absolute = new Set(touchedResult.files.map(f => join(model.root, f)));
 	const scope = {
@@ -326,7 +267,6 @@ export async function runChecks(
 	const results = await Promise.all(
 		units.map(unit =>
 			checkUnit(model, unit, {
-				stop,
 				touchedResult,
 				kinds,
 				retry,
@@ -356,10 +296,6 @@ export function renderChecks(report) {
 	for (const unit of report.units) {
 		const via = unit.dependentOf ? ` (depends on ${unit.dependentOf})` : '';
 		lines.push(`## ${unit.name}${via}`);
-		if (unit.cached) {
-			lines.push('unchanged since the last passing check', '');
-			continue;
-		}
 		if (unit.checks.length === 0) lines.push('no checks');
 		for (const c of unit.checks) {
 			const reason = c.status === 'skipped' ? ` (${c.reason})` : '';

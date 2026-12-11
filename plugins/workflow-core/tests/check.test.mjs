@@ -58,8 +58,6 @@ function project(config = CONFIG) {
 
 const env = p => ({ STUB_LOG: p.log, STUB_DIR: join(p.sandbox, 'out') });
 const wc = (p, args) => runScript('wc.mjs', args, { root: p.root, env: env(p) });
-const stop = (p, input = '{}') =>
-	runScript('verify-changed.mjs', [], { root: p.root, input, env: env(p) });
 
 function check(p, args = []) {
 	const r = wc(p, ['check', ...args, '--json']);
@@ -144,11 +142,6 @@ describe('baseline and caused errors', () => {
 
 		stubOutput(p, 'tsc', '', 2);
 		assert.equal(check(p).typecheck.status, 'fail');
-
-		stubOutput(p, 'tsc', 'Segmentation fault\n', 0);
-		const s = stop(p);
-		assert.equal(s.status, 0, s.stderr);
-		assert.match(JSON.parse(s.stdout).systemMessage, /warnings — app typecheck: unparseable/);
 	});
 });
 
@@ -167,13 +160,13 @@ describe('test checks', () => {
 		assert.equal(r.test.raw, lines.slice(20).join('\n'));
 	});
 
-	test('the Stop hook labels related and full test runs', () => {
+	test('check labels related and full test runs', () => {
 		const p = project();
 		stubOutput(p, 'vitest', 'boom\n', 1);
 		writeFile(p.root, 'src/a.ts', 'export const a = 2;\n');
-		assert.match(stop(p).stderr, /## app tests \(related\)\nboom/);
+		assert.match(wc(p, ['check']).stdout, /### app tests \(related\)\n.*\n```\nboom/);
 		writeFile(p.root, 'src/shared/s.ts', 'export const s = 2;\n');
-		assert.match(stop(p).stderr, /## app tests\nboom/);
+		assert.match(wc(p, ['check']).stdout, /### app tests\n.*\n```\nboom/);
 	});
 });
 
@@ -257,53 +250,6 @@ describe('failure tags', () => {
 	});
 });
 
-describe('Stop hook cache', () => {
-	test('skips an unchanged unit; edits and config changes invalidate it', () => {
-		const p = project();
-		writeFile(p.root, 'src/a.ts', 'export const a = 2;\n');
-		assert.equal(stop(p).status, 0);
-		const first = readLog(p.log);
-		assert.equal(stop(p).status, 0);
-		assert.equal(readLog(p.log), first);
-
-		writeFile(p.root, 'src/a.ts', 'export const a = 3;\n');
-		stop(p);
-		const second = readLog(p.log);
-		assert.notEqual(second, first);
-
-		writeFile(
-			p.root,
-			'.claude/workflow.config.json',
-			JSON.stringify({ ...CONFIG, app: { ...CONFIG.app, notes: 'changed' } })
-		);
-		stop(p);
-		assert.notEqual(readLog(p.log), second);
-	});
-
-	test('a caused error exits 2 with the caused lines only', () => {
-		const p = project();
-		stubOutput(p, 'tsc', OLD + NEW, 2);
-		writeFile(p.root, 'src/a.ts', 'export const a = 2;\n');
-		const r = stop(p);
-		assert.equal(r.status, 2);
-		assert.equal(
-			r.stderr,
-			`verify-changed hook found problems in changed apps:\n## app typecheck\n${NEW_LINE}\n(1 pre-existing errors not shown)\n`
-		);
-	});
-
-	test('a passing non-stop check also primes the cache', () => {
-		const p = project();
-		writeFile(p.root, 'src/a.ts', 'export const a = 2;\n');
-		check(p);
-		const before = readLog(p.log);
-		stop(p);
-		assert.equal(readLog(p.log), before);
-		check(p);
-		assert.notEqual(readLog(p.log), before);
-	});
-});
-
 describe('multi-repo workspace', () => {
 	const config = {
 		version: 1,
@@ -319,20 +265,16 @@ describe('multi-repo workspace', () => {
 			stubs: { be: ['tsc'], ui: ['tsc'] },
 		});
 
-	test('the Stop hook checks only the touched repo; state lands in its git dir', () => {
+	test('check runs only the touched repo; state lands in its git dir', () => {
 		const w = workspace();
 		writeFile(w.root, 'ui/b.ts', 'export const b = 1;\n');
-		const r = runScript('verify-changed.mjs', [], {
-			root: w.root,
-			input: '{}',
-			env: { STUB_LOG: w.log },
-		});
+		const r = runScript('wc.mjs', ['check'], { root: w.root, env: { STUB_LOG: w.log } });
 		assert.equal(r.status, 0, r.stderr);
 		assert.deepEqual(
 			calls(w).map(line => line.split(' --incremental')[0]),
 			['./ui tsc --noEmit']
 		);
-		assert.ok(existsSync(join(w.root, 'ui/.git/workflow-core/checked/ui.fp')));
+		assert.ok(existsSync(join(w.root, 'ui/.git/workflow-core/tsbuildinfo')));
 		assert.ok(!existsSync(join(w.root, 'be/.git/workflow-core')));
 	});
 
@@ -415,24 +357,6 @@ describe('dependent units', () => {
 		assert.equal(ui.caused.length, 1);
 		assert.match(ui.warning, /no reference/);
 		assert.ok(r.report.warnings.some(w => w.startsWith('ui typecheck: no reference')));
-	});
-
-	test('the Stop hook leaves dependents out', () => {
-		const p = setup();
-		const r = stop(p);
-		assert.equal(r.status, 0, r.stderr);
-		const ran = calls(p).map(line => line.split(' ')[0]);
-		assert.deepEqual([...new Set(ran)], ['./lib']);
-	});
-
-	test('a change in lib invalidates the cache of a dependent', () => {
-		const p = setup();
-		assert.equal(check(p).status, 0);
-		const fp = join(p.realRoot, '.git/workflow-core/checked/ui.fp');
-		const before = readFileSync(fp, 'utf8');
-		writeFile(p.root, 'lib/src/a.ts', 'export const a = 3;\n');
-		check(p);
-		assert.notEqual(readFileSync(fp, 'utf8'), before);
 	});
 });
 

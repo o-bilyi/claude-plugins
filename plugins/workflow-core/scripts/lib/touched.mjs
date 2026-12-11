@@ -58,11 +58,10 @@ export function currentEntries(repo) {
 	return entriesFor(repo.path, workingTreeFiles(repo.path));
 }
 
-// `only`: a Set of repo-relative paths; when given, other changes in the repo are ignored.
-export function repoTouched(repo, { sinceBase = false, only = null } = {}) {
+export function repoTouched(repo, { sinceBase = false } = {}) {
 	const all = currentEntries(repo);
 	const dirty = readDirty(repo.state);
-	const entries = all.filter(entry => !dirty?.has(entry) && (!only || only.has(entryPath(entry))));
+	const entries = all.filter(entry => !dirty?.has(entry));
 	const base = sinceBase ? sinceBaseFiles(repo.path, repo.baseBranch) : [];
 	return { entries, files: [...new Set([...base, ...entries.map(entryPath)])] };
 }
@@ -71,8 +70,7 @@ export function touched(model, options = {}) {
 	const repos = {};
 	const files = [];
 	for (const [key, repo] of Object.entries(model.repos)) {
-		const only = options.only ? (options.only[key] ?? new Set()) : null;
-		const result = repoTouched(repo, { ...options, only });
+		const result = repoTouched(repo, options);
 		const project = f => relative(model.root, join(repo.path, f));
 		const projectFiles = result.files.map(project);
 		const projectEntries = result.entries.map(

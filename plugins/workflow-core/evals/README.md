@@ -1,7 +1,7 @@
 # Evals
 
 Agent evals for workflow-core (design.md §10). They call the paid API, so they run on demand only: never
-in the plugin tests, the Stop hook or CI.
+in the plugin tests or CI.
 
 All runners share `lib/harness.mjs`: CLI parsing, temp git repos, file snapshots, the `claude -p` call
 (env cleanup, 10-minute timeout), JSON result parsing, the job pool and summary number formatting.

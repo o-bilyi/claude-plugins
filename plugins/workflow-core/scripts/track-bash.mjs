@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // PreToolUse and PostToolUse hook for Bash: `track-bash.mjs pre` keeps a snapshot of the working
-// tree, `track-bash.mjs post` records the files that the command changed as edits of the session.
-// Thus the Stop hook also checks the changes of `sed -i`, `git mv` and codemods.
+// tree, `track-bash.mjs post` formats the files that the command changed. Thus the format also covers
+// the changes of `sed -i`, `git mv` and codemods.
 import { join } from 'node:path';
 import { findRoot, loadConfig } from './lib/config.mjs';
 import { formatFiles } from './lib/format.mjs';
 import { buildModel } from './lib/model.mjs';
-import { isReadOnlyCommand, recordBashChanges, saveBashSnapshot } from './lib/session.mjs';
+import { isReadOnlyCommand, bashChanges, saveBashSnapshot } from './lib/session.mjs';
 import { readStdin } from './lib/stdin.mjs';
 
 try {
@@ -20,7 +20,7 @@ try {
 			const model = buildModel(root, config);
 			if (phase === 'pre') saveBashSnapshot(model, id, toolId);
 			else if (phase === 'post') {
-				const changed = recordBashChanges(model, id, toolId);
+				const changed = bashChanges(model, id, toolId);
 				const files = Object.entries(changed).flatMap(([key, paths]) =>
 					paths.map(path => join(model.repos[key].path, path))
 				);
@@ -29,5 +29,5 @@ try {
 		}
 	}
 } catch {
-	// Tracking must never block a command.
+	// Formatting must never block a command.
 }

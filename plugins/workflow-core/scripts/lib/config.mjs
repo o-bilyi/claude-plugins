@@ -159,7 +159,6 @@ function validateCheck(c, at, check) {
 		optional(c.parser, v => PARSER_NAMES.includes(v)),
 		`${at}.parser must be one of ${PARSER_NAMES.join(', ')}`
 	);
-	check(optional(c.stopHook, isBoolean), `${at}.stopHook must be a boolean`);
 	return compact({
 		name: c.name ?? c.kind,
 		kind: c.kind,
@@ -168,7 +167,6 @@ function validateCheck(c, at, check) {
 		related: c.related,
 		fullWhen: c.fullWhen,
 		parser: c.parser,
-		stopHook: c.stopHook ?? c.kind !== 'other',
 	});
 }
 
@@ -179,7 +177,6 @@ function validateUnit(name, u, check) {
 	const dir = isNonEmptyString(u.dir) ? normalizeDir(u.dir) : '.';
 	const triggers = u.triggers ?? [dir === '.' ? '' : `${dir}/`];
 	check(isNonEmptyStringArray(triggers), `${at}.triggers must be a non-empty array of strings`);
-	check(optional(u.stopHook, isBoolean), `${at}.stopHook must be a boolean`);
 	check(optional(u.notes, isString), `${at}.notes must be a string`);
 	check(
 		optional(u.dependsOn, isNonEmptyStringArray),
@@ -204,7 +201,6 @@ function validateUnit(name, u, check) {
 		dir,
 		triggers: isStringArray(triggers) ? triggers.map(normalizeTrigger) : [],
 		checks,
-		stopHook: u.stopHook ?? true,
 		notes: u.notes,
 		dependsOn: isNonEmptyStringArray(u.dependsOn) ? [...new Set(u.dependsOn)] : undefined,
 		format,

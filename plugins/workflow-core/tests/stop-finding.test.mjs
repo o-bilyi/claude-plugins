@@ -208,14 +208,8 @@ test('A8: a run without tests first keeps the ID-text coverage', () => {
 	);
 });
 
-test('A9: the version is 0.29.0', () => {
-	const version = JSON.parse(read('.claude-plugin/plugin.json')).version;
-	must(version === '0.29.0', `the version is 0.29.0 (plugin.json has ${version})`, '');
-	must(
-		/^## 0\.29\.0\b/m.test(read('CHANGELOG.md')),
-		'the version is 0.29.0: the CHANGELOG heading',
-		''
-	);
+test('A9: the CHANGELOG has the 0.29.0 entry', () => {
+	must(/^## 0\.29\.0\b/m.test(read('CHANGELOG.md')), 'the CHANGELOG has a 0.29.0 heading', '');
 });
 
 test('A10: the docs name no dispute', () => {

@@ -58,8 +58,7 @@ decisions.
 - **Unit.** A unit must have a `dir`. The `triggers` are path prefixes from the project root. The
   default is `<dir>/`, and `""` means the whole repo. `notes` is text for the planner,
   for example "also verify web when an API type changes". The planner writes it as an `Also check: web` plan line, and `next` gives it to `check --also`. `dependsOn` names the units that a unit uses.
-  A change in one of them makes `check` also check the unit, with full commands; the Stop hook leaves
-  dependents out because full runs on each stop are too slow. A dependent unit has no touched files, so
+  A change in one of them makes `check` also check the unit, with full commands. A dependent unit has no touched files, so
   outside a run every error in it counts, with a warning. We chose an explicit list over reading
   imports or `package.json` workspaces: it works the same for every language and the user can see it.
   `"app": {…}` is a short form of one unit with the name `app` at `.`.
@@ -81,7 +80,7 @@ decisions.
 - **Writing.** `writing.style` is `plain` (default) or `ste100`. `writing.guide` is an optional path to
   the writing rules of the project. Section 9 tells how the agents use it.
 
-**Which command runs.** Verify, `next` and the Stop hook use the same rule:
+**Which command runs.** Verify and `next` use the same rule:
 
 | Check                    | In an open run, with a reference                                                | Outside a run                                                                        |
 | ------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -91,8 +90,7 @@ decisions.
 In an open run, the script always uses `run` for parser checks, so that it compares the same set of files. `changed` can
 lint files that `run` does not cover.
 
-`check --kind <kind>[,<kind>]` runs only the checks of the kinds in the list. A run with `--kind` does not read or write the
-fingerprint of the Stop hook. `check --retry` runs a failed test check one more time. The status stays
+`check --kind <kind>[,<kind>]` runs only the checks of the kinds in the list. `check --retry` runs a failed test check one more time. The status stays
 `fail`, and `retry` gives the result of the second run. `next` and `verify` use it for the flaky check.
 
 ### 3.1 Parsers and error identity
@@ -378,28 +376,21 @@ missing.
 
 ## 6. Hooks
 
-| Event                                   | Hook           | Behavior                                                                                                      |
-| --------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------- |
-| PreToolUse `Edit\|Write`                | guard-files    | match `guards.protectedPaths`; exit 2 with the message                                                        |
-| PreToolUse `Bash`                       | guard-bash     | match `guards.blockedCommands` against each command segment; exit 2 with the message                          |
-| PostToolUse `Edit\|Write`               | format         | run the most specific `format`; never blocks                                                                  |
-| PostToolUse `Edit\|Write\|NotebookEdit` | track-edit     | append the edited path to `sessions/<session_id>` of its repo; never blocks                                   |
-| Pre/PostToolUse `Bash`                  | track-bash     | snapshot of the changed files before the command; after it, append and format each changed file; never blocks |
-| Stop                                    | verify-changed | `check --stop`, limited to the files this session edited; exit 2 with `caused` lines or raw failure output    |
-| PreToolUse `SubagentHandback`           | agent-hook     | auto mode: record the report with `recordResult`; deny a bad report                                           |
-| SubagentStop                            | agent-hook     | record tokens and duration; outside auto mode, also record and check the report                               |
-| SessionStart                            | session-start  | one line per repo: `branch=… changed=N`; one line for an open workflow run                                    |
+| Event                         | Hook          | Behavior                                                                                                            |
+| ----------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| PreToolUse `Edit\|Write`      | guard-files   | match `guards.protectedPaths`; exit 2 with the message                                                              |
+| PreToolUse `Bash`             | guard-bash    | match `guards.blockedCommands` against each command segment; exit 2 with the message                                |
+| PostToolUse `Edit\|Write`     | format        | run the most specific `format`; never blocks                                                                        |
+| Pre/PostToolUse `Bash`        | track-bash    | snapshot of the changed files before the command; after it, format each changed file; records nothing; never blocks |
+| PreToolUse `SubagentHandback` | agent-hook    | auto mode: record the report with `recordResult`; deny a bad report                                                 |
+| SubagentStop                  | agent-hook    | record tokens and duration; outside auto mode, also record and check the report                                     |
+| SessionStart                  | session-start | one line per repo: `branch=… changed=N`; one line for an open workflow run                                          |
 
-- The Stop hook checks only the edits of the session. Thus the uncommitted work of the user never blocks
-  a session.
-- Changes through Bash (`sed -i`, `git mv`, codemods, `prettier --write`) count too. `track-bash` keeps
+- Changes through Bash (`sed -i`, `git mv`, codemods, `prettier --write`) get the format too. `track-bash` keeps
   the changed files of each repo and their hashes before the command, and compares after it. A
   snapshot costs about 55 ms with 100 changed files, and 105 ms in a repo of 20,000 files. Commands
   that only read (`git status`, `grep`, `ls`, `cat`, `wc.mjs`) get no snapshot. A command with
-  `run_in_background` changes files after the hook runs, so the checks find those changes. An edit of
-  another session during the command also counts for this session: then the Stop hook checks one file
-  too many.
-- The Stop hook and the checks share a fingerprint, so each state gets one check.
+  `run_in_background` changes files after the hook runs, so those files get no format.
 - Guard globs are relative to the project root, and they support `*`, `**` and `?`. `when: "tracked"`
   blocks only files that git tracks. Thus the agents can still create new files.
 - The guard tests a command regex on each segment of the command. The segments are split on newlines,
@@ -435,8 +426,7 @@ For each repo, the state is under `$(git -C <repo> rev-parse --git-path workflow
 ```
 baseline/dirty                     "<sha1> <path>" for files dirty at preflight
 reference/<unit>/<check>.json      error counts of a parser check at the run reference, with the commit and command
-checked/<unit>.fp                  fingerprint of the last passing state (Stop hook and checks)
-sessions/<session_id>              repo-relative paths the session edited (Stop hook scope)
+sessions/<session_id>.<tool_use_id>.pre  snapshot of the changed files before a Bash command (deleted after it; files older than 7 days are dropped)
 tsbuildinfo/<unit>/<check>         incremental tsc state
 run.json                           the open workflow run: mode, kind, engine, phase, stage, round, roundsTotal, task, steps, events, pass, plan, branches, findings, results, phase times, red
 progress.md                        the progress ledger of the open run
@@ -444,8 +434,7 @@ plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
 ```
 
-The plugin writes nothing to the work tree or to `.claude/`. The fingerprint is the sha1 of HEAD, the
-touched entries under the triggers of the unit, the resolved config of the unit and the run reference.
+The plugin writes nothing to the work tree or to `.claude/`.
 
 `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
 dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. The run state

@@ -40,17 +40,16 @@ describe('v1 config defaults', () => {
 		assert.equal(config.baseBranch, undefined);
 	});
 
-	test('unit defaults: triggers from dir, stopHook true, empty checks', () => {
+	test('unit defaults: triggers from dir, empty checks', () => {
 		const config = normalizeConfig({ version: 1, units: { web: { dir: './apps/web/' } } });
 		assert.deepEqual(config.units.web, {
 			dir: 'apps/web',
 			triggers: ['apps/web/'],
 			checks: [],
-			stopHook: true,
 		});
 	});
 
-	test('check defaults: name from kind, stopHook true except for other', () => {
+	test('check defaults: name from kind', () => {
 		const config = normalizeConfig(
 			unit([
 				{ kind: 'lint', run: 'eslint .' },
@@ -58,8 +57,8 @@ describe('v1 config defaults', () => {
 			])
 		);
 		assert.deepEqual(config.units.web.checks, [
-			{ name: 'lint', kind: 'lint', run: 'eslint .', stopHook: true },
-			{ name: 'other', kind: 'other', run: 'nx build', stopHook: false },
+			{ name: 'lint', kind: 'lint', run: 'eslint .' },
+			{ name: 'other', kind: 'other', run: 'nx build' },
 		]);
 	});
 
