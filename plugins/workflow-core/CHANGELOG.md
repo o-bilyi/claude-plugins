@@ -4,6 +4,21 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.32.0 - 2026-12-11
+
+### Changed
+
+- **Each `next` message goes to a file.** The agent gets one line: `Read the file <path>. It has the full
+message.` A filled prompt of more than 20 lines also goes to a file.
+- The questions to the user start with a plain question that ends with "?". The details stay below it.
+- The implementer prompt has the red lessons: the first failing assertion, the Expect text as its message,
+  no `git add`, and no stray files.
+- The report counts tokens as input plus cache creation plus output. The cache reads show as a separate
+  number.
+- `plan check` has fewer false positives. A `Files:` line on an indented line under a step counts for that
+  step. The criterion IDs come from the Acceptance criteria part only. A path under the state dir counts as
+  existing.
+
 ## 0.31.0 - 2026-12-11
 
 ### Changed

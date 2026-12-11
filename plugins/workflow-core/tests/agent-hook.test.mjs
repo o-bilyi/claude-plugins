@@ -202,7 +202,7 @@ describe('agent-hook', () => {
 		assert.equal(rawRun(q), before);
 	});
 
-	test('A9: the usage of a transcript is recorded: tokens 1234 output 34, the gap between prompts not counted', () => {
+	test('A9: the usage of a transcript is recorded: tokens 334 output 34, the gap between prompts not counted', () => {
 		const p = begin();
 		nx(p);
 		const tag = `-${runOf(p).id.slice(0, 4)}`;
@@ -217,9 +217,9 @@ describe('agent-hook', () => {
 		);
 		assert.equal(r.status, 0, r.stderr);
 		const entry = runOf(p).agents?.[`implementer-T1${tag}`];
-		assert.ok(entry, 'tokens 1234 output 34');
-		assert.equal(entry.tokens, 1234, 'tokens 1234 output 34');
-		assert.equal(entry.output, 34, 'tokens 1234 output 34');
+		assert.ok(entry, 'tokens 334 output 34');
+		assert.equal(entry.tokens, 334, 'tokens 334 output 34');
+		assert.equal(entry.output, 34, 'tokens 334 output 34');
 		assert.equal(entry.seconds, 15);
 	});
 
@@ -229,7 +229,12 @@ describe('agent-hook', () => {
 		const tag = `-${runOf(p).id.slice(0, 4)}`;
 		changeRun(p, run => {
 			run.agents = {
-				[`implementer-T1${tag}`]: { seconds: 192, tokens: 412000, output: 6000 },
+				[`implementer-T1${tag}`]: {
+					seconds: 192,
+					tokens: 412000,
+					output: 6000,
+					cacheRead: 2000000,
+				},
 				[`reviewer${tag}`]: { seconds: 60, tokens: 8000, output: 1000 },
 			};
 		});
@@ -241,7 +246,7 @@ describe('agent-hook', () => {
 		assert.match(details, /## Agents/, '## Agents');
 		assert.match(
 			details,
-			new RegExp(`implementer-T1${tag} — 3m 12s — 412k tokens \\(6k output\\)`)
+			new RegExp(`implementer-T1${tag} — 3m 12s — 412k tokens \\(6k output, 2000k cache reads\\)`)
 		);
 		assert.match(details, /Total/);
 		const lines = readFileSync(join(stateDir(p), 'metrics.jsonl'), 'utf8')

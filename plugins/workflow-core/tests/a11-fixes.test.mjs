@@ -72,7 +72,7 @@ test('F5: a prompt names the plan file and does not repeat the plan text', () =>
 	assert.doesNotMatch(text(r), /## Acceptance criteria/);
 });
 
-test('F5: a message of more than 60 lines goes to a file, and the message names the file', () => {
+test('F5: a message goes to a file, and the message names the file', () => {
 	const p = begin({ config: MANY_ROUNDS });
 	nx(p);
 	for (let i = 0; i < 70; i++) writeFile(p.root, `tests/s${i}.test.mjs`, 'x\n');
@@ -83,8 +83,8 @@ test('F5: a message of more than 60 lines goes to a file, and the message names 
 	stubOutput(p, 't', many, 1);
 	const r = toReview(p);
 	expect(r, 'ACTION: message');
-	const file = text(r).match(
-		/The full text \(\d+ lines, with the output of each test\) is in (\S+)\. Read it\./
+	const file = (r.stdout + r.stderr).match(
+		/^Read the file (\S+)\. It has the full message\.$/m
 	)?.[1];
 	assert.ok(file && existsSync(file), text(r));
 	assert.match(readFileSync(file, 'utf8'), /error 69/);
