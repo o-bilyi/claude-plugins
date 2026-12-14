@@ -81,7 +81,8 @@ only. See [docs/extras.md](docs/extras.md).
    items (`## Items`). Each item gets a fresh implementer, a check run and a review, and the run waits for
    your "continue" after each item. In a tests-first run, the implementer first writes the tests and the empty stubs, and `red` proves that the
    tests fail. Later `red` runs replay the tests against the code of the first run. They must still fail
-   there. Then `red` runs them on the real code, where they must pass. The workflow stops and
+   there, when a test file changed. Then `red` runs them on the real code, where they must pass. For jest and vitest,
+   `red` is one batched run. `next` skips the checks when the diff did not change after a pass. The workflow stops and
    asks you in these cases:
    - the run has no more rounds;
    - an implementer reports a wrong finding of a reviewer;
@@ -89,6 +90,7 @@ only. See [docs/extras.md](docs/extras.md).
    - an implementer says that the correct fix changes the plan;
    - a test passes without the code, or no test runs for a criterion, after `red`;
    - the replay cannot run and a test file changed;
+   - the test run fails in the environment (`RED: environment`);
    - an implementer says that a test is wrong.
 
    You answer with `next decide <continue|accept|stop>`, and the main session sends your words.
@@ -108,7 +110,7 @@ JS/TS is first-class. The other languages are best-effort: the plugin works, but
 - **Test count of `red`:** it reads the count from vitest, jest and `node --test`. For another runner, it prints a warning, and it does not see a deleted or renamed test.
 - **Replay copy:** it links `node_modules`, `.venv` and `venv`. It does not link other build caches, so the copy can be slow.
 - **`scope` dependency files:** only `package.json`, `go.mod` and `requirements.txt`.
-- **Expect match:** for another runner, the match is on the whole output.
+- **Expect match:** for jest, vitest and `node --test`, the Expect text is a hint: a mismatch is a warning. For another runner, the match is on the whole output, and it must hold.
 
 ## More
 

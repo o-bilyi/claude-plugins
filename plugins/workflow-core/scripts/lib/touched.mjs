@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { normalizeTrigger } from './config.mjs';
@@ -102,4 +103,10 @@ export function unitFiles(model, touchedResult, name) {
 
 export function checkApplies(check, files) {
 	return !check.paths || files.some(f => matchesAny(f, check.paths.map(normalizeTrigger)));
+}
+
+// A hash of the touched files with their content: it changes when the diff changes.
+export function touchedKey(model) {
+	const entries = Object.values(touched(model).repos).flatMap(repo => repo.projectEntries);
+	return createHash('sha256').update(entries.sort().join('\n')).digest('hex');
 }

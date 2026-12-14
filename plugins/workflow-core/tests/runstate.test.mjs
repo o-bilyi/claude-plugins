@@ -380,7 +380,7 @@ describe('scope', () => {
 	test('planPaths takes backticked files and dirs, and not identifiers', () => {
 		assert.deepEqual(
 			planPaths(
-				'Edit `src/a.ts`, `./lib/` and `README.md` with `Array.isArray`; run `npm test` and `src/*.ts`.'
+				'Files: `src/a.ts`, `./lib/` and `README.md` with `Array.isArray`; run `npm test` and `src/*.ts`.'
 			),
 			{ paths: ['src/a.ts', 'lib/', 'README.md'], forbidden: [] }
 		);
@@ -415,10 +415,7 @@ describe('scope', () => {
 		});
 		for (const f of ['src/a.ts', 'src/b.ts', 'lib/c.ts', 'src/config.ts'])
 			writeFile(p.root, f, 'x\n');
-		const r = scopeOf(
-			p,
-			'Change `src/a.ts` and the files in `lib/`.\n## Out of scope\n- `src/config.ts`'
-		);
+		const r = scopeOf(p, 'Change `src/a.ts`.\nFiles: `lib/`\n## Out of scope\n- `src/config.ts`');
 		assert.equal(r.ok, false);
 		assert.deepEqual(r.extra, ['src/b.ts']);
 		assert.deepEqual(r.forbidden, ['src/config.ts']);

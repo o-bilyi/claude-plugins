@@ -22,31 +22,50 @@ export function asPath(raw) {
 
 // Splits a plan into the parts that name the work and the "Out of scope" part. The out-of-scope part
 // is a heading (`## Out of scope`) or a bold list item (`- **Out of scope:**`), up to the next part.
+// `work` has the lines of each work part, with the heading of the part.
 function planParts(text) {
 	const parts = { work: [], outOfScope: [] };
 	let current = 'work';
 	for (const line of text.split('\n')) {
-		if (HEADING.test(line)) current = OUT_OF_SCOPE.test(line) ? 'outOfScope' : 'work';
-		else if (BOLD_PART.test(line)) current = BOLD_OUT_OF_SCOPE.test(line) ? 'outOfScope' : 'work';
-		parts[current].push(line);
+		if (HEADING.test(line)) {
+			current = OUT_OF_SCOPE.test(line) ? 'outOfScope' : 'work';
+			if (current === 'work') parts.work.push([]);
+		} else if (BOLD_PART.test(line)) {
+			current = BOLD_OUT_OF_SCOPE.test(line) ? 'outOfScope' : 'work';
+		}
+		if (current === 'work') {
+			if (!parts.work.length) parts.work.push([]);
+			parts.work.at(-1).push(line);
+		} else parts.outOfScope.push(line);
 	}
-	return { work: parts.work.join('\n'), outOfScope: parts.outOfScope.join('\n') };
+	return { work: parts.work, outOfScope: parts.outOfScope.join('\n') };
 }
 
-function pathsIn(text) {
+const FILES_PART = /\bfiles\b/i;
+
+function pathsIn(text, { directories = true } = {}) {
 	const paths = new Set();
 	for (const m of text.matchAll(/`([^`\s]+)`/g)) {
 		const path = asPath(m[1]);
-		if (path) paths.add(path);
+		if (path && (directories || !path.endsWith('/'))) paths.add(path);
 	}
 	return [...paths];
+}
+
+// The paths of the work parts. A directory counts only on a `Files:` line or in a part whose heading
+// has the word "files".
+function workPaths(work) {
+	return work.flatMap(lines => {
+		const files = HEADING.test(lines[0]) && FILES_PART.test(lines[0]);
+		return lines.flatMap(line => pathsIn(line, { directories: files || /\bFiles:/.test(line) }));
+	});
 }
 
 // The paths that the plan names for the work, and the paths that its "Out of scope" part names and
 // the work does not.
 export function planPaths(text) {
 	const { work, outOfScope } = planParts(text);
-	const paths = pathsIn(work);
+	const paths = [...new Set(workPaths(work))];
 	return { paths, forbidden: pathsIn(outOfScope).filter(p => !paths.includes(p)) };
 }
 
@@ -65,7 +84,7 @@ const tokensIn = text => [...text.matchAll(/`([^`\n]+)`/g)].flatMap(m => depName
 // the plan: named in the work, named only in the out-of-scope part, or not named.
 function depScope(model, touchedResult, text) {
 	const { work, outOfScope } = planParts(text);
-	const named = new Set(tokensIn(work));
+	const named = new Set(tokensIn(work.flat().join('\n')));
 	const outside = new Set(tokensIn(outOfScope));
 	const deps = { planned: [], extra: [], forbidden: [] };
 	for (const [key, result] of Object.entries(touchedResult.repos)) {

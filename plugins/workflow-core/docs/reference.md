@@ -165,7 +165,12 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   dependency change that the plan does not name in backticks (`date-fns`), or that its out-of-scope
   part names. It changes a quick run to full mode when it touches more than one unit or three files, or
   changes a dependency.
-- `red` runs the `Command:` of the `## Tests first` part for each criterion. A full feature run is
+- `red` runs the `Command:` of the `## Tests first` part for each criterion. For jest and vitest, it
+  makes one batched run on the touched spec files, with all IDs in one pattern. The run uses `--json`
+  (vitest: `--reporter=json`), and the script reads the JSON. A `node --test` or pytest command with no test file gets the spec files.
+  For a runner with a count, the Expect text is a hint: a mismatch is a warning. A load error in
+  another file, or no readable JSON, prints `RED: environment` and `NEXT: ask`: it writes no red
+  state and uses no round. A full feature run is
   tests-first when `process.testsFirst` is not `off`. A bug run is always tests-first, in quick and in
   full mode: the criteria of the bug have `Expect:` lines. A bug plan with only "(manual)" criteria prints
   `RED: manual` and `NEXT: ask`: you do the steps before the fix and after it. The implementer first writes the tests and empty stubs. The first run
@@ -173,7 +178,10 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   each `(holds)` test to pass. It saves a snapshot commit in `refs/workflow-core/<runId>/red` through a
   temporary index, so the work tree, the index, `HEAD` and the branches do not change. It also keeps
   the hash of each test file, and lists the other touched files for the reviewer.
-  Later runs replay the current test files on a temporary git worktree of the snapshot. The copy links
+  Later runs replay the current test files on a temporary git worktree of the snapshot. This happens only
+  when a touched test file differs from the red state. Without a difference, only the real tree runs.
+  `next` also skips the checks, and `red` at the final check, when the diff did not change since the last
+  pass (`check: unchanged` in the events). The copy links
   `node_modules`, `.venv`, `venv`, `.pnp.cjs` and `.pnp.loader.mjs` at any depth. It does not link
   `dist`, `build` or `.next`. In the copy, each `Expect:` criterion must fail with its text and no load
   error, and each `(holds)` criterion must pass. On the real tree, each criterion must pass
@@ -184,7 +192,7 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   jest and `node --test`. At the first run, 0 tests prints `NEXT: fix`. Later, 0 tests prints
   `NEXT: ask`. For another runner, the script has no count and prints a warning.
   When the copy cannot run (a load error of a criterion, no snapshot or a worktree failure), the
-  script uses the hashes. With no changed test file, it prints the warning "cannot run the copy", and
+  script uses the hashes. With no changed test file but a new one, it prints the warning "cannot run the copy", and
   the real tree decides. With a changed test file, it prints `NEXT: ask` with the diff.
   The copy has no build. A test that imports a package from `dist` cannot load in the copy, so the
   script uses the hashes for it. The script always removes the worktree.

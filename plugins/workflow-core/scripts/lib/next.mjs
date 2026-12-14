@@ -32,7 +32,7 @@ import {
 } from './runstate.mjs';
 import { matchedReviewers, renderScope, scope } from './scope.mjs';
 import { testerResult } from './summary.mjs';
-import { touched } from './touched.mjs';
+import { touched, touchedKey } from './touched.mjs';
 
 const WC = fileURLToPath(new URL('../wc.mjs', import.meta.url));
 const SENT_TAGS = ['caused', 'unsure'];
@@ -87,8 +87,12 @@ const context = (model, config, dir) => ({
 // A message body goes to a file in the `messages` folder. The agent gets one line that names the file.
 // A filled prompt of more than LONG_PROMPT lines goes to a file too.
 const LONG_PROMPT = 20;
-function stash(c, run, name, text) {
-	const file = join(c.dir, 'messages', `${outerName(run, name)}-${(run.events ?? []).length}.md`);
+function stash(c, run, name, text, suffix = '') {
+	const file = join(
+		c.dir,
+		'messages',
+		`${outerName(run, name)}-${(run.events ?? []).length}${suffix}.md`
+	);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, text);
 	return file;
@@ -98,7 +102,7 @@ const brief = (c, run, name, text) =>
 
 function promptLine(c, run, name, prompt, label = outerName(run, name)) {
 	if (prompt.split('\n').length <= LONG_PROMPT) return prompt;
-	return `You are ${label}. Read the file ${stash(c, run, name, prompt)}. It has your full prompt.`;
+	return `You are ${label}. Read the file ${stash(c, run, name, prompt, '-prompt')}. It has your full prompt.`;
 }
 
 // `prompt` is a function of the run: the start is in the events before the prompt names the agent.
@@ -251,6 +255,9 @@ function startFresh(c, run) {
 	});
 }
 
+// The item of a check. A run with no items starts `final` after its first check, so all its checks are `final`.
+const checkItem = run => (inItems(run) ? run.item : 'final');
+
 // Runs the checks of the change and records the result as the tester result. `checkStartedAt` marks a
 // check that has no end: a next call that finds it asks the user and does not run the checks again.
 async function runTester(c, run) {
@@ -262,6 +269,13 @@ async function runTester(c, run) {
 			`The checks did not end. Did you run them by hand, so that the run can go on?\nNo result: the checks did not end. They started at ${run.checkStartedAt}, and they may take longer than the 600000 ms limit of one Bash call. Run \`node "${WC}" check --retry --report\` by hand and show the report to the user.`,
 			'a check that did not end could loop: the user decides'
 		);
+	}
+	const last = run.results?.tester;
+	const unchanged = run.checked?.key === touchedKey(c.model) && run.checked.item === checkItem(run);
+	if (last && !last.failures.some(f => SENT_TAGS.includes(f.tag)) && unchanged) {
+		addEvent(run, 'check', 'unchanged');
+		writeRun(c.dir, run);
+		return afterTester(c, run);
 	}
 	run.checkStartedAt = new Date().toISOString();
 	writeRun(c.dir, run);
@@ -276,6 +290,8 @@ async function runTester(c, run) {
 	const current = readRun(c.dir);
 	delete current.checkStartedAt;
 	current.results = { ...current.results, tester: testerResult(summary) };
+	if (summary.caused || summary.unsure) delete current.checked;
+	else current.checked = { key: touchedKey(c.model), item: checkItem(run) };
 	addEvent(current, 'check', summary.result);
 	writeRun(c.dir, current);
 	return afterTester(c, current);
@@ -332,7 +348,9 @@ function askStop(c, run, name) {
 }
 
 const redQuestion = red =>
-	`The new tests do not fail as the plan expects. Fix them, accept them, or stop?\n${renderRed(red)}`;
+	red.status === 'environment'
+		? `The test run failed in the environment, so the new tests did not run. Fix the environment and continue, or stop?\n${renderRed(red)}`
+		: `The new tests do not fail as the plan expects. Fix them, accept them, or stop?\n${renderRed(red)}`;
 
 // Runs `red` in a tests-first run. Returns the action of an ask or a fix round, or null when the tests
 // are as they must be.
@@ -526,7 +544,8 @@ function startLostReviewers(c, run) {
 
 // The check after the work of an item, or of the whole plan: `red` in a tests-first run, then the review.
 async function finalCheck(c, run) {
-	if (hasTests(c, run)) {
+	const kept = run.red?.status === 'green' && run.red.greenKey === touchedKey(c.model);
+	if (hasTests(c, run) && !kept) {
 		const gate = await redGate(
 			c,
 			'the tests do not hold at the final check',

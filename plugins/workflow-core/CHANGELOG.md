@@ -4,6 +4,26 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.33.2 - 2026-12-14
+
+### Changed
+
+- **`red` is one batched run for jest and vitest.** It runs the touched spec files once with `--json` (vitest:
+  `--reporter=json`), and reads one result for each criterion. A `node --test` or pytest command with no
+  test file gets the spec files.
+- **The Expect text is a hint** for jest, vitest and `node --test`: a mismatch is a warning. A runner without a
+  count still needs it.
+- **A failure of the environment asks.** A load error in a file that is not ours, or no JSON, prints
+  `RED: environment` and `NEXT: ask`, writes no red state and uses no round.
+- **The copy replay runs only when a touched test file differs** from the red state.
+- **`next` skips the checks and the final `red`** when the diff did not change since the last pass.
+
+### Fixed
+
+- **A fix prompt no longer overwrites its findings.** A long prompt goes to `<name>-<n>-prompt.md`.
+- **A directory in the plan counts for scope only** on a `Files:` line or in a part whose heading has the word
+  "files". Before, a directory in any prose line put all its files in the plan.
+
 ## 0.33.1 - 2026-12-11
 
 ### Fixed
