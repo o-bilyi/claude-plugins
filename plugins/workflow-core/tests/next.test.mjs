@@ -361,6 +361,7 @@ test('F4: a check failure at the final check goes to the fix stage', () => {
 	const p = begin({ config: MANY_ROUNDS });
 	answer(p, toReview(p), blockingFor);
 	failChecks(p);
+	writeFile(p.root, 'a.ts', 'export const x = 2;\n');
 	result(p, 'implementer-fix', impl());
 	expect(nx(p), 'implementer-fix');
 	assert.equal(runOf(p).stage, 'fix');

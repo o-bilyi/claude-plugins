@@ -321,8 +321,19 @@ After that report, `next` runs `red` instead of the checks. The first call needs
 with its text and no load error, and each `(holds)` test to pass. The Expect text must be in the
 failure text, not only in the test name, a stack frame or a code frame.
 
-Each criterion must run one or more tests. The script reads the count from the summary of vitest, jest and `node --test`. Zero tests
-prints `NEXT: fix`. For another runner, the script prints a warning.
+For a jest or vitest `Command:`, the first call is one batched run. The script replaces `{id}` with
+`(A1|A2|…)`, adds `--json --outputFile=<file>` (vitest: `--reporter=json`) and the touched spec files,
+and reads one result for each criterion from the JSON. A `node --test` or pytest command with no test
+file gets the spec files at the end of each per-criterion call. Other runners run as before.
+
+Each criterion must run one or more tests. The script reads the count from the JSON, or from the summary
+of vitest, jest and `node --test`. Zero tests prints `NEXT: fix`. For another runner, the script prints a
+warning. For a runner with a count, the Expect text is a hint. A failure without it is red, with the
+warning "the failure does not contain the Expect text". A runner without a count still needs the text.
+
+A load error in a spec file of the run prints `NEXT: fix`. A load error in another file, or a run with no
+readable JSON, prints `RED: environment` and `NEXT: ask`. It writes no red state and uses no round.
+`next decide continue` runs `red` again.
 
 A hash cannot tell a weaker test from a fixture fix, and it does not see a deleted test. Thus the
 script replays the tests. At the first call, it saves a snapshot commit of the work tree in
@@ -330,7 +341,9 @@ script replays the tests. At the first call, it saves a snapshot commit of the w
 the work tree, the index, `HEAD` and the branches do not change. The script also keeps the hash of
 each touched test file, and lists the other touched files, which the reviewer checks as stubs.
 
-After the final PASS of the checks, `red` runs again. It makes a temporary git worktree of the snapshot, copies
+After the final PASS of the checks, `red` runs again. The copy runs only when a touched test file
+differs from the red state (changed, deleted or new). Without a difference, only the real tree runs.
+`next` skips the checks and this call when the diff did not change since the last pass. It makes a temporary git worktree of the snapshot, copies
 the current test files into it, and removes the test files that are now deleted. It links the ignored
 dependency dirs (`node_modules`, `.venv`, `venv`, `.pnp.cjs`, `.pnp.loader.mjs`) at any depth. It does
 not link `dist`, `build` or `.next`.

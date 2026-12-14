@@ -112,7 +112,8 @@ The message `task` that follows, to the same implementer, asks for the code.
   it.
 - Do not run the tests. The main session runs `node "<wc>" red`.
 - The red step checks only the first failing assertion of each test. The Expect text of the criterion
-  must be the message of that assertion, not only the name of the test.
+  must be the message of that assertion, not only the name of the test. For jest, vitest and
+  `node --test`, the Expect text is a hint: a failure without it is a warning, not a stop.
 - Write no assertion that always passes.
 - If the code writes its output to a file, the test reads that file, not stdout.
 - After red, you can change a test file only when the test still fails without the code. The main

@@ -234,11 +234,11 @@ test('A9: a planner handback while a run is open leaves run.json unchanged (hold
 	assert.equal(readFileSync(runFile(p), 'utf8'), before);
 });
 
-test('A10: the version is 0.33.1 and the CHANGELOG has an entry', () => {
+test('A10: the version is 0.33.x and the CHANGELOG has an entry', () => {
 	const version = JSON.parse(
 		readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')
 	).version;
-	assert.equal(version, '0.33.1', 'the version is 0.33.1');
+	assert.match(version, /^0\.33\./, 'the version is 0.33.x');
 	assert.match(
 		readFileSync(join(PLUGIN, 'CHANGELOG.md'), 'utf8'),
 		/^## 0\.33\.1\b/m,

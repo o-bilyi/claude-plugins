@@ -193,6 +193,8 @@ test('A7: a copy that cannot run warns, the real tree decides; a changed test as
 	const unchanged = start({ tests });
 	writeFile(unchanged.root, 'dist/gen.mjs', files['dist/gen.mjs']);
 	wc(unchanged, ['red']);
+	// The copy runs only when a test file differs from the red state: a new test file is a difference.
+	writeFile(unchanged.root, 'tests/extra.test.mjs', '// extra\n');
 	writeFile(unchanged.root, 'src/sum.mjs', REAL);
 	const out = wc(unchanged, ['red']).stdout;
 	assert.ok(
@@ -235,13 +237,13 @@ test('A8: clearing a run keeps the snapshot refs of another run', () => {
 	assert.ok(refOf(p, other), 'refs: the ref of another run is gone');
 });
 
-test('A9: an Expect text only in the test name gives NEXT: fix with the Expect text reason', () => {
+test('A9: an Expect text only in the test name gives red with a warning', () => {
 	const named = testFile(["test('A1: boom adds', () => { assert.equal(sum(1, 2), 3); });"]);
 	const p = start({ tests: named });
 	const out = wc(p, ['red']).stdout;
 	assert.ok(
-		/NEXT: fix/.test(out) && /Expect text/.test(out),
-		`Expect text: expected NEXT: fix with the reason: ${out}`
+		/^RED: red\n/.test(out) && /warning: the failure does not contain the Expect text/.test(out),
+		`Expect text: expected RED: red with the warning: ${out}`
 	);
 });
 

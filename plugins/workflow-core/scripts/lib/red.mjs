@@ -1,21 +1,14 @@
-import { join, relative } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { batchCommand, batchRunner, readBatch } from './batch.mjs';
 import { isTestFile } from './coverage.mjs';
+import { LOAD_ERRORS } from './load-errors.mjs';
 import { criteria as planCriteria, testsFirst } from './plan.mjs';
 import { diffSince, snapshotTree, withCopy } from './replay.mjs';
 import { excerpt, runCommand } from './run.mjs';
 import { addEvent, readRun, snapshotRef, writeRun } from './runstate.mjs';
-import { touched } from './touched.mjs';
-
-// Output of a test run that fails because the test did not load or compile: Node, TypeScript, Python,
-// Go, Rust, vitest and jest. Such a failure does not show the missing code, so it is never the right one.
-const LOAD_ERRORS = [
-	/SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|does not provide an export named/,
-	/error TS\d+/,
-	/ImportError|ModuleNotFoundError|IndentationError/,
-	/\[build failed\]|: undefined: \w/,
-	/error\[E\d+\]/,
-	/Failed to resolve import|Failed to load url/,
-];
+import { shellQuote } from './shell.mjs';
+import { touched, touchedKey } from './touched.mjs';
 
 // The number of tests that ran, from the summary of vitest, jest or `node --test`; null for other output.
 // Skipped and todo tests did not run: a name filter that matches nothing skips every test and exits 0.
@@ -118,6 +111,53 @@ async function runAll(items, unit) {
 	return results;
 }
 
+// Whether the Expect text is in the failure text; a test with no Expect text always meets it.
+const meets = (expect, text) => !expect || text.toLowerCase().includes(expect.toLowerCase());
+
+// Runs the items in a unit. `batch` (`{ runner, template, files, outFile }`) is one jest or vitest run
+// for all items, read from its JSON file; without it each item has its own command. Returns the results,
+// or `{ environment, output }` when the batched run cannot be judged.
+async function runItems(items, unit, batch) {
+	if (!batch) return runAll(items, unit);
+	const { runner, template, files, outFile } = batch;
+	mkdirSync(dirname(outFile), { recursive: true });
+	rmSync(outFile, { force: true });
+	const ids = items.map(item => item.id);
+	const run = await runCommand(batchCommand(template, runner, ids, files, outFile), unit.path);
+	const read = readBatch(
+		existsSync(outFile) ? readFileSync(outFile, 'utf8') : '',
+		ids,
+		template,
+		files
+	);
+	if (read.environment) {
+		return {
+			environment: `the test run failed in the environment: ${read.environment}`,
+			output: excerpt(run.output, 'tail'),
+		};
+	}
+	return read.map((result, n) => ({
+		...result,
+		expectMet: meets(items[n].expect, result.failure),
+	}));
+}
+
+// The touched test files that exist in the unit dir, relative to it.
+function specFiles(model, unit, tests) {
+	return tests
+		.map(entry => join(model.root, pathOf(entry)))
+		.filter(file => existsSync(file))
+		.map(file => relative(unit.path, file))
+		.filter(file => !file.startsWith('..'));
+}
+
+// A `node --test` or pytest command with no test file gets the spec files.
+function withSpecs(command, files) {
+	const runs = /\bnode\b.*\s--test\b|\bpytest\b/.test(command);
+	if (!runs || !files.length || command.split(/\s+/).some(isTestFile)) return command;
+	return `${command} ${files.map(shellQuote).join(' ')}`;
+}
+
 const noTestProblem = (item, result) => noTest(result) && `${item.id}: ${NO_TEST}`;
 
 // What is wrong with a test run in the copy of the red state, or null.
@@ -127,15 +167,17 @@ function copyProblem(item, result) {
 	if (item.holds)
 		return result.passed ? null : `${item.id} is a (holds) test and fails on the red code`;
 	if (result.passed) return `${item.id} passes without the code`;
-	return result.expectMet ? null : `${item.id} fails on the red code without the Expect text`;
+	return result.expectMet || result.count !== null
+		? null
+		: `${item.id} fails on the red code without the Expect text`;
 }
 
 // Runs the items in a copy of the red state, with the current test files. `{ results }` or `{ error }`.
-async function runCopy(model, unit, commit, files, items) {
+async function runCopy(model, unit, commit, files, items, batch) {
 	const repo = model.repos[unit.repo];
 	try {
 		const results = await withCopy(repo.path, commit, files, dir =>
-			runAll(items, { ...unit, path: join(dir, relative(repo.path, unit.path)) })
+			runItems(items, { ...unit, path: join(dir, relative(repo.path, unit.path)) }, batch)
 		);
 		return { results };
 	} catch (error) {
@@ -145,13 +187,16 @@ async function runCopy(model, unit, commit, files, items) {
 
 // The green check of a red state (`state`: the kept hashes and snapshot commit of the red call). The
 // tests of `items` run in a copy of the red state first: each must still fail there, with its Expect
-// text, and each (holds) test must pass. Then they run in the real tree. When the copy cannot run, the
-// hashes decide: a changed test file asks, else the real tree decides. After `--accept` only the hashes
-// decide. Each test must run one or more tests. Returns `{ asked }` for a call that needs the user, else
-// `{ results, warning }`.
-async function replayCheck(model, unit, state, items, nowTests, ask) {
+// text, and each (holds) test must pass. The copy runs only when a test file differs from the red
+// state. Then they run in the real tree. When the copy cannot run, the hashes decide: a changed test
+// file asks, else the real tree decides. After `--accept` only the hashes decide. Each test must run
+// one or more tests. Returns `{ asked }` for a call that needs the user, else `{ results, warning }`.
+async function replayCheck(model, unit, state, items, nowTests, ask, batch) {
 	const repo = model.repos[unit.repo];
 	const changed = changedFiles(state.files, nowTests);
+	// `changed` has the test files that changed or are gone; `added` has the new ones.
+	const added = nowTests.some(entry => !state.files.includes(entry));
+	const differs = changed.length > 0 || added;
 	const files = [
 		...new Set(
 			[...state.files, ...nowTests].map(e => relative(repo.path, join(model.root, pathOf(e))))
@@ -169,11 +214,12 @@ async function replayCheck(model, unit, state, items, nowTests, ask) {
 
 	let cannot = null;
 	let inCopy = null;
-	if (!state.accepted) {
+	if (!state.accepted && differs) {
 		const copy = state.commit
-			? await runCopy(model, unit, state.commit, files, items)
+			? await runCopy(model, unit, state.commit, files, items, batch)
 			: { error: 'there is no snapshot of the red state' };
 		if (copy.error) cannot = copy.error;
+		else if (copy.results.environment) cannot = copy.results.environment;
 		else if (copy.results.some(r => !r.passed && r.loadError)) {
 			cannot = 'a test fails with a load error in the copy';
 		} else inCopy = copy.results;
@@ -189,7 +235,10 @@ async function replayCheck(model, unit, state, items, nowTests, ask) {
 		);
 	}
 
-	const results = await runAll(items, unit);
+	const results = await runItems(items, unit, batch);
+	if (results.environment) {
+		return { asked: ask('environment', results.environment, { output: results.output }) };
+	}
 	for (const [n, result] of results.entries()) {
 		const none = noTestProblem(items[n], result);
 		if (none) return stop(none);
@@ -200,7 +249,8 @@ async function replayCheck(model, unit, state, items, nowTests, ask) {
 	};
 }
 
-// Warns when no touched test file exists: the later check that the test files did not change has nothing to guard.
+// Warns when no touched test file exists: the later check that the test files did not change has
+// nothing to guard.
 function guardWarning(tests) {
 	return tests.length ? undefined : 'no touched test file to guard; the test-change check is off';
 }
@@ -227,9 +277,19 @@ function redProblem(criterion, result) {
 	if (result.passed) return 'the test passes before the code: it must fail';
 	if (result.loadError)
 		return 'the test fails with a load error: it does not reach the code under test';
-	if (!result.expectMet) return `the output does not contain the Expect text: ${criterion.expect}`;
+	if (!result.expectMet && result.count === null) {
+		return `the output does not contain the Expect text: ${criterion.expect}`;
+	}
 	return null;
 }
+
+// The note of a criterion that is red: a runner with a count only warns about a missing Expect text.
+const redNote = (item, result) =>
+	item.holds
+		? 'holds'
+		: result.expectMet
+			? 'fails with the Expect text'
+			: `fails (warning: the failure does not contain the Expect text: ${item.expect})`;
 
 // Runs the Tests first command once for each criterion of the plan, or of `item` (`{ criteria, unit,
 // command }` of an item; its unit and command replace those of the Tests first part). The first call
@@ -252,17 +312,23 @@ export async function runRed(model, dir, planText, { accept = false, item = null
 	const unit = unitOf(model, item?.unit ?? first.unit);
 	const command = item?.command ?? first.command;
 	const listed = item?.checks.length ? item.checks : first.criteria;
+	const runner = batchRunner(command);
+	const files = specFiles(model, unit, now.tests);
+	const batch =
+		runner && files.length
+			? { runner, template: command, files, outFile: join(dir, 'red-batch.json') }
+			: null;
 	const items = listed
 		.filter(c => (c.expect || c.holds) && (!item || item.criteria.includes(c.id)))
 		.map(c => ({
 			id: c.id,
-			command: command.replaceAll('{id}', c.id),
+			command: withSpecs(command.replaceAll('{id}', c.id), files),
 			expect: c.expect,
 			holds: c.holds,
 		}));
 
 	if (run.red) {
-		const check = await replayCheck(model, unit, run.red, items, now.tests, ask);
+		const check = await replayCheck(model, unit, run.red, items, now.tests, ask, batch);
 		if (check.asked) return check.asked;
 		const criteria = check.results.map(({ item, result }) => ({
 			id: item.id,
@@ -272,6 +338,7 @@ export async function runRed(model, dir, planText, { accept = false, item = null
 		}));
 		const ok = criteria.every(c => c.ok);
 		run.red.status = ok ? 'green' : 'still-failing';
+		if (ok) run.red.greenKey = touchedKey(model);
 		addEvent(run, 'red', run.red.status);
 		writeRun(dir, run);
 		return {
@@ -283,10 +350,13 @@ export async function runRed(model, dir, planText, { accept = false, item = null
 		};
 	}
 
-	const results = await runAll(items, unit);
+	const results = await runItems(items, unit, batch);
+	if (results.environment) {
+		return ask('environment', results.environment, { output: results.output });
+	}
 	const criteria = items.map((item, n) => {
 		const problem = redProblem(item, results[n]);
-		const note = problem ?? (item.holds ? 'holds' : 'fails with the Expect text');
+		const note = problem ?? redNote(item, results[n]);
 		return { id: item.id, ok: !problem, note, output: problem ? results[n].output : '' };
 	});
 	if (!criteria.every(c => c.ok)) {
@@ -324,6 +394,7 @@ export function renderRed(result) {
 			`Touched files that are not tests (the reviewer checks that they are stubs): ${result.other.join(', ')}`
 		);
 	}
+	if (result.output) lines.push(...result.output.split('\n').map(l => `    ${l}`));
 	if (result.warning) lines.push(`warning: ${result.warning}`);
 	lines.push(`NEXT: ${result.next}${result.reason ? ` (${result.reason})` : ''}`);
 	// After an ask, the diff of the test files since the red call.
