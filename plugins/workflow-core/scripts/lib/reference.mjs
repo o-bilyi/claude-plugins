@@ -5,7 +5,7 @@ import { withCopy } from './replay.mjs';
 import { runCommand, safeName } from './run.mjs';
 
 // The version of the cache entries: an entry of another version is run again.
-const FORMAT = 2;
+const FORMAT = 3;
 
 // The cached entry, or null when the file is missing or not valid JSON (a broken file is run again).
 function readCache(file) {

@@ -1,5 +1,6 @@
 import { join, relative } from 'node:path';
 import {
+	dependencyError,
 	MAX_LINES,
 	NO_LINK,
 	retagByReference,
@@ -113,14 +114,15 @@ function judge(check, result, ctx) {
 function judgeExitCode(check, result, { cwd, paths, dependent, scope }) {
 	if (result.code === 0) return { status: 'pass' };
 	const raw = excerpt(result.output, check.kind === 'test' ? 'tail' : 'head');
+	const dependency = dependencyError(result.output);
 	const failures =
 		check.kind === 'test'
 			? tagFailures(result.output, cwd, paths, dependent, scope.touched)
 			: [
 					{
 						spec: null,
-						tag: 'unsure',
-						reason: 'no parser',
+						tag: dependency ? 'environment' : 'unsure',
+						reason: dependency ?? 'no parser',
 						lines: raw.split('\n').slice(0, MAX_LINES),
 					},
 				];

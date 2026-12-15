@@ -49,19 +49,23 @@ the missing parts that it lists, show them to the user, and run the command agai
 Run `node "<wc>" next` with a Bash timeout of 600000 ms. Do its action, then run `next` again. Stop at `ACTION: report`
 or `ACTION: none`.
 
-Follow the action, not your own judgment. Run no `state` command except `state`, `state start`, `state clear` and `state progress`.
+Follow the action, not your own judgment. Run no `state` command except `state`, `state start`, `state clear`, `state progress` and `state request`.
+When the user asks for something that the plan does not cover, save it with `node "<wc>" state request -`
+(the request on stdin). The report lists it.
 
 - `ACTION: agent`: call the Agent tool with `AGENT` as `subagent_type`, `NAME` as `name`, `MODEL` as
   `model` when `MODEL` is there, and `PROMPT` as `prompt`.
 - `ACTION: agents`: do the same for each agent, all in one message, so that they run in parallel.
 - `ACTION: message`: send `MESSAGE` with SendMessage to `TO`.
-- `ACTION: clear`: tell the user to run /clear and type "continue". Then run `next`.
+- `ACTION: clear`: save the open user requests (see above), then tell the user to run /clear and type
+  "continue". Then run `next`.
 - `ACTION: wait`: wait for the named agents, then run `next`.
 - `ACTION: ask`: show the question with `say ask -`, and wait for the user. Then run
   `node "<wc>" next decide <fix|continue|accept|stop> -` with the user's words on stdin. `fix` (item ask
   only) starts a fix round; `stop` ends the run as `STOPPED (<n> of <m> items done)`.
 - `ACTION: report`: it holds the `say report` text. Show it as it is, with the path of the details. Do
   not commit, push or open PRs. Tell the user about `/workflow-core:commit`, `/workflow-core:pr` and `/workflow-core:docs`.
+  Then do the user requests that it lists.
 - `ACTION: none`: no run is open. Go to step 0 or step 2.
 
 The hooks record each report. The manual fallback is `node "<wc>" result <name> -`. If an agent asks

@@ -4,6 +4,22 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.34.1 - 2026-12-15
+
+### Fixed
+
+- **Environment failures start no round.** A test or lint run that fails because a package in
+  `node_modules` cannot load its own file (a sandbox rule hides it, or the install is broken) is tagged
+  `environment`, also in a touched spec. The result is FAIL with `, N environment`, and `next` asks the user
+  to fix the environment and continue, accept, or stop. Before, the failure was `caused` and wasted a fix round.
+- **Cut tsc unions.** `"a" | ... 3 more ... | "z"` shows different members in different runs. It becomes
+  `<union of N literals>`, so an error that is at the reference is not `caused`. The reference cache format is 3.
+
+### Added
+
+- **`state request -`** saves a user request that the plan does not cover. `ACTION: clear` says to save the
+  requests first, and the report lists them for the main session to do. Before, /clear lost them.
+
 ## 0.34.0 - 2026-12-15
 
 ### Changed
