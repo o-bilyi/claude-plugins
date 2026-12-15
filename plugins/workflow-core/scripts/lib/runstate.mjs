@@ -345,8 +345,28 @@ export function startItem(dir, model, id) {
 // The file of an item in the state dir.
 export const itemFile = (dir, item) => join(dir, ITEMS_DIR, item.file);
 
+// The current item of a run, as the plan describes it, or after a replan as its item file describes it:
+// null in a run without items and at `final`.
+export function runItem(dir, planText, run) {
+	const record = run.items?.find(i => i.id === run.item);
+	if (!record) return null;
+	const text = record.replanned ? readFileSync(itemFile(dir, record), 'utf8') : planText;
+	return itemsOf(text).find(i => i.id === run.item) ?? null;
+}
+
+// The parts of an item that decide its red result.
+const testsOf = item =>
+	item &&
+	JSON.stringify({
+		criteria: item.criteria,
+		checks: item.checks,
+		unit: item.unit,
+		command: item.command,
+	});
+
 // `item <In> --set -`: the new item file after a replan. The replan stage ends, and the next implementer
-// of the item starts again from the new file, with its own red state.
+// of the item starts again from the new file. A good red result stays when the new item has the same
+// criteria, Expect texts, unit and command: then the implementer writes the code, not the tests again.
 export function setItem(dir, id, text) {
 	const run = readRun(dir);
 	const item = run.items?.find(i => i.id === id);
@@ -354,17 +374,22 @@ export function setItem(dir, id, text) {
 	if (run.stage !== 'replan' || run.item !== id) {
 		throw new Error(`item --set: the run is not at the replan stage of ${id}`);
 	}
-	if (!itemsOf(text).some(i => i.id === id)) {
+	const fresh = itemsOf(text).find(i => i.id === id);
+	if (!fresh) {
 		throw new Error(
 			`item --set: the text has no item ${id}: its first line is \`# ${id} — <name>\``
 		);
 	}
-	writeFileSync(itemFile(dir, item), text.endsWith('\n') ? text : `${text}\n`);
+	// The planner edits the item file, so the old item is read from the same file.
+	const file = itemFile(dir, item);
+	const old = existsSync(file) ? itemsOf(readFileSync(file, 'utf8')).find(i => i.id === id) : null;
+	const keepRed = run.red?.status === 'red' && testsOf(old) === testsOf(fresh);
+	writeFileSync(file, text.endsWith('\n') ? text : `${text}\n`);
 	item.replanned = true;
 	delete run.stage;
 	delete run.replan;
-	delete run.red;
-	addEvent(run, 'item', `${id} replanned`);
+	if (!keepRed) delete run.red;
+	addEvent(run, 'item', `${id} replanned${keepRed ? ': the red result stays' : ''}`);
 	return writeRun(dir, run);
 }
 

@@ -4,6 +4,14 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.35.1 - 2026-12-15
+
+### Fixed
+
+- **`red` command.** `wc red` checks only the criteria of the current item, as `next` does. Before, the implementer saw the criteria of done and later items and asked for a plan change.
+- **Plan question.** A new choice `next decide keep -` keeps the plan: the words of the user go to the implementer, and no planner starts. `continue` still means "agree with the change".
+- **Replan.** When the new item file has the same criteria, Expect texts, unit and command, the good red result stays. The new implementer starts at the code stage and does not write the tests again.
+
 ## 0.35.0 - 2026-12-15
 
 ### Fixed

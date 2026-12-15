@@ -209,7 +209,7 @@ describe('contracts', () => {
 			'node "<wc>" state start --plan',
 			'state progress',
 			'node "<wc>" next',
-			'node "<wc>" next decide <fix|continue|accept|stop> -',
+			'node "<wc>" next decide <fix|keep|continue|accept|stop> -',
 			'node "<wc>" result <name> -',
 			'all in one message, so that they run in parallel',
 			'**quick mode**',
