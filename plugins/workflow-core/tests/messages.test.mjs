@@ -51,17 +51,6 @@ test('A3: more points than the limit fail; the config raises the limit', () => {
 	assert.equal(ok.status, 0, fail(ok, 'points'));
 });
 
-test('A4: a point over the word limit fails; inline code is one word', () => {
-	const r = say(project(), 'understand', { points: ['a file', words(21)], question: 'Which?' });
-	assert.equal(r.status, 1, fail(r, 'words'));
-	assert.match(out(r), /words: point 2 has 21 > 20/, fail(r, 'words'));
-	const code = say(project(), 'understand', {
-		points: [`${words(19)} \`a b c\``],
-		question: 'Which?',
-	});
-	assert.equal(code.status, 0, fail(code, 'words'));
-});
-
 test('A5: understand needs one question; a point has no "?"; report may have none', () => {
 	const none = say(project(), 'understand', { points: ['a file'] });
 	assert.equal(none.status, 1, fail(none, 'one question'));

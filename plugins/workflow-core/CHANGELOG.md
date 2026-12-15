@@ -4,6 +4,26 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.35.0 - 2026-12-15
+
+### Fixed
+
+- **Nested repo.** A run started in a nested git repo uses the config of the outer run (`ownerRoot`).
+- **Unknown repo key.** A step file check skips a `start` key that is not in `model.repos`.
+- **Tests report.** A tests-stage report needs no Item summary.
+- **Report.** A should-fix that a later pass replaced is not listed, and the Duplication found section holds only its own text.
+- **Progress.** `progress.md` marks the steps of a done item.
+- **Test names.** The ID can be anywhere in the full test name. The jest `-t` argument is removed, and the spec files run once.
+
+### Changed
+
+- **`red` in the tests stage.** The implementer runs `red` until `RED: red`. `next` uses the recorded red when the test files did not change.
+- **"No test ran".** Red with only "no test ran" goes back to the same implementer and uses no round (the third time does).
+- **Green.** A passed test check of the unit with an unchanged diff runs no test command again.
+- **Environment.** After an environment failure, the implementer prompt names the unit and says to run `red` and its tests with the sandbox off.
+- **Points.** The default limit is `points: 8`, and `doctor` warns about an old limit.
+- **Planner.** Each item has 3 or 4 criteria, and the test-name rule is the new one.
+
 ## 0.34.1 - 2026-12-15
 
 ### Fixed

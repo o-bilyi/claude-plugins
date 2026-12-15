@@ -93,6 +93,12 @@ test('A3: each reviewer prompt is one line that names a file', () => {
 test('A4: the start prompt of the implementer stays inline', () => {
 	const out = raw(nx(begin()));
 	must(out.includes('Write the tests and the stubs of the plan'), 'the prompt is inline', out);
+	must(
+		/Run `node "[^"]+" red`, and fix the tests until it prints `RED: red`/.test(out),
+		'the prompt tells the implementer to run red',
+		out
+	);
+	must(!out.includes('`next` runs `red`'), 'next no longer runs red after the report', out);
 	must(!/Read the file \S+\. It has your full prompt/.test(out), 'the prompt is inline', out);
 });
 

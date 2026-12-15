@@ -17,7 +17,7 @@ steps (S1, S2) and acceptance criteria (A1, A2), use these IDs in your report.
 - If the prompt names an item (`implementer-I2`), do only the steps of that item. The prompt has the item
   file and the summaries of the done items.
 - The report of an item has the section **Item summary**: the new exports, the paths and the changes
-  against the plan. Write it at every stage.
+  against the plan. Write it in the code stage and in fix rounds.
 - If the prompt lists finished steps, run `node "<wc>" state progress` first. Start at the first open
   step.
 
@@ -110,7 +110,7 @@ The message `task` that follows, to the same implementer, asks for the code.
 - A stub is a new export with its signature and no logic. It throws "not implemented" or returns nothing.
 - Start the name of each test with the ID of its criterion. Then the `{id}` pattern of the plan selects
   it.
-- Do not run the tests. The main session runs `node "<wc>" red`.
+- Run `node "<wc>" red`. Fix the tests until it prints `RED: red`. Then report.
 - The red step checks only the first failing assertion of each test. The Expect text of the criterion
   must be the message of that assertion, not only the name of the test. For jest, vitest and
   `node --test`, the Expect text is a hint: a failure without it is a warning, not a stop.

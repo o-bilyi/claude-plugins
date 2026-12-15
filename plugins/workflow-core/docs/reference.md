@@ -8,23 +8,23 @@ The config is `<project>/.claude/workflow.config.json`, v1. [design.md](design.m
 its appendix has one example for each project shape. A file without `"version": 1` is not valid. Run
 `/workflow-core:init` to write a new one.
 
-| Field                          | Default                        | Meaning                                                                                                                            |
-| ------------------------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `version`                      | required: `1`                  |                                                                                                                                    |
-| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`     | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                                                        |
-| `pr`                           | `{"titleFormat": "{summary}"}` | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)                                      |
-| `repos.<dir>`                  | –                              | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root)                                 |
-| `units.<name>` / `app`         | –                              | something checked on its own; `app` = a unit named `app` at `.`                                                                    |
-| `format`                       | –                              | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`                                             |
-| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`) | files that `{files}` / `{code}` expand from                                                                                        |
-| `process.maxRounds`            | `1`                            | opus rounds (each starts a new implementer) before the workflow stops and asks                                                     |
-| `process.testsFirst`           | `"full"`                       | `full`, `always` or `off`: feature runs in full mode write the tests first                                                         |
-| `process.preflight`            | `branchTicket: true`           | check the branch for the ticket                                                                                                    |
-| `planner.extraChecklist`       | `[]`                           | extra interview items                                                                                                              |
-| `guards`                       | –                              | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`                                   |
-| `docs`                         | – (off)                        | optional docs check; see [Docs](extras.md#docs)                                                                                    |
-| `writing`                      | `{"style": "plain"}`           | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules; `limits`: `{points, words}`, default 8 and 20 |
-| `models`                       | `{}`                           | agent name → model. `next` passes it to the Agent call                                                                             |
+| Field                          | Default                        | Meaning                                                                                                              |
+| ------------------------------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `version`                      | required: `1`                  |                                                                                                                      |
+| `baseBranch`, `prTarget`       | `origin/HEAD`, then `main`     | per repo; `repos.<dir>` overrides; `prTarget` falls back to the base branch                                          |
+| `pr`                           | `{"titleFormat": "{summary}"}` | `titleFormat` must contain `{summary}`; `{ticket}` requires `ticketPattern` (regex, any case)                        |
+| `repos.<dir>`                  | –                              | `baseBranch`, `prTarget`, `format` for one git repo (dir relative to the project root, `.` = root)                   |
+| `units.<name>` / `app`         | –                              | something checked on its own; `app` = a unit named `app` at `.`                                                      |
+| `format`                       | –                              | `command`, `extensions` (`["*"]` = all), `runFrom`: `root` (default), `repo` or `unit`                               |
+| `extensions.changed` / `.code` | JS/TS (+ `json` for `changed`) | files that `{files}` / `{code}` expand from                                                                          |
+| `process.maxRounds`            | `1`                            | opus rounds (each starts a new implementer) before the workflow stops and asks                                       |
+| `process.testsFirst`           | `"full"`                       | `full`, `always` or `off`: feature runs in full mode write the tests first                                           |
+| `process.preflight`            | `branchTicket: true`           | check the branch for the ticket                                                                                      |
+| `planner.extraChecklist`       | `[]`                           | extra interview items                                                                                                |
+| `guards`                       | –                              | `protectedPaths` `{glob, when?: "tracked", message}`, `blockedCommands` `{regex, cwd?, message}`                     |
+| `docs`                         | – (off)                        | optional docs check; see [Docs](extras.md#docs)                                                                      |
+| `writing`                      | `{"style": "plain"}`           | `style`: `plain` or `ste100`; `guide`: optional path to the project's writing rules; `limits`: `{points}`, default 8 |
+| `models`                       | `{}`                           | agent name → model. `next` passes it to the Agent call                                                               |
 
 **Unit:** these are the fields of a unit.
 
@@ -183,7 +183,8 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   part names. It changes a quick run to full mode when it touches more than one unit or three files, or
   changes a dependency.
 - `red` runs the `Command:` of the `## Tests first` part for each criterion. For jest and vitest, it
-  makes one batched run on the touched spec files, with all IDs in one pattern. The run uses `--json`
+  makes one batched run on the touched spec files, without the name filter of the command. The script
+  matches each criterion by its ID as a word anywhere in the full test name. The run uses `--json`
   (vitest: `--reporter=json`), and the script reads the JSON. A `node --test` or pytest command with no test file gets the spec files.
   For a runner with a count, the Expect text is a hint: a mismatch is a warning. A load error in
   another file, or no readable JSON, prints `RED: environment` and `NEXT: ask`: it writes no red

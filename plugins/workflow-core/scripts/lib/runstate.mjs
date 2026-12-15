@@ -4,13 +4,16 @@ import {
 	existsSync,
 	mkdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	statSync,
 	writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { ConfigError, loadConfig } from './config.mjs';
 import { commonGitPath, git } from './git.mjs';
 import { itemsOf, renderIndex, writeItems } from './items.mjs';
+import { buildModel } from './model.mjs';
 import { stepIds } from './plan.mjs';
 import { snapshotTree } from './replay.mjs';
 
@@ -57,6 +60,26 @@ export function metricsFile(model) {
 // The project's state directory: the root repo's, else the first repo's (sorted by key).
 export function projectState(model) {
 	return projectRepo(model)?.state ?? null;
+}
+
+// The nearest parent folder of `root` with the config whose open run has that folder as its root, else
+// null. A nested repo has its own state directory, so the run is found from the parent folders. A parent
+// folder with a broken config is skipped.
+export function ownerRoot(root) {
+	for (let dir = dirname(realpathSync(root)); dir !== dirname(dir); dir = dirname(dir)) {
+		let config;
+		try {
+			config = loadConfig(dir);
+		} catch (err) {
+			if (!(err instanceof ConfigError)) throw err;
+			continue;
+		}
+		if (!config) continue;
+		const model = buildModel(dir, config);
+		const run = readRun(projectState(model));
+		if (run.phase && run.phase !== 'done' && run.root === model.root) return model.root;
+	}
+	return null;
 }
 
 function projectRepo(model) {
@@ -227,6 +250,7 @@ export function startRun(dir, model, { mode, plan, planText, kind = 'feature', i
 		plan: plan ?? null,
 		items: items.map(({ id, name, file }) => ({ id, name, file, state: 'open', summary: null })),
 		branches: repoBranches(model),
+		root: model.root,
 		findings: [],
 		startedAt: new Date().toISOString(),
 	};
@@ -296,6 +320,7 @@ export function startItem(dir, model, id) {
 		run.roundsTotal = (run.roundsTotal ?? 0) + (run.round ?? 0);
 		run.round = 0;
 		run.extraRounds = 0;
+		run.freeTries = 0;
 		const last = (run.items ?? []).find(i => i.id === run.item);
 		if (item && last && run.red) {
 			last.red = run.red;
@@ -458,7 +483,9 @@ export function recordReview(dir, findings, maxRounds) {
 	const run = readRun(dir);
 	const pass = (run.pass ?? 0) + 1;
 	const round = run.round ?? 0;
-	const all = [...(run.findings ?? []), ...findings.map(f => ({ ...f, pass, round }))];
+	const item = run.item ?? null;
+	const older = (run.findings ?? []).map(f => (f.item === item ? { ...f, replaced: true } : f));
+	const all = [...older, ...findings.map(f => ({ ...f, pass, round, item }))];
 	const blocking = findings.filter(f => f.severity === 'blocking');
 	let next;
 	let reason;

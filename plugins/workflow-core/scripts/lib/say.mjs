@@ -4,14 +4,6 @@ import { DEFAULT_LIMITS } from './config.mjs';
 
 const KINDS = ['understand', 'ask', 'report'];
 
-// Inline code counts as one word.
-function countWords(text) {
-	return text
-		.replace(/`[^`]*`/g, 'CODE')
-		.split(/\s+/)
-		.filter(Boolean).length;
-}
-
 export function say(kind, message, limits = DEFAULT_LIMITS) {
 	if (message === null || typeof message !== 'object' || Array.isArray(message)) {
 		return { issues: ['message must be a JSON object'] };
@@ -30,13 +22,6 @@ export function say(kind, message, limits = DEFAULT_LIMITS) {
 	}
 	if (issues.length) return { issues };
 	if (points.length > limits.points) issues.push(`points: ${points.length} > ${limits.points}`);
-	points.forEach((p, i) => {
-		const count = countWords(p);
-		if (count > limits.words) issues.push(`words: point ${i + 1} has ${count} > ${limits.words}`);
-	});
-	if (question !== undefined && countWords(question) > limits.words) {
-		issues.push(`words: question has ${countWords(question)} > ${limits.words}`);
-	}
 	if (points.some(p => p.includes('?')) || (kind !== 'report' && !question)) {
 		issues.push('one question: put it in `question`, not in a point; understand and ask need one');
 	}

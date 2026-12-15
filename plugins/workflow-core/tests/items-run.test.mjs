@@ -19,6 +19,7 @@ import {
 	cleanFor,
 	answer,
 	decide,
+	GREEN,
 	impl,
 	ITEM_PLAN,
 	itemImpl,
@@ -170,6 +171,13 @@ test('A12: the item review prompt names the item start commit', () => {
 test('A13: an item report needs an Item summary section', () => {
 	const p = begin({ plan: ITEM_PLAN });
 	nx(p);
+	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
+	results(p, { A1: RED.A1, A2: RED.A2 });
+	result(p, 'implementer-I1', impl());
+	const code = nx(p);
+	ok(code, text(code).includes('write the code'), 'an item report needs an Item summary section');
+	writeFile(p.root, 'a.ts', 'export const x = 1;\n');
+	results(p, { A1: GREEN.A1, A2: GREEN.A2 });
 	const r = result(p, 'implementer-I1', impl());
 	ok(
 		r,

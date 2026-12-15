@@ -94,13 +94,18 @@ const HEADING = new RegExp(
 	'i'
 );
 
+// A heading or a bold label of another report section ends the current section.
+const OTHER_HEADING =
+	/^(?:[-*]\s+)?(?:#{1,6}\s|\*\*(?:Files changed|Diff trace|Dependency or lockfile changes|Fixed findings)\b)/i;
+
 // The sections of an implementer report: `**Steps**`, `## Steps` and `- **Steps**: text` all count.
 function sections(text) {
 	const found = {};
 	let current = null;
 	for (const line of text.split('\n')) {
 		const m = line.trim().match(HEADING);
-		if (m) {
+		if (!m && OTHER_HEADING.test(line.trim())) current = null;
+		else if (m) {
 			current = SECTIONS.find(s => s.toLowerCase() === m[1].toLowerCase());
 			found[current] = m[2] ? [m[2]] : [];
 		} else if (current && line.trim()) found[current].push(line.trim());
@@ -152,7 +157,7 @@ export function recordResult(dir, name, text) {
 				kind === 'reviewer'
 					? parseReview(text)
 					: parseImplementer(text, {
-							needsSummary: ITEM_AGENT.test(resolved),
+							needsSummary: ITEM_AGENT.test(resolved) && run.stage !== 'tests',
 							needsCause:
 								run.stage === 'tests' &&
 								run.kind === 'bug' &&

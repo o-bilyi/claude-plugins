@@ -6,8 +6,9 @@ description: Bug fix mode of the feature workflow - a test that shows the bug co
 # Bug fix
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/feature-workflow/SKILL.md` and follow it for a bug fix. Select quick
-mode or full mode by the rules of step 0. A bug run is a tests-first run. `next` runs `red`. It checks
-that the test fails before the fix and passes after it, and that the test does not become weaker.
+mode or full mode by the rules of step 0. A bug run is a tests-first run. The implementer runs `red` in the tests
+stage, and `next` runs it again only when the recorded red does not hold. It checks that the test fails
+before the fix and passes after it, and that the test does not become weaker.
 
 Find the steps that show the bug, the expected and the actual result, and the unit. The bug plan is a
 tests-first plan with these parts:
