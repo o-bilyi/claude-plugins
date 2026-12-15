@@ -31,6 +31,29 @@ const ENVIRONMENT = [
 	],
 ];
 
+// A package in node_modules that cannot load a file of its own: a sandbox rule hides the file, or the
+// install is broken. The change does not cause it, and no code round fixes it.
+const DEPENDENCY = [
+	/Cannot find module '([^']+)'[\s\S]{0,400}?Require stack:\s*-\s*(\S*\/node_modules\/\S+)/,
+	/Failed to load url (\S+)[^\n]*? in (\S*\/node_modules\/\S+)/,
+];
+
+// The package of a path in node_modules: `prop-types` or `@scope/name`.
+function packageOf(path) {
+	const parts = path.slice(path.lastIndexOf('/node_modules/') + 14).split('/');
+	return parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0];
+}
+
+// The reason of a dependency that cannot load, or null.
+export function dependencyError(text) {
+	for (const re of DEPENDENCY) {
+		const match = text.match(re);
+		if (match)
+			return `environment: ${packageOf(match[2])} cannot load ${match[1]} (a sandbox rule hides the file, or the install is broken)`;
+	}
+	return null;
+}
+
 const IMPORT =
 	/(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)/g;
 const REEXPORT = /export\s[^'"]*?from\s*['"]([^'"]+)['"]/g;
@@ -148,25 +171,29 @@ function touchedRead(spec, cwd, touched) {
 	return null;
 }
 
-// Tags the failing specs of a test run: `[{ spec, tag, reason, lines }]`. `output` is the full output,
+// Tags the failing specs of a test run: `[{ spec, tag, reason, lines }]`. A spec that fails because a
+// dependency cannot load is `environment`, also when the change touched it. `output` is the full output,
 // `cwd` the unit directory, `paths` the touched paths relative to it, `project` the absolute touched
 // paths of the whole project.
 export function tagFailures(output, cwd, paths, dependent, project = []) {
 	const touched = new Set([...paths.map(p => resolve(cwd, p)), ...project]);
 	const specs = failingSpecs(output, cwd);
 	if (specs.length === 0) {
+		const dependency = dependencyError(output);
 		const environment = environmentReason(output);
 		return [
 			{
 				spec: null,
-				tag: environment ? 'pre-existing' : 'unsure',
-				reason: environment ?? 'no spec file in the output',
+				tag: dependency ? 'environment' : environment ? 'pre-existing' : 'unsure',
+				reason: dependency ?? environment ?? 'no spec file in the output',
 				lines: keep(output.split('\n').reverse()).reverse(),
 			},
 		];
 	}
 	return specs.map(({ spec, lines }) => {
 		const tag = (name, reason) => ({ spec, tag: name, reason, lines: specLines(lines) });
+		const dependency = dependencyError(lines.join('\n'));
+		if (dependency) return tag('environment', dependency);
 		if (touched.has(resolve(cwd, spec))) return tag('caused', 'touched spec');
 		const environment = environmentReason(lines.join('\n'));
 		if (environment) return tag('pre-existing', environment);

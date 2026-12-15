@@ -343,6 +343,21 @@ export function setItem(dir, id, text) {
 	return writeRun(dir, run);
 }
 
+// A request of the user that the plan does not cover, for example "write manual test cases after".
+// It is kept in the run, so that /clear does not lose it, and the report lists it.
+export function addRequest(dir, text) {
+	const request = text.trim().replace(/\n/g, '; ');
+	if (!request) throw new Error('state request needs text on stdin');
+	const run = readRun(dir);
+	if (!run.phase) throw new Error('state request needs a run');
+	addEvent(run, 'request', request);
+	return writeRun(dir, run);
+}
+
+// The requests of the user in a run, in order.
+export const requestsOf = run =>
+	(run.events ?? []).filter(e => e.type === 'request').map(e => e.text);
+
 export function addNote(dir, text) {
 	const note = text.trim().replace(/\n/g, '; ');
 	if (!note) throw new Error('state note needs text on stdin');

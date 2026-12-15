@@ -103,7 +103,7 @@ export function buildReport(c, run, result) {
 			`Size: +${size.added} -${size.deleted} in ${size.files.length} files${estimate ? `, estimate ${estimate}` : ''}.`,
 			found.ok ? 'Scope: all files are in the plan.' : 'Scope: some files are outside the plan.',
 			tester
-				? `Tests: ${tester.result}, ${tester.caused} caused, ${tester.unsure} unsure, ${tester.preExisting ?? 0} pre-existing.`
+				? `Tests: ${tester.result}, ${tester.caused} caused, ${tester.unsure} unsure, ${tester.preExisting ?? 0} pre-existing${tester.environment ? `, ${tester.environment} environment` : ''}.`
 				: 'Tests: no tester result.',
 			`${redLine}.`,
 			`${review}.`,

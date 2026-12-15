@@ -116,21 +116,21 @@ test('A2: the reference keys have no wc-copy path when TMPDIR is a symlink', () 
 	}
 });
 
-test('A3: a cache without format runs again and is written with format 2', () => {
+test('A3: a cache without format runs again and is written with format 3', () => {
 	const p = openRun();
 	const tmp = process.env.TMPDIR ?? '/tmp';
 	check(p, tmp);
 	assert.equal(copyRuns(p), 1, 'a cache without format runs again');
 	const [file] = cacheFiles(p);
 	const cache = JSON.parse(readFileSync(file, 'utf8'));
-	assert.equal(cache.format, 2, 'a cache without format runs again');
+	assert.equal(cache.format, 3, 'a cache without format runs again');
 	delete cache.format;
 	writeFileSync(file, JSON.stringify(cache));
 	check(p, tmp);
 	assert.equal(copyRuns(p), 2, 'a cache without format runs again');
 	assert.equal(
 		JSON.parse(readFileSync(file, 'utf8')).format,
-		2,
+		3,
 		'a cache without format runs again'
 	);
 });

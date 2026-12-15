@@ -10,11 +10,25 @@ const OXLINT_LINE = /^(.+?):(\d+):(\d+): (.*) \[(?:Warning|Error|Advice)(?:\/(.+
 const OXLINT_SUMMARY = /^\d+ problems?$/;
 const NO_FILE = '-';
 
-const UNION = /"(?:[^"\\]|\\.)*"(?: \| "(?:[^"\\]|\\.)*")+/g;
+const LITERAL = '"(?:[^"\\\\]|\\\\.)*"';
+const MORE = '\\.\\.\\. (\\d+) more \\.\\.\\.';
+const MEMBER = `(?:${LITERAL}|${MORE})`;
+const UNION = new RegExp(`${MEMBER}(?: \\| ${MEMBER})+`, 'g');
+const MORE_ALL = new RegExp(MORE, 'g');
 
-// tsc prints the members of a union of literals in an order that changes between runs.
-const sortUnions = message =>
-	message.replace(UNION, union => union.split(' | ').sort().join(' | '));
+// tsc prints the members of a union of literals in an order that changes between runs. A long union is
+// cut to some members and `... N more ...`, and which members show depends on that order too: such a
+// union becomes `<union of K literals>`.
+function sortUnion(union) {
+	if (!union.includes('"')) return union;
+	const members = union.split(' | ');
+	const hidden = [...union.matchAll(MORE_ALL)];
+	if (!hidden.length) return members.sort().join(' | ');
+	const shown = members.length - hidden.length;
+	const total = hidden.reduce((sum, m) => sum + Number(m[1]), shown);
+	return `<union of ${total} literals>`;
+}
+const sortUnions = message => message.replace(UNION, sortUnion);
 const squeeze = s => s.replace(/\s+/g, ' ').trim();
 const unreadable = reason => ({ ok: false, reason });
 const done = lines => ({ ok: true, lines: lines.map(squeeze) });

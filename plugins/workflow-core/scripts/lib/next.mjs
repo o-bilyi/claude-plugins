@@ -25,6 +25,7 @@ import {
 	readPlan,
 	readRun,
 	recordReview,
+	requestsOf,
 	snapshotRef,
 	startItem,
 	switchMode,
@@ -37,6 +38,8 @@ import { touched, touchedKey } from './touched.mjs';
 
 const WC = fileURLToPath(new URL('../wc.mjs', import.meta.url));
 const SENT_TAGS = ['caused', 'unsure'];
+// The tags of failures that make the checks run again after the next change.
+const OPEN_TAGS = [...SENT_TAGS, 'environment'];
 const ANSWERS = ['continue', 'accept', 'stop'];
 const CHOICES = ['fix', ...ANSWERS];
 const MEANS = {
@@ -53,6 +56,7 @@ const VALID = {
 	test: ['continue', 'stop'],
 	finding: ['continue', 'stop'],
 	check: ['continue', 'stop'],
+	environment: ANSWERS,
 	cause: ['continue', 'stop'],
 	item: ['fix', 'continue', 'stop'],
 	red: ANSWERS,
@@ -283,7 +287,7 @@ async function runTester(c, run) {
 	}
 	const last = run.results?.tester;
 	const unchanged = run.checked?.key === touchedKey(c.model) && run.checked.item === checkItem(run);
-	if (last && !last.failures.some(f => SENT_TAGS.includes(f.tag)) && unchanged) {
+	if (last && !last.failures.some(f => OPEN_TAGS.includes(f.tag)) && unchanged) {
 		addEvent(run, 'check', 'unchanged');
 		writeRun(c.dir, run);
 		return afterTester(c, run);
@@ -301,7 +305,7 @@ async function runTester(c, run) {
 	const current = readRun(c.dir);
 	delete current.checkStartedAt;
 	current.results = { ...current.results, tester: testerResult(summary) };
-	if (summary.caused || summary.unsure) delete current.checked;
+	if (summary.caused || summary.unsure || summary.environment) delete current.checked;
 	else current.checked = { key: touchedKey(c.model), item: checkItem(run) };
 	addEvent(current, 'check', summary.result);
 	writeRun(c.dir, current);
@@ -406,6 +410,16 @@ function afterImplementer(c, run) {
 }
 
 async function afterTester(c, run) {
+	const environment = run.results.tester.failures.filter(f => f.tag === 'environment');
+	if (environment.length) {
+		return ask(
+			c,
+			run,
+			'environment',
+			`Some checks did not run: a dependency cannot load. Fix the environment and continue, accept, or stop?\n${environment.map(f => f.line).join('\n')}\nTo fix: allow the file in the sandbox (/sandbox), run \`next\` outside the sandbox, or install the dependencies again. "continue" runs the checks again.`,
+			'no code round can fix the environment: the user decides'
+		);
+	}
 	const lines = run.results.tester.failures.filter(f => SENT_TAGS.includes(f.tag)).map(f => f.line);
 	const stage = run.item === 'final' ? 'fix' : 'task';
 	if (lines.length) {
@@ -663,11 +677,15 @@ function toReport(c, run, result) {
 	delete run.ask;
 	Object.assign(run, { phase: 'report', result });
 	writeRun(c.dir, run);
+	const requests = requestsOf(run);
+	const todo = requests.length
+		? `\n\nUser requests (do each one now, after you show the report):\n${requests.map(r => `- ${r}`).join('\n')}`
+		: '';
 	return show(
 		'report',
 		{ RESULT: result },
 		'the run is finished',
-		`${buildReport(c, run, result)}\n\nShow this report to the user.`
+		`${buildReport(c, run, result)}\n\nShow this report to the user.${todo}`
 	);
 }
 
@@ -809,7 +827,7 @@ function proceed(c, run, fresh) {
 				'clear',
 				{},
 				'the plan is approved: a clean session saves context',
-				'Tell the user to run /clear, then type "continue". The run goes on from disk.'
+				`First save each request of the user that the plan does not cover (for example "write manual test cases after"): run \`node "${WC}" state request -\` once for each, with the request on stdin. /clear loses what is not saved. Then tell the user to run /clear, then type "continue". The run goes on from disk.`
 			);
 		}
 		return runPreflight(c);

@@ -125,6 +125,19 @@ package), else `pre-existing`. The tags are in `tags` of the check.
 Tests have no reference counts. A test check runs `run` when a touched file matches `fullWhen`. If not, it runs
 `related`, and if there is no `related`, it runs `run`.
 
+tsc prints a union of string literals in an order that changes between runs. The parser sorts its members.
+A long union that tsc cuts (`"a" | ... 3 more ... | "z"`) becomes `<union of 5 literals>`. The reference
+cache has format 3, so older cache files run again.
+
+**Environment failures.** Sometimes a package in `node_modules` cannot load a file of its own. The output
+then shows `Cannot find module` with a `node_modules` require stack, or vitest
+`Failed to load url ... in .../node_modules/...`. The script tags such a test spec, or such a check without
+a parser, `environment`, also when the spec is touched. A sandbox rule that hides the file (for example
+`**/*secret*` and `prop-types/lib/ReactPropTypesSecret.js`) or a broken install causes it.
+
+Such a check did not run, so the result is FAIL with `, N environment`. `next` starts no round: it asks the
+user to fix the environment and continue (the checks run again), accept, or stop.
+
 **Run state and metrics.** `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one
 repo. They go in the state dir of the root repo. In a workspace, they go in the state dir of the first
 repo, by name. `/workflow-core:learn` reads the metrics.
@@ -161,6 +174,10 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   pass and the events with their times. A new session reads it with `state progress`.
 - `state step <Sn> done` records a step. The implementer runs it after each step. `next decide` records the words of the user as a note. Each of these
   commands adds an event.
+- `state request -` saves a request of the user that the plan does not cover (for example "write manual
+  test cases after"), with the text on stdin. `ACTION: clear` tells the main session to save them first,
+  so /clear does not lose them. The report action lists them under "User requests", and the main session
+  does each one after it shows the report.
 - The scope check also reads the touched `package.json`, `go.mod` and `requirements.txt`. It lists each
   dependency change that the plan does not name in backticks (`date-fns`), or that its out-of-scope
   part names. It changes a quick run to full mode when it touches more than one unit or three files, or
@@ -306,6 +323,7 @@ Run `node scripts/wc.mjs <command> [--json]` from any dir in the project. `CLAUD
 | `state start [quick\|full] [--plan <file\|->]`                             | starts a run after the approval of the plan                                                                                                                                                                                                                                                                                                                                                  |
 | `state step <Sn> done`                                                     | records a step of the plan as done, prints `NEXT:` with the next step of the task (exit 2: not a step of the plan)                                                                                                                                                                                                                                                                           |
 | `state progress [--json]`                                                  | the ledger: done steps, next step, current item, open blocking findings                                                                                                                                                                                                                                                                                                                      |
+| `state request -`                                                          | saves a request of the user that the plan does not cover (text on stdin); the report lists it                                                                                                                                                                                                                                                                                                |
 | `next [--fresh]`                                                           | the next action of the run (`ACTION:`, `WHY:`); `--fresh` starts a new agent when the agent of a message is lost; exit 1: an old run                                                                                                                                                                                                                                                         |
 | `next decide <fix\|continue\|accept\|stop> -`                              | records the decision of the user at an `ACTION: ask` (his words on stdin); exit 2: a wrong choice; exit 1: no open question                                                                                                                                                                                                                                                                  |
 | `result <agent name> -`                                                    | records the report of an agent (on stdin); exit 1 with the expected tail on a broken format; exit 0 with no run; exit 1 outside a project (use `--root <project>`)                                                                                                                                                                                                                           |

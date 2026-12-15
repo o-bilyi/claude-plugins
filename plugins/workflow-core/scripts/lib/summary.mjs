@@ -1,13 +1,18 @@
 import { ICON } from './check.mjs';
 
-const COUNTER = { caused: 'caused', unsure: 'unsure', 'pre-existing': 'preExisting' };
+const COUNTER = {
+	caused: 'caused',
+	unsure: 'unsure',
+	environment: 'environment',
+	'pre-existing': 'preExisting',
+};
 
-// The counts of a check report by the tester rules: `{ caused, unsure, preExisting, flaky, failures,
-// result }`. `failures` are the items of `## Failures`: `{ tag, unit, check, ... }`. A parser line has
+// The counts of a check report by the tester rules: `{ caused, unsure, environment, preExisting,
+// flaky, failures, result }`. `failures` are the items of `## Failures`: `{ tag, unit, check, ... }`. A parser line has
 // `line`, a raw failure has `spec` and `lines`. A raw `unsure` failure of a test check that passed on
 // retry is flaky. A line of a dependent unit without a reference is never caused.
 export function summarize(report) {
-	const sum = { caused: 0, unsure: 0, preExisting: 0, flaky: [], failures: [] };
+	const sum = { caused: 0, unsure: 0, environment: 0, preExisting: 0, flaky: [], failures: [] };
 	const add = (item, tag) => {
 		sum[COUNTER[tag]]++;
 		if (tag !== 'pre-existing' || item.spec !== undefined) sum.failures.push({ ...item, tag });
@@ -43,10 +48,12 @@ export function summarize(report) {
 			}
 		}
 	}
-	const { caused, unsure, preExisting } = sum;
+	const { caused, unsure, environment, preExisting } = sum;
+	// A check that failed in the environment did not run: the result cannot be PASS.
+	const env = environment ? `, ${environment} environment` : '';
 	sum.result =
-		caused || unsure
-			? `RESULT: FAIL (${caused} caused, ${unsure} unsure, ${preExisting} pre-existing)`
+		caused || unsure || environment
+			? `RESULT: FAIL (${caused} caused, ${unsure} unsure, ${preExisting} pre-existing${env})`
 			: 'RESULT: PASS';
 	return sum;
 }
@@ -90,13 +97,14 @@ export function renderReport(summary, report) {
 
 // The tester result of a run, from the summary of a check report (`summary.report` is its text).
 export function testerResult(summary) {
-	const { caused, unsure, preExisting } = summary;
+	const { caused, unsure, environment = 0, preExisting } = summary;
 	return {
 		kind: 'tester',
 		at: new Date().toISOString(),
-		result: caused || unsure ? 'FAIL' : 'PASS',
+		result: caused || unsure || environment ? 'FAIL' : 'PASS',
 		caused,
 		unsure,
+		environment,
 		preExisting,
 		table: summary.report
 			.split('\n')

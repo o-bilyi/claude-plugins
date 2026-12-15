@@ -25,6 +25,7 @@ import { saveDetails } from './lib/report.mjs';
 import { recordResult } from './lib/result.mjs';
 import { say } from './lib/say.mjs';
 import {
+	addRequest,
 	clearRun,
 	markStep,
 	progress,
@@ -54,7 +55,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   docs [--staged]
   state | state clear
   state start [quick|full] [--plan <file|->] | state step <Sn> done
-  state progress
+  state progress | state request -   (a request of the user that the plan does not cover, on stdin)
   next [--fresh] | next decide <fix|continue|accept|stop> -   (the words of the user on stdin)
   item <In> --set -   (the new item file after a replan, on stdin)
   result <agent name> -   (the report of the agent on stdin)
@@ -436,6 +437,13 @@ export async function main(rawArgv) {
 				print(result, json, () =>
 					result.itemNext ? `NEXT: ${result.itemNext}` : 'NEXT: all steps of the item are done'
 				);
+				return 0;
+			}
+			if (action === 'request') {
+				if (rest[0] !== '-')
+					throw new UsageError('usage: state request -   (the request on stdin)');
+				addRequest(dir, readInput('-'));
+				print({}, json, () => 'Request saved: the report lists it.');
 				return 0;
 			}
 			if (action === 'progress') {
