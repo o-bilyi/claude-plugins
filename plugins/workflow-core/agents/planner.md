@@ -145,6 +145,8 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
 - **Minimal scope:** only the code that the task needs. No options, parameters, abstractions or extension
   points for later. No new code where a change to existing code is enough. Minimal does not mean less
   than the steps and the acceptance criteria. Keep the validation, the edge cases and the tests.
+- **Concrete steps:** a step names one concrete change for each file, with its `Files:` part. Do not
+  write a step like "rewrite against the ACs". A file that needs no change is not in the plan.
 - **Acceptance criteria** with the IDs A1, A2 and so on: examples of an input and its expected result or
   behavior, from the interview. Give one or more for each step. The work is complete when all of them are
   true. Each criterion needs a test, except a criterion with "(manual)" after its ID: write that only

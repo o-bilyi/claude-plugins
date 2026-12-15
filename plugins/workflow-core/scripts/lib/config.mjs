@@ -1,10 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { toplevel } from './git.mjs';
 import { PARSER_NAMES } from './parsers.mjs';
 
 export const CONFIG_PATH = '.claude/workflow.config.json';
 export const MISSING_MESSAGE = `No ${CONFIG_PATH} found. Run /workflow-core:init to create one.`;
+// What the main session does without a config: `doctor` and `next` print it, so the SKILL need not.
+export const NO_CONFIG_STEPS = [
+	'Without a config: tell the user about /workflow-core:init. To go on without it, use only `writing` and `result`.',
+	'Ask about dirty files and never switch branches. Start workflow-core:implementer, then workflow-core:reviewer,',
+	'each with the plan and the path of wc.mjs. Send each finding back, at most 3 rounds. Then write the report by hand.',
+].join(' ');
 export const DEFAULT_CHANGED_EXTENSIONS = [
 	'ts',
 	'tsx',
@@ -74,9 +80,18 @@ function collector() {
 	return { errors, check, fail };
 }
 
-// The project root: `--root`, else the Claude project dir, else the git top level of the working dir.
+// The project root: `--root`, else the nearest dir from the Claude project dir (or the working dir) up
+// that has the config, else the Claude project dir, else the git top level of the working dir.
 export function findRoot(override) {
-	return override || process.env.CLAUDE_PROJECT_DIR || toplevel(process.cwd()) || process.cwd();
+	if (override) return override;
+	let dir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+	for (;;) {
+		if (existsSync(join(dir, CONFIG_PATH))) return dir;
+		const parent = dirname(dir);
+		if (parent === dir) break;
+		dir = parent;
+	}
+	return process.env.CLAUDE_PROJECT_DIR || toplevel(process.cwd()) || process.cwd();
 }
 
 // True when `root` is a project: it is the top level of a git repo or it has a config.
@@ -269,7 +284,7 @@ function validateGuards(g, check) {
 
 function validateProcess(p, check) {
 	if (!check(isObject(p), 'process must be an object')) p = {};
-	const maxRounds = p.maxRounds ?? 3;
+	const maxRounds = p.maxRounds ?? 1;
 	check(
 		Number.isInteger(maxRounds) && maxRounds > 0,
 		'process.maxRounds must be a positive integer'

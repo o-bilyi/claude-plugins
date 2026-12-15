@@ -71,12 +71,13 @@ export const CLEAN = review('none', 'REVIEW: CLEAN');
 const B1 = '- B1 [correctness] a.ts:1 — it breaks — a call fails — fix it';
 export const BLOCKING = review(B1, 'REVIEW: BLOCKING (1)');
 
-export function begin({ plan: planText = plan(), config = CONFIG } = {}) {
+export function begin({ plan: planText = plan(), config = CONFIG, clear = true } = {}) {
 	const p = createProject({
 		config,
 		files: { 'a.ts': '', 'runner.sh': RUNNER, 'check.sh': CHECK_SH },
 	});
 	wc(p, ['state', 'start', '--plan', '-'], planText);
+	if (clear) wc(p, ['next'], '');
 	return p;
 }
 
@@ -146,8 +147,15 @@ export const SUMMARY_I1 = 'Exports parse() in a.ts';
 export const itemImpl = (summary = SUMMARY_I1, extra = '') =>
 	impl(`${extra}\n\n**Item summary**\n${summary}`);
 
-// I1 is done and reviewed clean. Returns the output of the next action (the item ask).
-export function toItemAsk(p) {
+export const SHOULD = CLEAN.replace(
+	'## Should fix\nnone',
+	'## Should fix\n- F1 [correctness] a.ts:1 — it is odd — a call may fail — fix it'
+);
+export const shouldFor = name => (isReviewer(name) ? SHOULD : CLEAN);
+
+// I1 is done and reviewed. Returns the output of the next action: the item ask when the reviewers give
+// should-fix findings (the default), the start of I2 when `reportOf` gives clean reports.
+export function toItemAsk(p, reportOf = shouldFor) {
 	nx(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
 	results(p, { A1: RED.A1, A2: RED.A2 });
@@ -156,7 +164,7 @@ export function toItemAsk(p) {
 	writeFile(p.root, 'a.ts', 'export const x = 1;\n');
 	results(p, { A1: GREEN.A1, A2: GREEN.A2 });
 	result(p, 'implementer-I1', itemImpl());
-	return answer(p, nx(p), cleanFor);
+	return answer(p, nx(p), reportOf);
 }
 
 // The user says "continue" at the item ask. Returns the output of the start of the next item.

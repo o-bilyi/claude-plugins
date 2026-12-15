@@ -96,3 +96,13 @@ export async function withCopy(repo, commit, testFiles, fn) {
 		rmSync(copy, { recursive: true, force: true });
 	}
 }
+
+// The repo-relative paths that differ between `commit` and the work tree, also for untracked files.
+export function changedSince(repo, commit) {
+	return withTempIndex(env => {
+		if (git(repo, ['read-tree', commit], { env }) === null) return [];
+		git(repo, ['add', '-A'], { env });
+		const out = git(repo, ['diff', '--cached', '--name-only', '-z', commit], { env });
+		return (out ?? '').split('\0').filter(Boolean);
+	});
+}

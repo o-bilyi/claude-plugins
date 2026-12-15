@@ -231,6 +231,11 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 		if (item.unit && !model.units[item.unit]) {
 			add(`the item ${item.id} has the unit ${item.unit}, which is not a unit of the config`);
 		}
+		for (const step of item.steps) {
+			if (!/\bFiles:/.test(step.text) && /`[^`\s]+`/.test(step.text)) {
+				add(`the step ${step.id} of the item ${item.id} needs a \`Files:\` part with the paths`);
+			}
+		}
 		if (item.command && !item.command.includes('{id}')) {
 			add(`the item ${item.id} needs a \`Command:\` line with \`{id}\``);
 		}

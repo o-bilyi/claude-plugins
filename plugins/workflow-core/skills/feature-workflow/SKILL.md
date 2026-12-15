@@ -15,10 +15,7 @@ Send each message to the user through `node "<wc>" say <understand|ask|report> -
 
 ## 0. Start
 
-1. Run `node "<wc>" doctor`.
-   - Exit 2 (config not valid): show the stderr and stop.
-   - Exit 3 (no config): tell the user about `/workflow-core:init`. Then see "Without a config".
-   - Exit 0: tell the user about each problem.
+1. Run `node "<wc>" doctor`, and do what it prints.
 2. Run `node "<wc>" writing` once. Write the plan, the questions and the report by the rules that it
    prints.
 3. Run `node "<wc>" state`. If it shows a run that is not `done`, run `node "<wc>" next`. An old run
@@ -27,12 +24,6 @@ Send each message to the user through `node "<wc>" say <understand|ask|report> -
 5. Select the mode. Use **quick mode** for one unit and three files or fewer, with no contract, data,
    security or dependency change. Use **full mode** for all other tasks.
 6. Select the kind: `Kind: bug` for a bug fix, `Kind: feature` for all other tasks.
-
-### Without a config
-
-`next` exits 3. Use only `writing` and `result`. Ask about dirty files and never switch branches. Start
-`workflow-core:implementer`, then `workflow-core:reviewer`, each with the plan and the `<wc>` path. Send each
-finding back, at most 3 rounds. Then write the report by hand.
 
 ## 1. Plan
 
@@ -63,12 +54,12 @@ Follow the action, not your own judgment. Run no `state` command except `state`,
 - `ACTION: agent`: call the Agent tool with `AGENT` as `subagent_type`, `NAME` as `name`, `MODEL` as
   `model` when `MODEL` is there, and `PROMPT` as `prompt`.
 - `ACTION: agents`: do the same for each agent, all in one message, so that they run in parallel.
-- `ACTION: message`: send `MESSAGE` with SendMessage to `TO`. If that agent is gone, run
-  `node "<wc>" next --fresh`. It prints a start action for a new agent.
+- `ACTION: message`: send `MESSAGE` with SendMessage to `TO`.
+- `ACTION: clear`: tell the user to run /clear and type "continue". Then run `next`.
 - `ACTION: wait`: wait for the named agents, then run `next`.
 - `ACTION: ask`: show the question with `say ask -`, and wait for the user. Then run
-  `node "<wc>" next decide <continue|accept|stop> -` with the words of the user on stdin. The item ask (kind `item`) names the next item: "continue" is
-  `continue`, and `stop` ends the run as `STOPPED (<n> of <m> items done)`.
+  `node "<wc>" next decide <fix|continue|accept|stop> -` with the user's words on stdin. `fix` (item ask
+  only) starts a fix round; `stop` ends the run as `STOPPED (<n> of <m> items done)`.
 - `ACTION: report`: it holds the `say report` text. Show it as it is, with the path of the details. Do
   not commit, push or open PRs. Tell the user about `/workflow-core:commit`, `/workflow-core:pr` and `/workflow-core:docs`.
 - `ACTION: none`: no run is open. Go to step 0 or step 2.

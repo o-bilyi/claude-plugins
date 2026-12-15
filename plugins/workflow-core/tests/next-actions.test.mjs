@@ -107,7 +107,7 @@ test('A7: a message has no result command', () => {
 	results(p, { A1: ['ok', 0], A2: ['ok', 0], A3: ['ok', 0] });
 	result(p, 'implementer', impl());
 	const r = nx(p);
-	expect(r, 'ACTION: message');
+	expect(r, 'ACTION: agent');
 	assert.doesNotMatch(text(r), /result implementer/);
 });
 
@@ -126,7 +126,7 @@ test('A11: the prompt of the implementer has no result command', () => {
 
 test('A15: after the code, next runs every check, and its failures go to the implementer', () => {
 	const next = toFailure(begin());
-	expect(next, 'ACTION: message');
+	expect(next, 'ACTION: agent');
 	expect(next, 'boom');
 });
 
@@ -138,6 +138,7 @@ test('A16: agent names carry a tag of the run, so two runs in one session have d
 	assert.match(first, /^implementer-[0-9a-f]{4}$/);
 	wc(p, ['state', 'clear']);
 	wc(p, ['state', 'start', '--plan', '-'], plan());
+	nx(p);
 	const second = nameOf(nx(p));
 	assert.notEqual(second, first);
 });

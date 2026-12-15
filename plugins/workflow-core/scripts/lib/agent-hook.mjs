@@ -47,3 +47,21 @@ export function handbackReport(file) {
 	}
 	return report;
 }
+
+// The `error` and `apiError` of the last assistant entry of a transcript that ends in an API error, or null.
+// A line that is not JSON (a cut line) is skipped.
+export function apiError(file) {
+	if (!file || !existsSync(file)) return null;
+	const last = readFileSync(file, 'utf8')
+		.split('\n')
+		.filter(Boolean)
+		.flatMap(line => {
+			try {
+				return [JSON.parse(line)];
+			} catch {
+				return [];
+			}
+		})
+		.findLast(entry => entry.type === 'assistant');
+	return last?.isApiErrorMessage ? { error: last.error, apiError: last.apiError } : null;
+}

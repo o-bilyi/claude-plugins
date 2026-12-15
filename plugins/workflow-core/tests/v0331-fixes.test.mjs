@@ -206,6 +206,7 @@ test('A7: state start moves the planner usage into the run', () => {
 test('A8: the planner is in ## Agents and in the metrics totals', () => {
 	const p = afterPlanner(CONFIG, { 'check.sh': 'exit 0\n' });
 	wc(p, ['state', 'start', '--plan', '-'], plan());
+	nx(p);
 	toReview(p);
 	wc(p, ['result', 'reviewer', '-'], CLEAN);
 	wc(p, ['result', 'style', '-'], CLEAN);
@@ -238,7 +239,7 @@ test('A10: the version is 0.33.x and the CHANGELOG has an entry', () => {
 	const version = JSON.parse(
 		readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')
 	).version;
-	assert.match(version, /^0\.33\./, 'the version is 0.33.x');
+	assert.match(version, /^0\.3[34]\./, 'the version is 0.33.x or 0.34.x');
 	assert.match(
 		readFileSync(join(PLUGIN, 'CHANGELOG.md'), 'utf8'),
 		/^## 0\.33\.1\b/m,

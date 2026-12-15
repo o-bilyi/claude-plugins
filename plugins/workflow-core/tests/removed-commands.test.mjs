@@ -63,7 +63,7 @@ test('A2: USAGE names no removed command', () => {
 
 test('A3: the kept commands still work', () => {
 	const p = createProject({ config: APP });
-	assert.equal(wc(p, ['get', 'process.maxRounds']).stdout.trim(), '3');
+	assert.equal(wc(p, ['get', 'process.maxRounds']).stdout.trim(), '1');
 	for (const args of [['state'], ['state', 'clear'], ['state', 'progress'], ['metrics']]) {
 		assert.equal(wc(p, args).status, 0, args.join(' '));
 	}

@@ -209,6 +209,7 @@ export function start(text = plan(), { config = APP, tests = true, message } = {
 	const p = createProject({ config, files: { 'a.ts': '', 'runner.sh': RUNNER } });
 	const r = wc(p, ['state', 'start', '--plan', '-'], text);
 	assert.equal(r.status, 0, message ?? r.stdout + r.stderr);
+	wc(p, ['next'], '');
 	if (tests) writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
 	writeFile(p.root, 'a.ts', 'export const stub = 1;\n');
 	return p;

@@ -190,13 +190,13 @@ and `next` reads it from `run.json`.
    one time for each run. It runs no check.
 4. **Implement.** A plan for two or more units has an `## Items` part (the planner proposes it for one unit, and the user confirms). Without items, `next` starts one `implementer` for the whole plan. In a tests-first run, its first prompt asks for the tests and the empty stubs only.
 
-   After `red`, `next` sends "write the code" to the same agent. The implementer runs `state step <Sn> done` after each step. In the fix rounds, `next` sends a message to the same agent. Then `next` runs the checks, and after each fix round. A bug fix is a tests-first run: the implementer writes the test first, and `red` runs after it.
+   After `red`, `next` sends "write the code" to the same agent. The implementer runs `state step <Sn> done` after each step. In the fix rounds, `next` starts a new implementer (opus after the first round). Then `next` runs the checks, and after each fix round. A bug fix is a tests-first run: the implementer writes the test first, and `red` runs after it.
 
    **Item mode.** An item is one part of a big ticket that leaves the repo green (the planner orders the items expand, migrate, contract). For each item, `next` starts a fresh `implementer-I<n>`. It gets the item file and the summaries of the done items, not the whole plan.
 
    The implementer ends its report with an `**Item summary**` (new exports, paths, changes against the plan). In a tests-first run, `red` checks only the criteria of the item. Then come the checks and the review of the diff since the item start ref.
 
-   After that, `next` asks the user (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. The run waits for `continue`. `stop` ends the run as `STOPPED (<done> of <all> items done)`, not FAIL.
+   After that, `next` asks the user (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. A clean item goes on with no ask. With should-fix findings the run waits for `fix`, `continue` or `stop`. `stop` ends the run as `STOPPED (<done> of <all> items done)`, not FAIL.
 
    After the last item, `next` runs the checks of all units and the scope check against the item files, and prints the report. It starts no review.
 
@@ -233,7 +233,7 @@ and `next` reads it from `run.json`.
    `F1`, `F2` and so on. Each one also has a category. `result` records the findings with the name of the
    reviewer, for example `reviewer B1`. When all results are in, `next` records the pass.
    "Should fix" findings go in the report and never start a round. A fresh `implementer-fix` gets the
-   blocking findings. Later review rounds go to it with a message.
+   blocking findings. Later review rounds start a new implementer.
 9. **Loop.** `caused` or `unsure` failures go to the implementer, then the checks run again. A
    `BLOCKING` review goes to the implementer, then the checks and the reviewers run again. `next` counts
    the rounds, and `process.maxRounds` alone ends a loop. `next` asks the user in these cases:

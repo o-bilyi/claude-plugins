@@ -334,6 +334,7 @@ test('A12: a long fix prompt goes to a -prompt file; the findings file keeps the
 	const started = wc(p, ['state', 'start', '--plan', '-'], plan({ mode: 'quick', tests: false }));
 	assert.equal(started.status, 0, started.stdout + started.stderr);
 	nx(p);
+	nx(p);
 	writeFile(p.root, 'a/a.ts', 'export const x = 1;\n');
 	result(p, 'implementer', impl());
 	const first = answer(p, nx(p), blockingFor);

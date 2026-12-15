@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { fileURLToPath } from 'node:url';
 import { findRoot, loadConfig } from './lib/config.mjs';
 import { git } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
@@ -11,6 +12,8 @@ import {
 	repoBranches,
 } from './lib/runstate.mjs';
 import { touched } from './lib/touched.mjs';
+
+const WC = fileURLToPath(new URL('./wc.mjs', import.meta.url));
 
 function main() {
 	const root = findRoot();
@@ -48,7 +51,7 @@ function main() {
 			? ` on another branch (${other.map(([key, b]) => `${key}: ${b}`).join(', ')})`
 			: '';
 		console.log(
-			`workflow run in progress${where}: mode=${run.mode ?? '?'}${run.kind === 'bug' ? ' kind=bug' : ''} phase=${run.phase}${round}${plan}${done}${item} (run wc.mjs next to continue it, or wc.mjs state clear; ledger ${progressFile(dir)})`
+			`workflow run in progress${where}: mode=${run.mode ?? '?'}${run.kind === 'bug' ? ' kind=bug' : ''} phase=${run.phase}${round}${plan}${done}${item} (to continue, use \`workflow-core:feature-workflow\` step 3: run \`node "${WC}" next\`; or run wc.mjs state clear; ledger ${progressFile(dir)})`
 		);
 	}
 }
