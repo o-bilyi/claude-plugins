@@ -26,6 +26,7 @@ import {
 	readRun,
 	recordReview,
 	requestsOf,
+	runItem,
 	snapshotRef,
 	startItem,
 	switchMode,
@@ -41,18 +42,26 @@ const SENT_TAGS = ['caused', 'unsure'];
 // The tags of failures that make the checks run again after the next change.
 const OPEN_TAGS = [...SENT_TAGS, 'environment'];
 const ANSWERS = ['continue', 'accept', 'stop'];
-const CHOICES = ['fix', ...ANSWERS];
+const CHOICES = ['fix', 'keep', ...ANSWERS];
 const MEANS = {
 	fix: 'fix: at an item question, fix the findings of the item in the same item',
 	continue:
 		'continue: go on; your words go to the agent, with one more round when the rounds are used',
+	keep: 'keep: at a plan question, keep the plan as it is; your words go to the implementer',
 	accept: 'accept: end the run as ACCEPTED (at a red question: accept the changed tests)',
 	stop: 'stop: end the run as FAIL (at an item question: as STOPPED, with the items that are done)',
+};
+// The meaning of a choice that is different at one kind of question.
+const MEANS_OF = {
+	plan: {
+		continue:
+			'continue: the user agrees with the change: the planner writes a new item from the reason and the words of the user',
+	},
 };
 // The choices that fit each kind of question.
 const VALID = {
 	preflight: ['continue', 'stop'],
-	plan: ['continue', 'stop'],
+	plan: ['continue', 'keep', 'stop'],
 	test: ['continue', 'stop'],
 	finding: ['continue', 'stop'],
 	check: ['continue', 'stop'],
@@ -153,7 +162,8 @@ function showAsk(run) {
 		[
 			'Show the question to the user. Then run one of these, with the words of the user on stdin:',
 			...VALID[run.ask.kind].map(
-				choice => `- node "${WC}" next decide ${choice} -   (${MEANS[choice]})`
+				choice =>
+					`- node "${WC}" next decide ${choice} -   (${(MEANS_OF[run.ask.kind] ?? MEANS)[choice] ?? MEANS[choice]})`
 			),
 		].join('\n')
 	);
@@ -183,14 +193,8 @@ const promptBase = (c, run) => ({
 const inItems = run => Boolean(run.items?.length);
 const itemRecord = run => run.items?.find(i => i.id === run.item);
 
-// The item of the run that is current, as the plan describes it, or after a replan as its item file
-// describes it: null in a run without items and at `final`.
-function currentItem(c, run) {
-	if (!inItems(run)) return null;
-	const record = itemRecord(run);
-	const text = record?.replanned ? readFileSync(itemFile(c.dir, record), 'utf8') : c.plan;
-	return itemsOf(text).find(i => i.id === run.item) ?? null;
-}
+// The item of the run that is current: null in a run without items and at `final`.
+const currentItem = (c, run) => (inItems(run) ? runItem(c.dir, c.plan, run) : null);
 
 const summaries = run =>
 	run.items
@@ -225,7 +229,7 @@ function implementerPrompt(c, run) {
 	const job =
 		run.stage === 'tests'
 			? `Write the tests and the stubs of ${what}: tests and stubs only, no other code. A stub has its signature and no logic. Run \`node "${WC}" red\`, and fix the tests until it prints \`RED: red\`. Then report: \`next\` sends you a message to write the code.`
-			: `Implement ${what}.${item ? ' Your report has the section **Item summary**.' : ''}`;
+			: `${redKept(run) ? `The tests of ${what} are written, and \`red\` showed that they fail as they must. Do not change the tests. ` : ''}Implement ${what}.${item ? ' Your report has the section **Item summary**.' : ''}`;
 	const read = item
 		? `The item file is \`${itemFile(c.dir, itemRecord(run))}\`. Read it first: it is your item. The summaries of the done items:\n\n${summaries(run)}`
 		: `The plan file is \`${planPath(c.dir)}\`. Read it first: it is the plan of the run.`;
@@ -245,13 +249,16 @@ function implementerPrompt(c, run) {
 const fixPrompt = (c, run, findings) =>
 	`${fill('implementer-fix', { ...promptBase(c, run), name: outerName(run, FIX), findings })}${sandboxNotes(run)}`;
 
+// After a replan with the same tests, the red result of the item stays: the tests stage is done.
+const redKept = run => run.red?.status === 'red';
+
 function startImplementer(c, id) {
 	if (id) startItem(c.dir, c.model, id);
 	const run = readRun(c.dir);
 	return sendAgent(c, run, {
 		agent: 'implementer',
 		name: implementerName(id),
-		stage: hasTests(c, run) ? 'tests' : 'task',
+		stage: hasTests(c, run) && !redKept(run) ? 'tests' : 'task',
 		why: id ? `item ${id} of the plan starts` : 'the plan has no items: it is one task',
 		prompt: r => implementerPrompt(c, r),
 	});
@@ -965,7 +972,7 @@ export async function decide(model, config, choice, words) {
 		writeRun(dir, run);
 		return round(c, run, `${resume.text}\n\nUser decision: ${words}`, resume.why, resume.stage);
 	}
-	if (kind === 'plan' && inItems(run)) {
+	if (kind === 'plan' && choice === 'continue' && inItems(run)) {
 		run.replan = { reason: question.split('\n').slice(1).join('\n'), words };
 		return startReplan(c, run);
 	}
@@ -974,8 +981,11 @@ export async function decide(model, config, choice, words) {
 		return sendMessage(c, run, {
 			name,
 			stage: run.stage,
-			why: 'the user decided on the question of the implementer',
-			text: `User decision: ${words}`,
+			why:
+				choice === 'keep'
+					? 'the user keeps the plan: the implementer goes on with the item as it is'
+					: 'the user decided on the question of the implementer',
+			text: `User decision: ${choice === 'keep' ? 'keep the plan as it is. ' : ''}${words}`,
 		});
 	}
 	if (kind === 'api') {

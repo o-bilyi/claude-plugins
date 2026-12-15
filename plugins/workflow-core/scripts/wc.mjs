@@ -39,6 +39,7 @@ import {
 	renderMetrics,
 	renderProgress,
 	renderRun,
+	runItem,
 	setItem,
 	startRun,
 	summarizeMetrics,
@@ -58,7 +59,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   state | state clear
   state start [quick|full] [--plan <file|->] | state step <Sn> done
   state progress | state request -   (a request of the user that the plan does not cover, on stdin)
-  next [--fresh] | next decide <fix|continue|accept|stop> -   (the words of the user on stdin)
+  next [--fresh] | next decide <fix|keep|continue|accept|stop> -   (the words of the user on stdin)
   item <In> --set -   (the new item file after a replan, on stdin)
   result <agent name> -   (the report of the agent on stdin)
   metrics
@@ -404,7 +405,9 @@ export async function main(rawArgv) {
 				);
 				return 2;
 			}
-			const result = await runRed(model, dir, text, { accept });
+			// The current item scopes the run, as in `next`: its criteria, unit and command.
+			const item = run.items?.length ? runItem(dir, text, run) : null;
+			const result = await runRed(model, dir, text, { accept, item });
 			print(result, json, () => renderRed(result));
 			return result.ok ? 0 : 1;
 		},
