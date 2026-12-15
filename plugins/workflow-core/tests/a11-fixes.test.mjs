@@ -82,10 +82,8 @@ test('F5: a message goes to a file, and the message names the file', () => {
 	).join('');
 	stubOutput(p, 't', many, 1);
 	const r = toReview(p);
-	expect(r, 'ACTION: message');
-	const file = (r.stdout + r.stderr).match(
-		/^Read the file (\S+)\. It has the full message\.$/m
-	)?.[1];
+	expect(r, 'ACTION: agent');
+	const file = text(r).match(/^Read the file (\S+)\. It has the full message\.$/m)?.[1];
 	assert.ok(file && existsSync(file), text(r));
 	assert.match(readFileSync(file, 'utf8'), /error 69/);
 });

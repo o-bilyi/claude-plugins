@@ -49,9 +49,11 @@ function toWrongTest(p) {
 	return nx(p);
 }
 
-test('A1: a message body is one Read line, and the file has the round text', () => {
+test('A1: the open message of a round is one Read line, and the file has the round text', () => {
 	const out = raw(toFailure(begin()));
-	const line = lineAfter(out, 'MESSAGE');
+	const prompt = out.match(/Read the file (\S+)\. It has your full prompt\./)?.[1];
+	const line =
+		readFileSync(prompt, 'utf8').match(/^The open message for you:\n\n(.*)$/m)?.[1] ?? '';
 	must(readLine.test(line), 'message body is one Read line', out);
 	const file = line.match(readLine)[1];
 	must(

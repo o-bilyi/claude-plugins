@@ -99,7 +99,7 @@ test('A6: red with NEXT: fix makes next count a round and message the implemente
 	results(p, GREEN);
 	result(p, 'implementer', impl());
 	const r = nx(p);
-	expect(r, 'ACTION: message');
+	expect(r, 'ACTION: agent');
 	expect(r, 'implementer');
 	expect(r, 'the test passes before the code');
 	assert.equal(r.status, 0);
@@ -165,7 +165,7 @@ test('A13: a blocking finding starts implementer-fix, then messages it; no findi
 	const retest = nx(p);
 	expect(retest, 'ACTION: agents');
 	const again = answer(p, retest, blockingFor);
-	expect(again, 'ACTION: message');
+	expect(again, 'ACTION: agent');
 	expect(again, 'implementer-fix');
 
 	const q = begin();
@@ -181,7 +181,7 @@ test('A15: no round left asks; continue gives one more round; result takes an ag
 	assert.equal(byType.status, 0, text(byType));
 	expect(asked, 'ACTION: ask');
 	const more = decide(p, 'continue', 'try once more');
-	expect(more, 'ACTION: message');
+	expect(more, 'ACTION: agent');
 	assert.match(text(wc(p, ['state'])), /try once more/);
 
 	const q = begin({
@@ -282,7 +282,7 @@ test('A19: removed commands exit 2 with the usage; no planChanges; three passes 
 		result(p, 'implementer-fix', impl());
 		out = answer(p, nx(p), blockingFor);
 	}
-	expect(out, 'ACTION: message');
+	expect(out, 'ACTION: agent');
 	assert.doesNotMatch(text(out), /ACTION: ask/);
 
 	const q = begin();
@@ -294,7 +294,7 @@ test('A20: a message names --fresh, and next --fresh starts a new agent with the
 	const p = begin();
 	nx(p);
 	writeFile(p.root, 'tests/a.test.mjs', 'the tests\n');
-	results(p, GREEN);
+	results(p, RED);
 	wc(p, ['state', 'step', 'S1', 'done']);
 	result(p, 'implementer', impl());
 	const message = nx(p);
@@ -302,7 +302,7 @@ test('A20: a message names --fresh, and next --fresh starts a new agent with the
 	const fresh = nx(p, '--fresh');
 	expect(fresh, 'ACTION: agent');
 	expect(fresh, 'S1');
-	expect(fresh, 'the test passes before the code');
+	expect(fresh, 'write the code');
 });
 
 test('A20: next --fresh restarts a lost implementer and reviewer, not only a message target', () => {
@@ -319,12 +319,14 @@ test('A20: next --fresh restarts a lost implementer and reviewer, not only a mes
 	assert.deepEqual(names(lost), names(rev));
 });
 
-test('A22: result without a config exits 0 and records nothing; the SKILL has a no-config loop', () => {
+test('A22: result without a config exits 0 and records nothing; doctor prints the no-config loop', () => {
 	const r = wc(createProject(), ['result', 'implementer', '-'], 'x');
 	expect(r, 'nothing recorded');
 	assert.equal(r.status, 0);
-	const skill = readFileSync(join(PLUGIN, 'skills/feature-workflow/SKILL.md'), 'utf8');
-	assert.match(skill, /3 rounds/);
+	const d = wc(createProject(), ['doctor']);
+	assert.equal(d.status, 3);
+	assert.match(d.stderr, /\/workflow-core:init/);
+	assert.match(d.stderr, /3 rounds/);
 });
 
 test('F1: the words of the user reach the implementer after a Stop, and a round resume', () => {
@@ -382,6 +384,7 @@ test('F7: a branch ticket that differs from the ticket of the plan makes preflig
 	const p = createProject({ config, files: { 'a.ts': '', 'runner.sh': RUNNER } });
 	git(p.root, ['checkout', '-q', '-b', 'PROJ-1-work']);
 	wc(p, ['state', 'start', '--plan', '-'], `${plan()}\nTicket: PROJ-2\n`);
+	nx(p);
 	const r = nx(p);
 	expect(r, 'ACTION: ask');
 	expect(r, 'PROJ-1');
@@ -408,12 +411,11 @@ test('A21: the feature-workflow SKILL is short and names next, result and next d
 	}
 });
 
-test('A22: next without a config exits 3 with no config; the SKILL keeps the steps for it', () => {
+test('A22: next without a config exits 3 with no config and prints the steps for it', () => {
 	const r = nx(createProject());
 	expect(r, 'no config');
 	assert.equal(r.status, 3);
-	const skill = readFileSync(join(PLUGIN, 'skills/feature-workflow/SKILL.md'), 'utf8');
-	assert.match(skill, /no config|without a config/i);
+	assert.match(r.stderr, /Without a config: .*at most 3 rounds/);
 });
 
 test('A23: in a workspace, the state is in the first repo and the prompt names git -C', () => {
@@ -429,6 +431,7 @@ test('A23: in a workspace, the state is in the first repo and the prompt names g
 		plan().replace('## Tests first\n', '## Tests first\nUnit: a\n')
 	);
 	assert.equal(start.status, 0, text(start));
+	run(['next']);
 	const r = run(['next']);
 	expect(r, 'git -C');
 	assert.match(text(r), /git -C \S*a\b/);
@@ -437,8 +440,8 @@ test('A23: in a workspace, the state is in the first repo and the prompt names g
 	assert.ok(existsSync(join(p.root, 'a', '.git', 'workflow-core')));
 });
 
-test('A24: the SessionStart message of an open run names wc.mjs next', () => {
+test('A24: the SessionStart message of an open run names wc.mjs and next', () => {
 	const p = begin();
 	const r = runScript('session-start.mjs', [], { root: p.root });
-	expect(r, 'wc.mjs next');
+	expect(r, 'wc.mjs" next');
 });

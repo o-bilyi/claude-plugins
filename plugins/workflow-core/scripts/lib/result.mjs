@@ -166,6 +166,9 @@ export function recordResult(dir, name, text) {
 			const item = run.items?.find(i => i.id === resolved.match(ITEM_AGENT)?.[1]);
 			if (item && parsed.itemSummary) item.summary = parsed.itemSummary;
 			run.awaiting = (run.awaiting ?? []).filter(n => n !== resolved);
+			// The error and the tries of another awaited agent stay.
+			if (run.apiError?.name === resolved) delete run.apiError;
+			if (run.apiTries?.name === resolved) delete run.apiTries;
 			addEvent(run, 'result', resolved);
 			writeRun(dir, run);
 			return { code: 0, name: resolved, message: `Recorded the result of ${resolved}.` };

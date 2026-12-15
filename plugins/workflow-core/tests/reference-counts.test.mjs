@@ -191,7 +191,7 @@ test('A10: config has no baseline key', () => {
 	assert.deepEqual(
 		normalizeConfig({ version: 1 }).process,
 		{
-			maxRounds: 3,
+			maxRounds: 1,
 			preflight: { branchTicket: true },
 			testsFirst: 'full',
 		},

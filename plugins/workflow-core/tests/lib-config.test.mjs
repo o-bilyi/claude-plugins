@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { ConfigError, normalizeConfig, UnsupportedVersionError } from '../scripts/lib/config.mjs';
+import {
+	ConfigError,
+	findRoot,
+	normalizeConfig,
+	UnsupportedVersionError,
+} from '../scripts/lib/config.mjs';
 
 const unit = (checks, extra = {}) => ({
 	version: 1,
@@ -31,7 +39,7 @@ describe('v1 config defaults', () => {
 		]);
 		assert.ok(config.extensions.changed.includes('json'));
 		assert.deepEqual(config.process, {
-			maxRounds: 3,
+			maxRounds: 1,
 			preflight: { branchTicket: true },
 			testsFirst: 'full',
 		});
@@ -235,5 +243,26 @@ describe('v1 validation', () => {
 			() => normalizeConfig({ version: 1, pr: { titleFormat: 'x' }, process: { maxRounds: -1 } }),
 			err => err.message.includes('{summary}') && err.message.includes('maxRounds')
 		);
+	});
+});
+
+describe('findRoot', () => {
+	test('walks up from a subdirectory to the dir with the config', () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), 'workflow-core-root-')));
+		try {
+			mkdirSync(join(root, '.claude'));
+			writeFileSync(join(root, '.claude', 'workflow.config.json'), '{}');
+			mkdirSync(join(root, 'a', 'b'), { recursive: true });
+			const saved = process.env.CLAUDE_PROJECT_DIR;
+			process.env.CLAUDE_PROJECT_DIR = join(root, 'a', 'b');
+			try {
+				assert.equal(findRoot(), root);
+			} finally {
+				if (saved === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+				else process.env.CLAUDE_PROJECT_DIR = saved;
+			}
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });

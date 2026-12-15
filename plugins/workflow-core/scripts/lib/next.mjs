@@ -31,13 +31,16 @@ import {
 	writeRun,
 } from './runstate.mjs';
 import { matchedReviewers, renderScope, scope } from './scope.mjs';
+import { missingStepFiles } from './step-files.mjs';
 import { testerResult } from './summary.mjs';
 import { touched, touchedKey } from './touched.mjs';
 
 const WC = fileURLToPath(new URL('../wc.mjs', import.meta.url));
 const SENT_TAGS = ['caused', 'unsure'];
-const CHOICES = ['continue', 'accept', 'stop'];
+const ANSWERS = ['continue', 'accept', 'stop'];
+const CHOICES = ['fix', ...ANSWERS];
 const MEANS = {
+	fix: 'fix: at an item question, fix the findings of the item in the same item',
 	continue:
 		'continue: go on; your words go to the agent, with one more round when the rounds are used',
 	accept: 'accept: end the run as ACCEPTED (at a red question: accept the changed tests)',
@@ -51,10 +54,11 @@ const VALID = {
 	finding: ['continue', 'stop'],
 	check: ['continue', 'stop'],
 	cause: ['continue', 'stop'],
-	item: ['continue', 'stop'],
-	red: CHOICES,
-	round: CHOICES,
-	review: CHOICES,
+	item: ['fix', 'continue', 'stop'],
+	red: ANSWERS,
+	round: ANSWERS,
+	review: ANSWERS,
+	api: ['continue', 'stop'],
 };
 const FIX = 'implementer-fix';
 
@@ -116,7 +120,8 @@ function sendAgent(c, run, { agent, name, stage, why, prompt, message }) {
 		{
 			AGENT: `workflow-core:${agent}`,
 			NAME: outerName(run, name),
-			MODEL: agentModel(c.config, agent),
+			// A fix round starts a new implementer on opus.
+			MODEL: agent === 'implementer' && run.round > 0 ? 'opus' : agentModel(c.config, agent),
 		},
 		why,
 		`PROMPT:\n${promptLine(c, run, name, prompt(run))}`
@@ -239,18 +244,24 @@ function startImplementer(c, id) {
 	});
 }
 
-// A new agent for a lost one: it gets its start prompt, the finished steps and the open message.
+// The prompt of a new implementer: its start prompt (`fixPrompt` for the fix agent), the finished steps
+// and the open message.
+function implementerStart(c, run, name, message) {
+	const text = message && brief(c, run, name, message);
+	if (name === FIX) return fixPrompt(c, run, text);
+	return `${implementerPrompt(c, run)}${text ? `\n\nThe open message for you:\n\n${text}` : ''}`;
+}
+
+// A new agent for a lost one.
 function startFresh(c, run) {
 	if (run.stage === 'review') return startLostReviewers(c, run);
 	const [name] = run.awaiting;
-	const text = run.message?.text && brief(c, run, name, run.message.text);
-	const open = text ? `\n\nThe open message for you:\n\n${text}` : '';
 	return sendAgent(c, run, {
 		agent: 'implementer',
 		name,
 		stage: run.stage,
 		why: `the agent ${name} is lost: a new agent gets the finished steps and the open message`,
-		prompt: r => (name === FIX ? fixPrompt(c, r, text) : `${implementerPrompt(c, r)}${open}`),
+		prompt: r => implementerStart(c, r, name, run.message?.text),
 		message: run.message,
 	});
 }
@@ -297,8 +308,8 @@ async function runTester(c, run) {
 	return afterTester(c, current);
 }
 
-// Sends a message to the implementer of the item, or asks when the item has no round left. The first
-// round of the final check starts `implementer-fix`.
+// Starts a new implementer for the round, or asks when the item has no round left. The final check
+// starts `implementer-fix`.
 function round(c, run, text, why, stage = 'task') {
 	const result = nextRound(c.dir, roundLimit(c, run));
 	const current = readRun(c.dir);
@@ -314,18 +325,14 @@ function round(c, run, text, why, stage = 'task') {
 	}
 	const name = implementerName(run.item);
 	const message = `round ${result.round} of ${result.maxRounds}\n${text}`;
-	if (name === FIX && !current.fixStarted) {
-		current.fixStarted = true;
-		return sendAgent(c, current, {
-			agent: 'implementer',
-			name,
-			stage,
-			why,
-			prompt: r => fixPrompt(c, r, brief(c, r, name, message)),
-			message: { name, text: message },
-		});
-	}
-	return sendMessage(c, current, { name, stage, why, text: message });
+	return sendAgent(c, current, {
+		agent: 'implementer',
+		name,
+		stage,
+		why,
+		prompt: r => implementerStart(c, r, name, message),
+		message: { name, text: message },
+	});
 }
 
 // An implementer that reports `Stop:` makes the user decide. The stop is used once.
@@ -411,6 +418,17 @@ async function afterTester(c, run) {
 		);
 	}
 	if (run.item === 'final' && inItems(run)) return toReport(c, run, 'PASS');
+	const item = run.item === 'final' ? null : currentItem(c, run);
+	const missing = item ? missingStepFiles(c.model, item, itemRecord(run).start) : [];
+	if (missing.length) {
+		return round(
+			c,
+			run,
+			`Steps not done: these files of the item are not in its diff: ${missing.join(', ')}`,
+			'the diff of the item misses a file of its steps',
+			stage
+		);
+	}
 	if (!inItems(run) && run.item !== 'final') startItem(c.dir, c.model, 'final');
 	return finalCheck(c, readRun(c.dir));
 }
@@ -556,8 +574,9 @@ async function finalCheck(c, run) {
 	return startReview(c, readRun(c.dir));
 }
 
-// The review of an item is clean. The next item waits for the user. After the last item, the checks of
-// all units run and the report follows: the items were reviewed one by one.
+// The review of an item has no blocking finding. A clean item starts the next item. An item with
+// should-fix findings waits for the user. After the last item, the checks of all units run and the
+// report follows: the items were reviewed one by one.
 function itemDone(c, run) {
 	itemRecord(run).state = 'done';
 	Object.assign(run, { phase: 'implement', stage: undefined });
@@ -569,18 +588,29 @@ function itemDone(c, run) {
 	}
 	const item = itemRecord(run);
 	const [following] = open;
+	const found = lastFindings(run);
+	if (!found.length) {
+		addEvent(run, 'item', `${item.id} clean: go on`);
+		writeRun(c.dir, run);
+		return proceed(c, readRun(c.dir));
+	}
 	return ask(
 		c,
 		run,
 		'item',
 		[
-			`${item.id} — ${item.name} is done and reviewed clean. Go on with ${following.id} — ${following.name}, or stop?`,
+			`${item.id} — ${item.name} is done. The review found ${found.length} should-fix finding(s): ${findingLines(found).replace(/\n/g, '; ')}. Fix them in ${item.id}, go on with ${following.id} — ${following.name}, or stop?`,
+			'You can run /clear first. After "continue", this question shows again.',
 			`Done criteria: ${currentItem(c, run).criteria.join(', ') || 'none'}`,
 			`Changes against the plan, from the item summary:\n${item.summary ?? 'none'}`,
 		].join('\n'),
-		'an item is done: the user decides when the next item starts'
+		'an item is done with findings: the user decides'
 	);
 }
+
+const lastFindings = run => (run.findings ?? []).filter(f => f.pass === run.pass);
+const findingLines = found =>
+	found.map(f => `- ${f.id} [${f.category}] ${f.path} — ${f.summary}`).join('\n');
 
 function afterReview(c, run) {
 	const found = run.reviewers.flatMap(name =>
@@ -729,11 +759,40 @@ function startReplan(c, run) {
 	});
 }
 
+const API_TRIES = 3;
+
+// The agent of the stage starts again: the planner at the replan, else the awaited agent.
+const restart = (c, run) => (run.stage === 'replan' ? startReplan(c, run) : startFresh(c, run));
+
+// An awaited agent died on an API error: it starts again after a wait of 30 s, 60 s or 120 s, up to
+// API_TRIES times. A usage limit, or the last try, asks the user.
+function retryApi(c, run) {
+	const { name, error } = run.apiError;
+	const tries = run.apiTries?.name === name ? run.apiTries.n : 0;
+	delete run.apiError;
+	const limit = error === 'usage_limit_reached';
+	if (limit || tries >= API_TRIES) {
+		return ask(
+			c,
+			run,
+			'api',
+			`${outerName(run, name)} stopped on an API error${limit ? ': the usage limit is reached' : ` (${error}) ${API_TRIES} times`}`,
+			'the agent cannot go on: the user decides'
+		);
+	}
+	const wait = Number(process.env.WC_RETRY_WAIT_MS ?? 30000) * 2 ** tries;
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+	run.apiTries = { name, n: tries + 1 };
+	addEvent(run, 'retry', `retry ${tries + 1} of ${API_TRIES}`);
+	return restart(c, run);
+}
+
 const STAGES = { tests: afterTests, task: afterImplementer, fix: afterFix, review: afterReview };
 
 function proceed(c, run, fresh) {
 	if (run.phase === 'report') return toReport(c, run, run.result);
 	if (run.awaiting?.length) {
+		if (run.apiError && run.awaiting.includes(run.apiError.name)) return retryApi(c, run);
 		if (fresh) return startFresh(c, run);
 		return show(
 			'wait',
@@ -742,9 +801,22 @@ function proceed(c, run, fresh) {
 			`Do nothing. Run \`next\` again when each agent has given its result. The hooks record each report. If an agent finished and the hooks did not record its report, run \`node "${WC}" --root "${c.model.root}" result <name> -\` yourself, with the final report of that agent on stdin, word for word. On exit 1, send the output to that agent with SendMessage.`
 		);
 	}
-	if (run.phase === 'preflight') return runPreflight(c);
+	if (run.phase === 'preflight') {
+		if (!run.cleared) {
+			run.cleared = true;
+			writeRun(c.dir, run);
+			return show(
+				'clear',
+				{},
+				'the plan is approved: a clean session saves context',
+				'Tell the user to run /clear, then type "continue". The run goes on from disk.'
+			);
+		}
+		return runPreflight(c);
+	}
 	if (!run.stage) return startFirst(c, run);
 	if (run.stage === 'replan') {
+		if (run.apiError) return retryApi(c, run);
 		if (!run.replan.started || fresh) return startReplan(c, run);
 		return show(
 			'wait',
@@ -820,6 +892,15 @@ export async function decide(model, config, choice, words) {
 		await runRed(model, dir, c.plan, { accept: true });
 		return proceed(c, readRun(c.dir));
 	}
+	if (choice === 'fix') {
+		const item = itemRecord(run);
+		item.state = 'current';
+		run.extraRounds = (run.extraRounds ?? 0) + 1;
+		run.phase = 'review';
+		writeRun(dir, run);
+		const text = `${findingLines(lastFindings(run))}\n\nUser decision: ${words}`;
+		return round(c, run, text, 'the user chose to fix the findings of the item', 'fix');
+	}
 	if (resume) {
 		run.extraRounds = (run.extraRounds ?? 0) + 1;
 		writeRun(dir, run);
@@ -837,6 +918,10 @@ export async function decide(model, config, choice, words) {
 			why: 'the user decided on the question of the implementer',
 			text: `User decision: ${words}`,
 		});
+	}
+	if (kind === 'api') {
+		delete run.apiTries;
+		return restart(c, run);
 	}
 	if (kind === 'check') delete run.checkStartedAt;
 	writeRun(dir, run);

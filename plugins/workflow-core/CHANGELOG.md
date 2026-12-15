@@ -4,6 +4,25 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.34.0 - 2026-12-15
+
+### Changed
+
+- **`ACTION: clear`.** The first `next` after the plan is approved tells the user to run /clear and type
+  "continue". The run goes on from disk. The item ask has a hint to run /clear too, and the session-start
+  line names `workflow-core:feature-workflow` step 3 and the path of `wc.mjs`.
+- **`process.maxRounds` counts opus rounds, default 1.** Each fix round starts a new implementer, and a
+  round after the first uses opus.
+- **`next decide fix`** at the item ask fixes the should-fix findings of the item. A clean item goes on with no ask.
+- **API errors.** An agent that stops on a server or network error is not a round: `next` waits 30 s, 1 min,
+  2 min and starts the same agent again. After 3 tries, or at once on a usage limit, it asks the user.
+- **A step with files** that are not in the diff of the item gets a round ("Steps not done"). `plan check`
+  needs a `Files:` part for a step with a path.
+- **Root.** `findRoot` goes up from the project dir to the nearest `.claude/workflow.config.json`.
+- **Shorter SKILL.** `doctor` and `next` print what to do without a config, or with a config that is not
+  valid, and `doctor` says to tell the user about each problem. The SKILL no longer has these steps or the
+  `next --fresh` fallback, which the message action prints.
+
 ## 0.33.2 - 2026-12-14
 
 ### Changed

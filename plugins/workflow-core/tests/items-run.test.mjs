@@ -66,7 +66,7 @@ test('A5: red checks only the criteria of I1', () => {
 	ok(r, red.includes('A1') && red.includes('A2') && !red.includes('A3'), want);
 });
 
-test('A6: the item ask names the next item', () => {
+test('A6: the item ask names the next item and the findings', () => {
 	const want = 'the item ask names the next item';
 	const p = begin({ plan: ITEM_PLAN });
 	const r = toItemAsk(p);
@@ -74,6 +74,7 @@ test('A6: the item ask names the next item', () => {
 	ok(r, runOf(p).ask?.kind === 'item', want);
 	ok(r, text(r).includes('I2') && text(r).includes('Use parser'), want);
 	ok(r, text(r).includes('A1') && text(r).includes('A2'), want);
+	ok(r, text(r).includes('should-fix') && text(r).includes('it is odd'), want);
 });
 
 test('A7: next starts the first open item', () => {

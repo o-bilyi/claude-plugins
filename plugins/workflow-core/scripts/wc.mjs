@@ -10,6 +10,7 @@ import {
 	KINDS,
 	loadConfig,
 	MISSING_MESSAGE,
+	NO_CONFIG_STEPS,
 	UnsupportedVersionError,
 } from './lib/config.mjs';
 import { renderChecks, runChecks } from './lib/check.mjs';
@@ -54,7 +55,7 @@ const USAGE = `usage: wc.mjs <command> [--json]
   state | state clear
   state start [quick|full] [--plan <file|->] | state step <Sn> done
   state progress
-  next [--fresh] | next decide <continue|accept|stop> -   (the words of the user on stdin)
+  next [--fresh] | next decide <fix|continue|accept|stop> -   (the words of the user on stdin)
   item <In> --set -   (the new item file after a replan, on stdin)
   result <agent name> -   (the report of the agent on stdin)
   metrics
@@ -267,6 +268,8 @@ export async function main(rawArgv) {
 	} catch (err) {
 		if (!(err instanceof ConfigError)) throw err;
 		console.error(err.message);
+		if (command === 'doctor' && !(err instanceof UnsupportedVersionError))
+			console.error('Show this to the user and stop.');
 		return err instanceof UnsupportedVersionError ? 3 : 2;
 	}
 	if (!config && command === 'result') {
@@ -282,6 +285,7 @@ export async function main(rawArgv) {
 	}
 	if (!config) {
 		console.error(command === 'next' ? `next: no config. ${MISSING_MESSAGE}` : MISSING_MESSAGE);
+		if (command === 'next' || command === 'doctor') console.error(NO_CONFIG_STEPS);
 		return 3;
 	}
 
@@ -300,7 +304,11 @@ export async function main(rawArgv) {
 			const problems = doctor(model);
 			print({ problems }, json, () =>
 				problems.length
-					? [`${problems.length} problem(s):`, ...problems.map(p => `- ${p.message}`)].join('\n')
+					? [
+							`${problems.length} problem(s):`,
+							...problems.map(p => `- ${p.message}`),
+							'Tell the user about each problem.',
+						].join('\n')
 					: 'No problems found.'
 			);
 		},

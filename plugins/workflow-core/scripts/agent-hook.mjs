@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { agentName, handbackReport, metaName } from './lib/agent-hook.mjs';
+import { agentName, apiError, handbackReport, metaName } from './lib/agent-hook.mjs';
 import { findRoot, loadConfig, UnsupportedVersionError } from './lib/config.mjs';
 import { buildModel } from './lib/model.mjs';
 import { recordResult } from './lib/result.mjs';
@@ -61,10 +61,20 @@ async function main() {
 		return;
 	}
 	if (!handback) recordUsage(dir, run, payload);
-	const name = agentName(run, payload);
+	const name = agentName(run, payload, run.stage === 'replan' ? ['planner'] : undefined);
 	if (!name) return;
 
 	if (!handback && handbackReport(payload.agent_transcript_path) !== null) return;
+	const failed = !handback && apiError(payload.agent_transcript_path);
+	if (failed) {
+		withRunLock(dir, () => {
+			const fresh = readRun(dir);
+			fresh.apiError = { name, ...failed };
+			writeRun(dir, fresh);
+		});
+		return;
+	}
+	if (!run.awaiting?.includes(name)) return;
 	const text = handback ? payload.tool_input?.message : payload.last_assistant_message;
 	const result = recordResult(dir, name, text ?? '');
 	if (result.code === 0) return;

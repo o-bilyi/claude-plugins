@@ -69,6 +69,7 @@ function open({ planText = ONE, config = CONFIG, files = {} } = {}) {
 	const p = createProject({ config, files: { ...FILES, ...files } });
 	const r = wc(p, ['state', 'start', '--plan', '-'], planText);
 	assert.equal(r.status, 0, text(r));
+	wc(p, ['next'], '');
 	stubOutput(p, 't', '', 0);
 	return p;
 }
@@ -127,7 +128,7 @@ test('A2: a failing touched spec goes to the implementer inline with the caused 
 	stubOutput(p, 't', BOOM, 1);
 	const out = implement(p, { 'a.ts': 'export const x = 1;\n', 'tests/a.test.mjs': 'x\n' });
 	must(
-		text(out).includes('ACTION: message') &&
+		text(out).includes('ACTION: agent') &&
 			text(out).includes('round 1 of') &&
 			text(out).includes('[caused]'),
 		'inline failure goes to the implementer',
@@ -142,6 +143,7 @@ test('A3: a tests-first run runs no check at the tests stage; the checks run aft
 		files: FILES,
 	});
 	assert.equal(wc(p, ['state', 'start', '--plan', '-'], plan()).status, 0);
+	wc(p, ['next'], '');
 	stubOutput(p, 't', BOOM, 1);
 	toCode(p);
 	must(readRun(p).results.tester === undefined, 'no check at the tests stage', '');
@@ -150,7 +152,7 @@ test('A3: a tests-first run runs no check at the tests stage; the checks run aft
 	result(p, 'implementer', impl());
 	const out = nx(p);
 	must(
-		text(out).includes('ACTION: message') && text(out).includes('[caused]'),
+		text(out).includes('ACTION: agent') && text(out).includes('[caused]'),
 		'the checks run after the code',
 		out
 	);
