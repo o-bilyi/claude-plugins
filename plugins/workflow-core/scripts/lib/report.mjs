@@ -46,7 +46,7 @@ export function buildReport(c, run, result) {
 	const found = scope(c.model, changes, c.plan, { mode: run.mode });
 	const tester = run.results?.tester;
 	const estimate = estimateOf(c.plan);
-	const shouldFix = (run.findings ?? []).filter(f => f.severity === 'should-fix');
+	const shouldFix = (run.findings ?? []).filter(f => f.severity === 'should-fix' && !f.replaced);
 	const implementers = Object.entries(run.results ?? {}).filter(([name]) =>
 		name.startsWith('implementer')
 	);

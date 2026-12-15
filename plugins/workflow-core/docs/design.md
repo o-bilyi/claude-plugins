@@ -317,7 +317,14 @@ line for each automatic criterion: `A1 Expect: <text>`, or `A5 (holds)` for a cr
 before the change. The first prompt of the implementer asks for the tests and
 the empty stubs (new exports with their signatures and no logic) only.
 
-After that report, `next` runs `red` instead of the checks. The first call needs each `Expect:` test to fail
+The name of each test has the criterion ID as a word, for example `A1 over-quota request is rejected`. You
+can put the ID in a describe title. For jest and vitest, the script runs the spec files once and finds the ID
+anywhere in the full test name. For other runners, the `{id}` pattern selects the test. The planner gives
+each item 3 or 4 criteria.
+
+The implementer runs `red` in the tests stage until it prints `RED: red`. After that report, `next` uses the
+recorded red when the test files did not change, and runs `red` again only when it does not hold. Green uses
+the check results: a passed test check of the unit, with an unchanged diff, runs no test command again. The first call needs each `Expect:` test to fail
 with its text and no load error, and each `(holds)` test to pass. The Expect text must be in the
 failure text, not only in the test name, a stack frame or a code frame.
 

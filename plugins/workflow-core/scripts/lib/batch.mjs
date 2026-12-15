@@ -10,53 +10,30 @@ export function batchRunner(command) {
 	return ['jest', 'vitest'].find(runner => names.includes(runner)) ?? null;
 }
 
-// True when the text before `index` leaves a quote open.
-function inQuotes(text, index) {
-	let quote = null;
-	for (const char of text.slice(0, index)) {
-		if (quote) quote = char === quote ? null : quote;
-		else if (char === '"' || char === "'") quote = char;
-	}
-	return quote !== null;
-}
+// The name filter argument that holds `{id}`: `-t`, `--testNamePattern` or `--test-name-pattern`, with `=` or
+// a space, quoted or not.
+const NAME_FILTER =
+	/\s+(?:-t|--testNamePattern|--test-name-pattern)(?:=|\s+)(?:"[^"]*\{id\}[^"]*"|'[^']*\{id\}[^']*'|\S*\{id\}\S*)/g;
 
-// The command with every `{id}` replaced by `(A1|A2|…)`, the JSON reporter flags and the spec files.
-export function batchCommand(command, runner, ids, files, outFile) {
-	const group = `(${ids.join('|')})`;
-	let built = '';
-	let last = 0;
-	for (const m of command.matchAll(/\{id\}/g)) {
-		built += command.slice(last, m.index) + (inQuotes(command, m.index) ? group : `"${group}"`);
-		last = m.index + m[0].length;
-	}
-	built += command.slice(last);
+// The command with no name filter, the JSON reporter flags and the spec files.
+export function batchCommand(command, runner, files, outFile) {
 	const flags = runner === 'jest' ? '--json' : '--reporter=json';
-	return [built, flags, shellQuote(`--outputFile=${outFile}`), ...files.map(shellQuote)].join(' ');
+	return [
+		command.replace(NAME_FILTER, ''),
+		flags,
+		shellQuote(`--outputFile=${outFile}`),
+		...files.map(shellQuote),
+	].join(' ');
 }
 
 const ran = a => a.status === 'passed' || a.status === 'failed';
-
-// The matcher of the test names of an id: the `{id}` token of the command with the id in it, and the id
-// as a word. A token that is not a pattern gives the id as a word.
-function matcher(command, id) {
-	const word = new RegExp(`\\b${id}\\b`);
-	const token =
-		command.match(/(['"])([^'"]*\{id\}[^'"]*)\1/)?.[2] ?? command.match(/(\S*\{id\}\S*)/)?.[1];
-	if (!token) return name => word.test(name);
-	try {
-		const re = new RegExp(token.replaceAll('{id}', id));
-		return name => re.test(name) && word.test(name);
-	} catch {
-		return name => word.test(name);
-	}
-}
 
 const loadMessage = suite => suite.testExecError?.message ?? suite.message ?? '';
 
 // The jest or vitest JSON as one result for each id: `{ passed, loadError, count, output, failure }`
 // (`failure` is the text of the failed assertions, for the Expect hint), or `{ environment }` when the
 // run cannot be judged: no readable JSON, or a load error in a file that is not in `ownFiles`.
-export function readBatch(text, ids, command, ownFiles) {
+export function readBatch(text, ids, ownFiles) {
 	let suites;
 	try {
 		suites = JSON.parse(text).testResults;
@@ -81,8 +58,8 @@ export function readBatch(text, ids, command, ownFiles) {
 	const loadFailure = broken.map(loadMessage).join('\n');
 	const assertions = suites.flatMap(s => s.assertionResults ?? []).filter(ran);
 	return ids.map(id => {
-		const match = matcher(command, id);
-		const tests = assertions.filter(a => match(a.fullName ?? a.title ?? ''));
+		const word = new RegExp(`\\b${id}\\b`);
+		const tests = assertions.filter(a => word.test(a.fullName ?? a.title ?? ''));
 		const failed = tests.filter(a => a.status === 'failed');
 		if (!tests.length && broken.length) {
 			return {

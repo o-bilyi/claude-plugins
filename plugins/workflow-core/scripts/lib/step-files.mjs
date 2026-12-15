@@ -5,10 +5,11 @@ import { asPath, inPlan } from './scope.mjs';
 const pathsOf = text => [...text.matchAll(/`([^`\s]+)`/g)].map(m => asPath(m[1])).filter(Boolean);
 
 // The paths of the `Files:` lines of `item` and of its steps that no file changed since `start` (the
-// start commit of each repo) matches. A directory matches a file under it.
+// start commit of each repo; a repo that the model does not have is skipped) matches. A directory
+// matches a file under it.
 export function missingStepFiles(model, item, start) {
 	const changed = Object.entries(start ?? {}).flatMap(([key, sha]) =>
-		sha
+		sha && model.repos[key]
 			? changedSince(model.repos[key].path, sha).map(f =>
 					relative(model.root, join(model.repos[key].path, f))
 				)

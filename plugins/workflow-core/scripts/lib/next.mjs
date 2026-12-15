@@ -10,7 +10,7 @@ import { alsoCheck, criteria, needsTestsFirst, rootCause, stepIds, testsFirst } 
 import { branchTicket, preflight } from './preflight.mjs';
 import { fill } from './prompts.mjs';
 import { buildReport, reportFile } from './report.mjs';
-import { renderRed, runRed } from './red.mjs';
+import { redHolds, renderRed, runRed } from './red.mjs';
 import { snapshotTree } from './replay.mjs';
 import {
 	addEvent,
@@ -210,18 +210,27 @@ function hasTests(c, run) {
 	return (currentItem(c, run)?.criteria ?? automatic).some(id => automatic.includes(id));
 }
 
+// One line for each unit whose tests cannot load in the sandbox.
+const sandboxNotes = run =>
+	Object.entries(run.environment ?? {})
+		.map(
+			([unit, reason]) =>
+				`\n\nThe tests of \`${unit}\` cannot load in the sandbox (${reason}). Run \`red\` and the tests of \`${unit}\` with the sandbox off.`
+		)
+		.join('');
+
 function implementerPrompt(c, run) {
 	const item = currentItem(c, run);
 	const what = item ? `item ${item.id} of the plan` : 'the plan';
 	const job =
 		run.stage === 'tests'
-			? `Write the tests and the stubs of ${what}: tests and stubs only, no other code. A stub has its signature and no logic. When you report, \`next\` runs \`red\`, then it sends you a message to write the code.`
+			? `Write the tests and the stubs of ${what}: tests and stubs only, no other code. A stub has its signature and no logic. Run \`node "${WC}" red\`, and fix the tests until it prints \`RED: red\`. Then report: \`next\` sends you a message to write the code.`
 			: `Implement ${what}.${item ? ' Your report has the section **Item summary**.' : ''}`;
 	const read = item
 		? `The item file is \`${itemFile(c.dir, itemRecord(run))}\`. Read it first: it is your item. The summaries of the done items:\n\n${summaries(run)}`
 		: `The plan file is \`${planPath(c.dir)}\`. Read it first: it is the plan of the run.`;
 	const steps = item ? item.steps.map(step => step.id) : stepIds(c.plan);
-	return fill('implementer', {
+	return `${fill('implementer', {
 		wc: WC,
 		repos: repoLines(c.model),
 		dirty: (run.dirty ?? []).join(', ') || 'none',
@@ -230,11 +239,11 @@ function implementerPrompt(c, run) {
 		read,
 		steps: steps.join(', ') || 'none',
 		done: progress(run, c.plan).done.join(', ') || 'none',
-	});
+	})}${sandboxNotes(run)}`;
 }
 
 const fixPrompt = (c, run, findings) =>
-	fill('implementer-fix', { ...promptBase(c, run), name: outerName(run, FIX), findings });
+	`${fill('implementer-fix', { ...promptBase(c, run), name: outerName(run, FIX), findings })}${sandboxNotes(run)}`;
 
 function startImplementer(c, id) {
 	if (id) startItem(c.dir, c.model, id);
@@ -294,7 +303,7 @@ async function runTester(c, run) {
 	}
 	run.checkStartedAt = new Date().toISOString();
 	writeRun(c.dir, run);
-	const { summary } = await runChecks(c.model, {
+	const { summary, units } = await runChecks(c.model, {
 		retry: true,
 		// After the last item, the checks run in every unit, not only in the units that the change touched.
 		units: run.item === 'final' && inItems(run) ? Object.keys(c.model.units) : [],
@@ -306,7 +315,14 @@ async function runTester(c, run) {
 	delete current.checkStartedAt;
 	current.results = { ...current.results, tester: testerResult(summary) };
 	if (summary.caused || summary.unsure || summary.environment) delete current.checked;
-	else current.checked = { key: touchedKey(c.model), item: checkItem(run) };
+	else {
+		const tests = units
+			.filter(u =>
+				u.checks.some(x => x.kind === 'test' && x.status === 'pass' && x.mode !== 'changed')
+			)
+			.map(u => u.name);
+		current.checked = { key: touchedKey(c.model), item: checkItem(run), tests };
+	}
 	addEvent(current, 'check', summary.result);
 	writeRun(c.dir, current);
 	return afterTester(c, current);
@@ -364,19 +380,36 @@ const redQuestion = red =>
 		: `The new tests do not fail as the plan expects. Fix them, accept them, or stop?\n${renderRed(red)}`;
 
 // Runs `red` in a tests-first run. Returns the action of an ask or a fix round, or null when the tests
-// are as they must be.
-async function redGate(c, why, stage) {
-	const red = await runRed(c.model, c.dir, c.plan, { item: currentItem(c, readRun(c.dir)) });
+// are as they must be. In the stage `tests`, a red with only `free` problems goes back to the same
+// implementer with no round, two times for each item.
+async function redGate(c, why, stage, testsPassed = []) {
+	const red = await runRed(c.model, c.dir, c.plan, {
+		item: currentItem(c, readRun(c.dir)),
+		testsPassed,
+	});
 	const current = readRun(c.dir);
+	if (red.status === 'environment') {
+		current.environment = { ...current.environment, [red.unit]: red.reason };
+	}
 	if (red.next === 'ask') {
 		return ask(c, current, 'red', redQuestion(red), 'the red check needs a decision of the user');
 	}
-	if (red.next === 'fix') return round(c, current, renderRed(red), why, stage);
-	return null;
+	if (red.next !== 'fix') return null;
+	const free = red.criteria.filter(x => !x.ok).every(x => x.free);
+	if (stage === 'tests' && free && (current.freeTries ?? 0) < 2) {
+		current.freeTries = (current.freeTries ?? 0) + 1;
+		return sendMessage(c, current, {
+			name: implementerName(current.item),
+			stage,
+			why: 'no test ran or a test does not load: the implementer fixes the tests, with no round',
+			text: renderRed(red),
+		});
+	}
+	return round(c, current, renderRed(red), why, stage);
 }
 
-// The tests of the item (or of the plan) are written: `red` checks them, then the implementer gets the
-// message to write the code.
+// The tests of the item (or of the plan) are written: the recorded red of the implementer, else `red`,
+// checks them. Then the implementer gets the message to write the code.
 async function afterTests(c, run) {
 	const name = implementerName(run.item);
 	const stopped = askStop(c, run, name);
@@ -394,8 +427,10 @@ async function afterTests(c, run) {
 			);
 		}
 	}
-	const gate = await redGate(c, 'the tests do not fail for the right reason', 'tests');
-	if (gate !== null) return gate;
+	if (!redHolds(c.model, run)) {
+		const gate = await redGate(c, 'the tests do not fail for the right reason', 'tests');
+		if (gate !== null) return gate;
+	}
 	return sendMessage(c, readRun(c.dir), {
 		name,
 		stage: 'task',
@@ -412,6 +447,8 @@ function afterImplementer(c, run) {
 async function afterTester(c, run) {
 	const environment = run.results.tester.failures.filter(f => f.tag === 'environment');
 	if (environment.length) {
+		for (const { unit, reason } of environment)
+			run.environment = { ...run.environment, [unit]: reason };
 		return ask(
 			c,
 			run,
@@ -581,7 +618,8 @@ async function finalCheck(c, run) {
 		const gate = await redGate(
 			c,
 			'the tests do not hold at the final check',
-			run.item === 'final' ? 'fix' : 'task'
+			run.item === 'final' ? 'fix' : 'task',
+			run.checked?.key === touchedKey(c.model) ? run.checked.tests : []
 		);
 		if (gate !== null) return gate;
 	}
@@ -593,6 +631,9 @@ async function finalCheck(c, run) {
 // report follows: the items were reviewed one by one.
 function itemDone(c, run) {
 	itemRecord(run).state = 'done';
+	const steps = currentItem(c, run)?.steps.map(s => s.id) ?? [];
+	run.steps = [...new Set([...(run.steps ?? []), ...steps])];
+	addEvent(run, 'steps', `steps of ${run.item} done`);
 	Object.assign(run, { phase: 'implement', stage: undefined });
 	const open = run.items.filter(i => i.state !== 'done');
 	if (!open.length) {

@@ -123,13 +123,8 @@ async function runItems(items, unit, batch) {
 	mkdirSync(dirname(outFile), { recursive: true });
 	rmSync(outFile, { force: true });
 	const ids = items.map(item => item.id);
-	const run = await runCommand(batchCommand(template, runner, ids, files, outFile), unit.path);
-	const read = readBatch(
-		existsSync(outFile) ? readFileSync(outFile, 'utf8') : '',
-		ids,
-		template,
-		files
-	);
+	const run = await runCommand(batchCommand(template, runner, files, outFile), unit.path);
+	const read = readBatch(existsSync(outFile) ? readFileSync(outFile, 'utf8') : '', ids, files);
 	if (read.environment) {
 		return {
 			environment: `the test run failed in the environment: ${read.environment}`,
@@ -190,8 +185,9 @@ async function runCopy(model, unit, commit, files, items, batch) {
 // text, and each (holds) test must pass. The copy runs only when a test file differs from the red
 // state. Then they run in the real tree. When the copy cannot run, the hashes decide: a changed test
 // file asks, else the real tree decides. After `--accept` only the hashes decide. Each test must run
-// one or more tests. Returns `{ asked }` for a call that needs the user, else `{ results, warning }`.
-async function replayCheck(model, unit, state, items, nowTests, ask, batch) {
+// one or more tests. A unit in `testsPassed` has passed its test check: its real-tree run is skipped and
+// each item counts as passed. Returns `{ asked }` for a call that needs the user, else `{ results, warning }`.
+async function replayCheck(model, unit, state, items, nowTests, ask, batch, testsPassed) {
 	const repo = model.repos[unit.repo];
 	const changed = changedFiles(state.files, nowTests);
 	// `changed` has the test files that changed or are gone; `added` has the new ones.
@@ -235,9 +231,17 @@ async function replayCheck(model, unit, state, items, nowTests, ask, batch) {
 		);
 	}
 
+	if (testsPassed.includes(unit.name)) {
+		return {
+			results: items.map(item => ({ item, result: { passed: true } })),
+			warning: cannot && `cannot run the copy (${cannot}); the real tree decides`,
+		};
+	}
 	const results = await runItems(items, unit, batch);
 	if (results.environment) {
-		return { asked: ask('environment', results.environment, { output: results.output }) };
+		return {
+			asked: ask('environment', results.environment, { output: results.output, unit: unit.name }),
+		};
 	}
 	for (const [n, result] of results.entries()) {
 		const none = noTestProblem(items[n], result);
@@ -296,9 +300,15 @@ const redNote = (item, result) =>
 // (red): each `Expect:` test fails with its text and no load error, each `(holds)` test passes. The
 // script keeps the hash of each touched test file, makes a snapshot commit of the work tree and lists
 // the other touched files for the reviewer. A later call (green): the replay check, then each test
-// passes. A bad red call keeps nothing, so `red` can run again. A bug plan with no automatic criterion
-// has no test: `red` asks the user.
-export async function runRed(model, dir, planText, { accept = false, item = null } = {}) {
+// passes. In the stage `tests` each call is a red call, and a good one replaces the earlier red state. A
+// bad red call keeps nothing, so `red` can run again. A criterion with no test or a load error is
+// `free`. A bug plan with no automatic criterion has no test: `red` asks the user.
+export async function runRed(
+	model,
+	dir,
+	planText,
+	{ accept = false, item = null, testsPassed = [] } = {}
+) {
 	const run = readRun(dir);
 	if (accept) return acceptChanges(model, dir, run, run.red);
 
@@ -327,8 +337,17 @@ export async function runRed(model, dir, planText, { accept = false, item = null
 			holds: c.holds,
 		}));
 
-	if (run.red) {
-		const check = await replayCheck(model, unit, run.red, items, now.tests, ask, batch);
+	if (run.red && run.stage !== 'tests') {
+		const check = await replayCheck(
+			model,
+			unit,
+			run.red,
+			items,
+			now.tests,
+			ask,
+			batch,
+			testsPassed
+		);
 		if (check.asked) return check.asked;
 		const criteria = check.results.map(({ item, result }) => ({
 			id: item.id,
@@ -352,12 +371,13 @@ export async function runRed(model, dir, planText, { accept = false, item = null
 
 	const results = await runItems(items, unit, batch);
 	if (results.environment) {
-		return ask('environment', results.environment, { output: results.output });
+		return ask('environment', results.environment, { output: results.output, unit: unit.name });
 	}
 	const criteria = items.map((item, n) => {
 		const problem = redProblem(item, results[n]);
 		const note = problem ?? redNote(item, results[n]);
-		return { id: item.id, ok: !problem, note, output: problem ? results[n].output : '' };
+		const free = Boolean(problem) && (problem === NO_TEST || results[n].loadError);
+		return { id: item.id, ok: !problem, note, output: problem ? results[n].output : '', free };
 	});
 	if (!criteria.every(c => c.ok)) {
 		return { status: 'not-red', next: 'fix', ok: false, criteria, other: now.other };
@@ -381,6 +401,14 @@ export async function runRed(model, dir, planText, { accept = false, item = null
 		other: now.other,
 		warning: warnings(guardWarning(now.tests), countWarning(results)),
 	};
+}
+
+// Whether the recorded red state holds: `run.red.status` is `red` and the touched test files have the
+// hashes of `run.red.files`.
+export function redHolds(model, run) {
+	if (run.red?.status !== 'red') return false;
+	const { tests } = snapshot(model);
+	return tests.length === run.red.files.length && !changedFiles(run.red.files, tests).length;
 }
 
 export function renderRed(result) {

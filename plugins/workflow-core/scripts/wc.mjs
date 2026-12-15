@@ -11,6 +11,7 @@ import {
 	loadConfig,
 	MISSING_MESSAGE,
 	NO_CONFIG_STEPS,
+	readRawConfig,
 	UnsupportedVersionError,
 } from './lib/config.mjs';
 import { renderChecks, runChecks } from './lib/check.mjs';
@@ -28,6 +29,7 @@ import {
 	addRequest,
 	clearRun,
 	markStep,
+	ownerRoot,
 	progress,
 	projectState,
 	metricsFile,
@@ -188,6 +190,9 @@ function doctor(model) {
 			'reviewers: workflow-core:simplifier is removed; the reviewer and the script facts do its checks'
 		);
 	}
+	if (readRawConfig(model.root)?.writing?.limits?.words !== undefined) {
+		add('writing', 'writing.limits.words is no longer used; remove it');
+	}
 	return problems;
 }
 
@@ -261,11 +266,17 @@ export async function main(rawArgv) {
 		});
 	}
 
-	const root = findRoot(values.root);
+	let root = findRoot(values.root);
 	if (command === 'writing') return writing(root);
 	let config;
 	try {
 		config = loadConfig(root);
+		// A call from a nested repo with its own config belongs to the open run of the outer project.
+		const owner = !values.root && config && ownerRoot(root);
+		if (owner) {
+			root = owner;
+			config = loadConfig(root);
+		}
 	} catch (err) {
 		if (!(err instanceof ConfigError)) throw err;
 		console.error(err.message);

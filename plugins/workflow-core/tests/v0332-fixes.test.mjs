@@ -109,11 +109,7 @@ test('A1: a jest red call makes one jest run with the ids, --json and the spec f
 	const made = calls(p);
 	assert.equal(made.length, 1, `Expect: one jest run\n${r.stdout}`);
 	const { args } = made[0];
-	assert.equal(
-		args[args.indexOf('-t') + 1],
-		'(A1|A2|A3) column:',
-		'Expect: one jest run, the ids in -t'
-	);
+	assert.ok(!args.includes('-t'), 'Expect: one jest run, no -t');
 	assert.ok(args.includes('--json'), 'Expect: one jest run with --json');
 	assert.ok(
 		args.some(a => a.startsWith('--outputFile=')),

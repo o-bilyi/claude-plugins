@@ -110,7 +110,12 @@ export function testerResult(summary) {
 			.split('\n')
 			.filter(l => l.startsWith('|'))
 			.join('\n'),
-		failures: summary.failures.map(f => ({ tag: f.tag, line: `- ${failureLine(f)}` })),
+		failures: summary.failures.map(f => ({
+			tag: f.tag,
+			unit: f.unit,
+			reason: f.reason,
+			line: `- ${failureLine(f)}`,
+		})),
 		flaky: flakyLines(summary),
 	};
 }

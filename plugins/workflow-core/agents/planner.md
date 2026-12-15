@@ -19,7 +19,7 @@ with exactly one block. Write nothing after it:
   an item.
 
 Before you send a `SAY:` block, run `node "<wc>" say understand -` with its JSON on stdin. A block has
-at most 8 points, and each point and the question have 20 words or fewer. If the block is too long,
+at most 8 points. If the block is too long,
 `say` lists the issues and exits 1. Fix the issues, and run it again until it exits 0. Then send the
 block.
 
@@ -117,8 +117,8 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
 - **Items:** write `## Items` when the plan changes two or more units. The script builds no tasks.
   `wc.mjs plan check` reports a missing part. Write each item as `### I1 — <name>`. Its lines:
   `Goal:`, `Files:` (paths in backticks), `Uses:`, `Criteria:` (IDs, for example `A1, A2`), `Unit:`,
-  `Command:` (with `{id}`) and `Out of scope:`. A criterion belongs to one item. List the steps of the
-  item under the heading.
+  `Command:` (with `{id}`) and `Out of scope:`. A criterion belongs to one item.
+  Give each item 3 or 4 criteria. List the steps of the item under the heading.
   - Order the items expand, migrate, contract: first add the new code beside the old, then move the
     callers, then remove the old code. Each item leaves the repo green: the checks load the code.
   - Write a `Files:` line on each step: the root-relative paths that it changes, in backticks. `wc.mjs plan check` reports a step without it.
@@ -129,7 +129,9 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
   - `Unit: <unit>`: the unit to run the command in. It is optional when the config has one unit.
   - `Command: <command>`: the command that runs the test of one criterion. It has the placeholder
     `{id}`, for example `node --test --test-name-pattern '^{id}\b' tests/a.test.mjs`. The name of each
-    test starts with the criterion ID, so that the pattern selects one test.
+    test has the criterion ID as a word in its name, for example `A1 over-quota request is rejected`.
+    You can put the ID in a describe title. For jest and vitest, the script runs the spec files once and
+    finds the ID anywhere in the full test name. For other runners, the `{id}` pattern selects the test.
   - A line for each automatic criterion: `A1 Expect: <text in the failure>`. For a criterion that is
     already true before the change, write `A5 (holds)`.
   - A manual check of a bug is a criterion with "(manual)". A bug plan with only manual criteria has no

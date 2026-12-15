@@ -346,7 +346,7 @@ function validateDocs(d, check) {
 }
 
 const WRITING_STYLES = ['plain', 'ste100'];
-export const DEFAULT_LIMITS = { points: 8, words: 20 };
+export const DEFAULT_LIMITS = { points: 8 };
 
 function validateWriting(w, check) {
 	if (!check(isObject(w), 'writing must be an object')) return undefined;
@@ -358,13 +358,15 @@ function validateWriting(w, check) {
 	const limits = w.limits ?? {};
 	check(
 		isObject(limits) &&
-			Object.entries(limits).every(([k, v]) => k in DEFAULT_LIMITS && Number.isInteger(v) && v > 0),
+			Object.entries(limits).every(
+				([k, v]) => (k in DEFAULT_LIMITS || k === 'words') && Number.isInteger(v) && v > 0
+			),
 		'writing.limits must be an object with optional points and words (positive integers)'
 	);
 	return compact({
 		style: w.style ?? 'plain',
 		guide: w.guide,
-		limits: { ...DEFAULT_LIMITS, ...(isObject(limits) ? limits : {}) },
+		limits: { ...DEFAULT_LIMITS, ...(isObject(limits) ? { points: limits.points } : {}) },
 	});
 }
 
