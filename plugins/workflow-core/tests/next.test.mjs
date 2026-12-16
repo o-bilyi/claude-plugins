@@ -218,13 +218,18 @@ test('A16: accept after a round ask gives ACCEPTED, stop gives FAIL, accept afte
 	toFailure(p);
 	result(p, 'implementer', impl());
 	nx(p);
-	expect(decide(p, 'accept', 'good enough'), 'ACCEPTED');
+	// The words of the user at the ask are a signal: the curator of the learn stage runs before the report.
+	decide(p, 'accept', 'good enough');
+	result(p, 'curator-learn', '## Ops\nnone\n');
+	expect(nx(p), 'ACCEPTED');
 
 	const q = begin({ config: FEW_ROUNDS });
 	toFailure(q);
 	result(q, 'implementer', impl());
 	nx(q);
-	expect(decide(q, 'stop', 'stop it'), 'FAIL');
+	decide(q, 'stop', 'stop it');
+	result(q, 'curator-learn', '## Ops\nnone\n');
+	expect(nx(q), 'FAIL');
 
 	const s = begin();
 	toCode(s);

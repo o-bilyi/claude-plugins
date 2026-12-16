@@ -182,7 +182,7 @@ export const plan = ({
 		'## Out of scope',
 		'- nothing',
 		'## Size estimate',
-		'10 lines',
+		'2 lines',
 		extra,
 		'## Execution',
 		`Mode: ${mode}`,

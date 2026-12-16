@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { cleanup, patchRun, plan, results, runOf, writeFile, wc } from './helpers.mjs';
-import { show } from '../scripts/lib/next.mjs';
+import { show } from '../scripts/lib/next-actions.mjs';
 import {
 	answer,
 	begin,

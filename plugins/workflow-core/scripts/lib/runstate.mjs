@@ -584,6 +584,7 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 		red: run.red ? { status: run.red.status, changed: run.red.changed ?? [] } : null,
 		cause: run.cause ? { status: run.cause.status, evidence: run.cause.evidence } : null,
 		findings: run.findings ?? [],
+		signals: run.signals ?? [],
 	};
 	mkdirSync(dirname(file), { recursive: true });
 	appendFileSync(file, `${JSON.stringify(entry)}\n`);

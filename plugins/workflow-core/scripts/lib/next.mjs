@@ -1,17 +1,36 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { agentModel } from './config.mjs';
+import { existsSync } from 'node:fs';
 import { runChecks } from './check.mjs';
-import { coverageReport } from './coverage.mjs';
-import { duplicates, unusedExports } from './duplicates.mjs';
-import { itemsOf, renderIndex } from './items.mjs';
+import { renderIndex } from './items.mjs';
+import { addSignal, lessonsFor } from './lessons.mjs';
+import {
+	ask,
+	brief,
+	CHOICES,
+	currentItem,
+	FIX,
+	implementerName,
+	inItems,
+	itemRecord,
+	promptBase,
+	repoLines,
+	resetShown,
+	roundLimit,
+	sendAgent,
+	sendMessage,
+	show,
+	showAsk,
+	summaries,
+	VALID,
+	WC,
+} from './next-actions.mjs';
+import { answerLessons, answerSpec, startLearn, startSpec, toReport } from './next-close.mjs';
+import { findingLines, lastFindings, startLostReviewers, startReview } from './next-review.mjs';
 import { alsoCheck, criteria, needsTestsFirst, rootCause, stepIds, testsFirst } from './plan.mjs';
 import { branchTicket, preflight } from './preflight.mjs';
 import { fill } from './prompts.mjs';
-import { buildReport, reportFile } from './report.mjs';
 import { redHolds, renderRed, runRed } from './red.mjs';
 import { snapshotTree } from './replay.mjs';
+import { reportFile } from './report.mjs';
 import {
 	addEvent,
 	addNote,
@@ -25,182 +44,28 @@ import {
 	readPlan,
 	readRun,
 	recordReview,
-	requestsOf,
-	runItem,
 	snapshotRef,
 	startItem,
-	switchMode,
 	writeRun,
 } from './runstate.mjs';
-import { matchedReviewers, renderScope, scope } from './scope.mjs';
 import { missingStepFiles } from './step-files.mjs';
 import { testerResult } from './summary.mjs';
-import { touched, touchedKey } from './touched.mjs';
+import { touchedKey } from './touched.mjs';
 
-const WC = fileURLToPath(new URL('../wc.mjs', import.meta.url));
 const SENT_TAGS = ['caused', 'unsure'];
+
 // The tags of failures that make the checks run again after the next change.
 const OPEN_TAGS = [...SENT_TAGS, 'environment'];
-const ANSWERS = ['continue', 'accept', 'stop'];
-const CHOICES = ['fix', 'keep', ...ANSWERS];
-const MEANS = {
-	fix: 'fix: at an item question, fix the findings of the item in the same item',
-	continue:
-		'continue: go on; your words go to the agent, with one more round when the rounds are used',
-	keep: 'keep: at a plan question, keep the plan as it is; your words go to the implementer',
-	accept: 'accept: end the run as ACCEPTED (at a red question: accept the changed tests)',
-	stop: 'stop: end the run as FAIL (at an item question: as STOPPED, with the items that are done)',
-};
-// The meaning of a choice that is different at one kind of question.
-const MEANS_OF = {
-	plan: {
-		continue:
-			'continue: the user agrees with the change: the planner writes a new item from the reason and the words of the user',
-	},
-};
-// The choices that fit each kind of question.
-const VALID = {
-	preflight: ['continue', 'stop'],
-	plan: ['continue', 'keep', 'stop'],
-	test: ['continue', 'stop'],
-	finding: ['continue', 'stop'],
-	check: ['continue', 'stop'],
-	environment: ANSWERS,
-	cause: ['continue', 'stop'],
-	item: ['fix', 'continue', 'stop'],
-	red: ANSWERS,
-	round: ANSWERS,
-	review: ANSWERS,
-	api: ['continue', 'stop'],
-};
-const FIX = 'implementer-fix';
 
-let shown = 0;
+// The questions whose answers are signals: the user corrects the work of the agents.
+const USER_ASKS = ['plan', 'test', 'finding', 'cause', 'review', 'round'];
 
-// Prints one action: its name, its fields, the WHY line, and a body that comes last. A call of `next`
-// or `decide` prints one action only.
-export function show(type, fields, why, body) {
-	if (shown++) throw new Error(`a second action (${type})`);
-	const lines = [`ACTION: ${type}`];
-	for (const [key, value] of Object.entries(fields)) if (value) lines.push(`${key}: ${value}`);
-	lines.push(`WHY: ${why}`);
-	if (body) lines.push(body);
-	console.log(lines.join('\n'));
-	return 0;
-}
-
-const implementerName = task => {
-	if (task === 'final') return FIX;
-	return task ? `implementer-${task}` : 'implementer';
-};
-const roundLimit = (c, run) => c.config.process.maxRounds + run.extraRounds;
 const context = (model, config, dir) => ({
 	model,
 	config,
 	dir,
 	plan: readPlan(dir),
 });
-
-// A message body goes to a file in the `messages` folder. The agent gets one line that names the file.
-// A filled prompt of more than LONG_PROMPT lines goes to a file too.
-const LONG_PROMPT = 20;
-function stash(c, run, name, text, suffix = '') {
-	const file = join(
-		c.dir,
-		'messages',
-		`${outerName(run, name)}-${(run.events ?? []).length}${suffix}.md`
-	);
-	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, text);
-	return file;
-}
-const brief = (c, run, name, text) =>
-	`Read the file ${stash(c, run, name, text)}. It has the full message.`;
-
-function promptLine(c, run, name, prompt, label = outerName(run, name)) {
-	if (prompt.split('\n').length <= LONG_PROMPT) return prompt;
-	return `You are ${label}. Read the file ${stash(c, run, name, prompt, '-prompt')}. It has your full prompt.`;
-}
-
-// `prompt` is a function of the run: the start is in the events before the prompt names the agent.
-function sendAgent(c, run, { agent, name, stage, why, prompt, message }) {
-	// The planner of a replan ends with `item --set`, not with a `result`: nothing waits for its name.
-	Object.assign(run, { stage, awaiting: agent === 'planner' ? [] : [name], message });
-	addEvent(run, 'agent', name);
-	writeRun(c.dir, run);
-	return show(
-		'agent',
-		{
-			AGENT: `workflow-core:${agent}`,
-			NAME: outerName(run, name),
-			// A fix round starts a new implementer on opus.
-			MODEL: agent === 'implementer' && run.round > 0 ? 'opus' : agentModel(c.config, agent),
-		},
-		why,
-		`PROMPT:\n${promptLine(c, run, name, prompt(run))}`
-	);
-}
-
-function sendMessage(c, run, { name, stage, why, text }) {
-	Object.assign(run, { stage, awaiting: [name], message: { name, text } });
-	addEvent(run, 'message', name);
-	writeRun(c.dir, run);
-	const to = outerName(run, name);
-	return show(
-		'message',
-		{ TO: to },
-		why,
-		`MESSAGE:\n${brief(c, run, name, text)}\n\nSend this with SendMessage to ${to}. If that agent is lost, run \`node "${WC}" next --fresh\`.`
-	);
-}
-
-function showAsk(run) {
-	return show(
-		'ask',
-		{ QUESTION: run.ask.question },
-		run.ask.why,
-		[
-			'Show the question to the user. Then run one of these, with the words of the user on stdin:',
-			...VALID[run.ask.kind].map(
-				choice =>
-					`- node "${WC}" next decide ${choice} -   (${(MEANS_OF[run.ask.kind] ?? MEANS)[choice] ?? MEANS[choice]})`
-			),
-		].join('\n')
-	);
-}
-
-// `resume` is the message that `decide continue` sends to the implementer, with one more round.
-function ask(c, run, kind, question, why, resume) {
-	run.ask = { kind, question, why, ...(resume && { resume }) };
-	run.asked = true;
-	addEvent(run, 'ask', `${kind}: ${question.split('\n')[0]}`);
-	writeRun(c.dir, run);
-	return showAsk(run);
-}
-
-const repoLines = model =>
-	Object.entries(model.repos)
-		.map(([key, repo]) => `- repo ${key}: \`git -C ${repo.path}\``)
-		.join('\n');
-
-const promptBase = (c, run) => ({
-	wc: WC,
-	planFile: planPath(c.dir),
-	repos: repoLines(c.model),
-	dirty: (run.dirty ?? []).join(', ') || 'none',
-});
-
-const inItems = run => Boolean(run.items?.length);
-const itemRecord = run => run.items?.find(i => i.id === run.item);
-
-// The item of the run that is current: null in a run without items and at `final`.
-const currentItem = (c, run) => (inItems(run) ? runItem(c.dir, c.plan, run) : null);
-
-const summaries = run =>
-	run.items
-		.filter(i => i.state === 'done' && i.summary)
-		.map(i => `- ${i.id}: ${i.summary}`)
-		.join('\n') || 'none';
 
 // The work needs tests before the code: a tests-first run, and an automatic criterion in the item (in
 // the plan, for a run without items).
@@ -223,6 +88,12 @@ const sandboxNotes = run =>
 		)
 		.join('');
 
+// The lessons of the unit of the item (of the Tests first unit, or the first unit without items).
+function lessonLines(c, item) {
+	const unit = item?.unit ?? testsFirst(c.plan)?.unit ?? Object.keys(c.model.units)[0];
+	return lessonsFor(c.model.root, unit).join(' ') || 'none';
+}
+
 function implementerPrompt(c, run) {
 	const item = currentItem(c, run);
 	const what = item ? `item ${item.id} of the plan` : 'the plan';
@@ -243,6 +114,7 @@ function implementerPrompt(c, run) {
 		read,
 		steps: steps.join(', ') || 'none',
 		done: progress(run, c.plan).done.join(', ') || 'none',
+		lessons: lessonLines(c, item),
 	})}${sandboxNotes(run)}`;
 }
 
@@ -274,6 +146,8 @@ function implementerStart(c, run, name, message) {
 
 // A new agent for a lost one.
 function startFresh(c, run) {
+	if (run.stage === 'spec') return startSpec(c, run);
+	if (run.stage === 'learn') return startLearn(c, run);
 	if (run.stage === 'review') return startLostReviewers(c, run);
 	const [name] = run.awaiting;
 	return sendAgent(c, run, {
@@ -396,6 +270,7 @@ async function redGate(c, why, stage, testsPassed = []) {
 	});
 	const current = readRun(c.dir);
 	if (red.status === 'environment') {
+		if (!current.environment?.[red.unit]) addSignal(current, 'env', `${red.unit}: ${red.reason}`);
 		current.environment = { ...current.environment, [red.unit]: red.reason };
 	}
 	if (red.next === 'ask') {
@@ -491,133 +366,6 @@ async function afterTester(c, run) {
 	return finalCheck(c, readRun(c.dir));
 }
 
-// The `## Failures` lines tagged pre-existing in the last tester result of the run.
-function preExistingLines(run) {
-	const last = Object.values(run.results ?? {})
-		.filter(r => r.kind === 'tester')
-		.sort((a, b) => a.at.localeCompare(b.at))
-		.at(-1);
-	return (last?.failures ?? []).filter(f => f.tag === 'pre-existing').map(f => f.line);
-}
-
-function renderFacts({ duplicates: dups, unusedExports: unused }) {
-	const lines = [
-		...dups.map(
-			d => `- duplicate: ${d.name} (${d.path}:${d.line}) has the same body as ${d.other}`
-		),
-		...unused.map(
-			u => `- unused export: ${u.name} (${u.path}:${u.line}) is named in no other file`
-		),
-	];
-	if (!lines.length) return 'The script found no duplicate function bodies and no unused exports.';
-	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export.\n${lines.join('\n')}`;
-}
-
-// What the reviewer reads first: the plan, or in an item run the item file and the diff since the start
-// of the item.
-function reviewRead(c, run) {
-	const item = itemRecord(run);
-	if (!item) {
-		return `The plan file is \`${planPath(c.dir)}\`. Read it first: it is the plan of the run.`;
-	}
-	const diffs = Object.entries(item.start ?? {})
-		.filter(([, sha]) => sha)
-		.map(([key, sha]) => `- \`git -C ${c.model.repos[key].path} diff ${sha}\``);
-	return [
-		`The item file is \`${itemFile(c.dir, item)}\`. Read it first: it is the item that you review.`,
-		'Review the change of this item only: the diff since the start of the item. A new file is not in that diff: find it with `git status --short`.',
-		...diffs,
-	].join('\n');
-}
-
-// The reviewers of the pass: `reviewer`, and in full mode each matched reviewer of the config. A name
-// that repeats gets a number, so that `result` can tell the agents apart.
-function reviewerBlocks(c, run) {
-	const changed = touched(c.model);
-	const found = scope(c.model, changed, c.plan, { mode: run.mode });
-	if (found.quickExceeded) switchMode(c.dir, 'full');
-	const current = readRun(c.dir);
-	const agents = [
-		'workflow-core:reviewer',
-		...(current.mode === 'full' ? matchedReviewers(c.model, c.config).map(r => r.agent) : []),
-	];
-	const names = [];
-	for (const agent of agents) {
-		const base = agent.slice(agent.lastIndexOf(':') + 1);
-		let name = base;
-		for (let n = 2; names.includes(name); n++) name = `${base}-${n}`;
-		names.push(name);
-	}
-	const preExisting = preExistingLines(current);
-	const facts = {
-		duplicates: duplicates(c.model, changed),
-		unusedExports: unusedExports(c.model, changed),
-	};
-	const blocks = agents.map((agent, n) => ({
-		name: names[n],
-		text: [
-			`AGENT: ${agent}`,
-			`NAME: ${outerName(current, names[n], 1)}`,
-			...(agentModel(c.config, agent) ? [`MODEL: ${agentModel(c.config, agent)}`] : []),
-			'PROMPT:',
-			promptLine(
-				c,
-				current,
-				names[n],
-				fill('reviewer', {
-					name: outerName(current, names[n], 1),
-					wc: WC,
-					read: reviewRead(c, current),
-					scopeReport: renderScope(found),
-					coverageReport: coverageReport(
-						c.model,
-						c.plan,
-						current.red,
-						currentItem(c, current)?.criteria
-					),
-					facts: renderFacts(facts),
-					preExisting: preExisting.length ? preExisting.join('\n') : 'none',
-				}),
-				outerName(current, names[n], 1)
-			),
-		].join('\n'),
-	}));
-	return { current, names, blocks, facts };
-}
-
-function showAgents(blocks, why) {
-	return show(
-		'agents',
-		{ START: `all ${blocks.length} agents below, in one message, so that they run in parallel` },
-		why,
-		blocks.map(b => b.text).join('\n\n')
-	);
-}
-
-function startReview(c, run) {
-	const { current, names, blocks, facts } = reviewerBlocks(c, run);
-	Object.assign(current, {
-		facts,
-		stage: 'review',
-		awaiting: names,
-		reviewers: names,
-		reviewerBlocks: blocks,
-		message: undefined,
-	});
-	for (const name of names) addEvent(current, 'agent', name);
-	writeRun(c.dir, current);
-	return showAgents(blocks, 'the checks are done: the reviewers read the change');
-}
-
-// The reviewers that gave no result start again.
-function startLostReviewers(c, run) {
-	const lost = run.reviewerBlocks.filter(b => run.awaiting.includes(b.name));
-	// A restart keeps the name of the lost agent: it is not a new start.
-	for (const { name } of lost) addEvent(run, 'restart', name);
-	writeRun(c.dir, run);
-	return showAgents(lost, 'an agent is lost: a new agent gets its start prompt');
-}
-
 // The check after the work of an item, or of the whole plan: `red` in a tests-first run, then the review.
 async function finalCheck(c, run) {
 	const kept = run.red?.status === 'green' && run.red.greenKey === touchedKey(c.model);
@@ -670,10 +418,6 @@ function itemDone(c, run) {
 	);
 }
 
-const lastFindings = run => (run.findings ?? []).filter(f => f.pass === run.pass);
-const findingLines = found =>
-	found.map(f => `- ${f.id} [${f.category}] ${f.path} — ${f.summary}`).join('\n');
-
 function afterReview(c, run) {
 	const found = run.reviewers.flatMap(name =>
 		run.results[name].findings.map(f => ({ ...f, reviewer: name, id: `${name} ${f.id}` }))
@@ -718,23 +462,6 @@ function afterFix(c, run) {
 	const stopped = askStop(c, run, implementerName(run.item));
 	if (stopped !== null) return stopped;
 	return runTester(c, readRun(c.dir));
-}
-
-// The run ends here with its result. `buildReport` records the metrics, and the phase becomes `done`.
-function toReport(c, run, result) {
-	delete run.ask;
-	Object.assign(run, { phase: 'report', result });
-	writeRun(c.dir, run);
-	const requests = requestsOf(run);
-	const todo = requests.length
-		? `\n\nUser requests (do each one now, after you show the report):\n${requests.map(r => `- ${r}`).join('\n')}`
-		: '';
-	return show(
-		'report',
-		{ RESULT: result },
-		'the run is finished',
-		`${buildReport(c, run, result)}\n\nShow this report to the user.${todo}`
-	);
 }
 
 // The plan names a ticket (by the ticket pattern), and a branch has another one.
@@ -856,7 +583,6 @@ function retryApi(c, run) {
 const STAGES = { tests: afterTests, task: afterImplementer, fix: afterFix, review: afterReview };
 
 function proceed(c, run, fresh) {
-	if (run.phase === 'report') return toReport(c, run, run.result);
 	if (run.awaiting?.length) {
 		if (run.apiError && run.awaiting.includes(run.apiError.name)) return retryApi(c, run);
 		if (fresh) return startFresh(c, run);
@@ -867,6 +593,7 @@ function proceed(c, run, fresh) {
 			`Do nothing. Run \`next\` again when each agent has given its result. The hooks record each report. If an agent finished and the hooks did not record its report, run \`node "${WC}" --root "${c.model.root}" result <name> -\` yourself, with the final report of that agent on stdin, word for word. On exit 1, send the output to that agent with SendMessage.`
 		);
 	}
+	if (run.phase === 'report') return toReport(c, run, run.result);
 	if (run.phase === 'preflight') {
 		if (!run.cleared) {
 			run.cleared = true;
@@ -904,7 +631,7 @@ function proceed(c, run, fresh) {
 }
 
 export async function next(model, config, { fresh = false } = {}) {
-	shown = 0;
+	resetShown();
 	const dir = projectState(model);
 	const run = readRun(dir);
 	if (!run.phase || run.phase === 'done') {
@@ -927,7 +654,7 @@ export async function next(model, config, { fresh = false } = {}) {
 
 // The user answers the open question. Every choice leaves a note with the words of the user.
 export async function decide(model, config, choice, words) {
-	shown = 0;
+	resetShown();
 	if (!CHOICES.includes(choice)) {
 		console.error(`next decide: ${choice} is not one of ${CHOICES.join(', ')}`);
 		return 2;
@@ -947,6 +674,7 @@ export async function decide(model, config, choice, words) {
 	const c = context(model, config, dir);
 	const { kind, resume, question } = run.ask;
 	delete run.ask;
+	if (USER_ASKS.includes(kind) && words.trim()) addSignal(run, 'user', words.trim());
 	if (choice === 'stop') {
 		const done = (run.items ?? []).filter(i => i.state === 'done').length;
 		const stopped = `STOPPED (${done} of ${run.items?.length} items done)`;
@@ -967,6 +695,8 @@ export async function decide(model, config, choice, words) {
 		const text = `${findingLines(lastFindings(run))}\n\nUser decision: ${words}`;
 		return round(c, run, text, 'the user chose to fix the findings of the item', 'fix');
 	}
+	if (kind === 'spec') return answerSpec(c, run, words);
+	if (kind === 'lessons') return answerLessons(c, run, words);
 	if (resume) {
 		run.extraRounds = (run.extraRounds ?? 0) + 1;
 		writeRun(dir, run);

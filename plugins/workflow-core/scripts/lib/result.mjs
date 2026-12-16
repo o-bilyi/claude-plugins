@@ -1,3 +1,4 @@
+import { addSignal } from './lessons.mjs';
 import { rootCause } from './plan.mjs';
 import { addEvent, innerName, readPlan, readRun, withRunLock, writeRun } from './runstate.mjs';
 
@@ -18,6 +19,7 @@ const SECTIONS = [...REQUIRED_SECTIONS, 'Item summary'];
 const ITEM_AGENT = /^implementer-(I\d+)$/;
 
 const TAILS = {
+	curator: 'The report has a `## Ops` part, with one op on each line, or `none`.',
 	reviewer:
 		'Each finding is `- B1 [<category>] <path:line> — <problem> — <scenario> — <fix>` (`F1` under "## Should fix"). The last line is `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.',
 	implementer: `The report has the sections ${REQUIRED_SECTIONS.map(s => `**${s}**`).join(', ')}. An optional \`Stop: plan change — <reason>\`, \`Stop: wrong test — <reason>\` or \`Stop: wrong finding — <id> — <evidence>\` line makes the user decide. The report of an item implementer also has the section **Item summary** (new exports, paths, changes against the plan). The first report of a bug run with a hypothesis also has \`Root cause: confirmed|refuted — <path>:<line> — <evidence>\`.`,
@@ -30,6 +32,7 @@ class FormatError extends Error {}
 const short = name => name.slice(name.lastIndexOf(':') + 1);
 const kindOf = name => {
 	const type = short(name);
+	if (type.startsWith('curator')) return 'curator';
 	if (type.startsWith('implementer')) return 'implementer';
 	return type.startsWith('tester') ? 'tester' : 'reviewer';
 };
@@ -141,6 +144,12 @@ function parseImplementer(text, { needsCause, needsSummary }) {
 	};
 }
 
+function parseCurator(text) {
+	const ops = part(text, 'Ops');
+	if (ops === null) throw new FormatError('the report has no "## Ops" part');
+	return { ops };
+}
+
 // Parses and records the report of one agent in the run. Returns the exit code, the name that it
 // recorded and the message for the caller to print.
 export function recordResult(dir, name, text) {
@@ -154,16 +163,21 @@ export function recordResult(dir, name, text) {
 				throw new FormatError('the script records the tester result; no agent reports it');
 			}
 			const parsed =
-				kind === 'reviewer'
-					? parseReview(text)
-					: parseImplementer(text, {
-							needsSummary: ITEM_AGENT.test(resolved) && run.stage !== 'tests',
-							needsCause:
-								run.stage === 'tests' &&
-								run.kind === 'bug' &&
-								!run.cause &&
-								Boolean(rootCause(readPlan(dir))?.hypothesis),
-						});
+				kind === 'curator'
+					? parseCurator(text)
+					: kind === 'reviewer'
+						? parseReview(text)
+						: parseImplementer(text, {
+								needsSummary: ITEM_AGENT.test(resolved) && run.stage !== 'tests',
+								needsCause:
+									run.stage === 'tests' &&
+									run.kind === 'bug' &&
+									!run.cause &&
+									Boolean(rootCause(readPlan(dir))?.hypothesis),
+							});
+			if (parsed.stop && parsed.stop.kind !== 'finding') {
+				addSignal(run, 'stop', `${parsed.stop.kind}: ${parsed.stop.reason}`);
+			}
 			run.results = {
 				...run.results,
 				[resolved]: { kind, at: new Date().toISOString(), ...parsed },

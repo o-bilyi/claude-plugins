@@ -108,7 +108,13 @@ export function criteria(text) {
 		.flatMap(p => p.body.split('\n'))
 		.flatMap(line => {
 			const m = line.match(CRITERION_LINE);
-			return m ? [{ id: m[1], manual: /(?:^|\s)\(manual\)/i.test(m[2]) }] : [];
+			if (!m) return [];
+			const text = m[2]
+				.replace(/\bExpect\s*:.*$/i, '')
+				.replace(/(?:^|\s)\(manual\)/gi, ' ')
+				.replace(/^\s*[:—–-]?\s*/, '')
+				.trim();
+			return [{ id: m[1], manual: /(?:^|\s)\(manual\)/i.test(m[2]), text }];
 		});
 }
 

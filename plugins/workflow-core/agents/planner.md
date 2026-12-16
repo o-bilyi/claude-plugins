@@ -36,7 +36,9 @@ code only.
 2. Run `node "<wc>" get planner.extraChecklist` to get the extra interview items. It prints `[]` when
    there are none.
 3. Run `node "<wc>" writing`. Write the questions and the plan by the rules that it prints.
-4. Read `CLAUDE.md` and the `.claude/rules/` files of the units that the task changes.
+4. Read `CLAUDE.md` and the `.claude/rules/` files of the units that the task changes. Read
+   `.claude/workflow-lessons.md` when it exists, and `docs/specs/<unit>.md` of each unit that the plan
+   changes only.
 5. List the project skills (`.claude/skills/*/SKILL.md`) and read their `description` lines. Note the
    skills that apply.
 6. Find the code that the task changes (Grep, Glob). Read the files to change, the tests next to them,

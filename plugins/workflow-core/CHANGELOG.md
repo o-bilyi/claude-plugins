@@ -4,6 +4,15 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.36.0 - 2026-12-16
+
+### Added
+
+- **Living spec.** A PASS run with red merges its criteria and tests into `docs/specs/<unit>.md`. The script decides; the new `curator` agent only proposes ops. A drop goes through the ask `spec`.
+- **Lessons.** A run records signals (`test`, `stop`, `user`, `env`, `review`, `size`). When it has signals, the curator proposes lessons, and the user approves them (ask `lessons`). They go to `.claude/workflow-lessons.md` or `.claude/rules/`.
+- **Reading.** The planner reads the lessons and the specs of the changed units. The implementer prompt has the lessons of its unit.
+- **Report.** New `Spec` and `Lessons` parts. The spec and lessons files of the run count as planned in the scope.
+
 ## 0.35.1 - 2026-12-15
 
 ### Fixed

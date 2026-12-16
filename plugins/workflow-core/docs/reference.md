@@ -89,6 +89,15 @@ When `.claude/workflow.config.json` is missing or has no `"version": 1`, the hoo
 `wc.mjs` exits 3 and tells the user to run `/workflow-core:init`. `wc.mjs writing` and `wc.mjs prose` work
 without a config.
 
+## Close stages
+
+- `docs/specs/<unit>.md`: the living spec of a unit. Entries `### S<n> <title>` with `Test:`, `Run:` and
+  an optional `Doubt:` line. Written by a PASS run with red.
+- `.claude/workflow-lessons.md`: lines `- [<unit>|all] <text> (<run id>)`. At most 30 lessons and 8000
+  characters. The implementer gets the lines of its unit and of `all`.
+- Ask kinds `spec` and `lessons` accept `continue`, with the IDs to apply or `none`.
+- Run fields: `run.signals`, `run.closed` (`spec`, `learn`, `files`, `lessons`).
+
 ## State
 
 The state is in the git dir of each repo, under `$(git rev-parse --git-path workflow-core)`. The plugin

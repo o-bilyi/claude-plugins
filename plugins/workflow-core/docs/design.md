@@ -291,6 +291,15 @@ in two or more runs. For each pattern, it proposes a new rule in `.claude/rules/
 an existing rule. The user selects the rules to add. The skill writes only those rules, and it does not
 commit.
 
+Close stages. After the result and before the report, `next` runs a spec stage and a learn stage. The
+spec stage runs for a PASS run with red. It merges the criteria and tests of the run into
+`docs/specs/<unit>.md` with spec-wide S-IDs. The script decides, and the `curator` agent only proposes
+ops (`keep`, `reword`, `drop`, `replace`). A drop goes to the user as an ask of kind `spec`. Invalid ops
+give a fallback: new entries are added, and doubtful entries get a `Doubt:` line. The learn stage runs
+when the run has signals (`test`, `stop`, `user`, `env`, `review`, `size`). The curator proposes lessons,
+and only the lessons that the user approves are written to `.claude/workflow-lessons.md`
+(30 lessons, 8000 characters) or to `.claude/rules/`. The planner and the implementer read them.
+
 Only the user can start `commit`, `pr` and `learn` (`disable-model-invocation`). These skills change git
 history or project rules, so the model must not start them by itself.
 
@@ -497,6 +506,7 @@ for several clones, but nobody used more clones, so we removed it.
 | implementer                                  | sonnet              | edit                        | prohibitions below; fix mode |
 | reviewer                                     | sonnet              | read-only + Bash            | `REVIEW:` line               |
 | documenter                                   | sonnet              | edit                        | `DOCS:` line                 |
+| curator                                      | sonnet              | read-only                   | `## Ops` part                |
 
 **Planner.** The main session follows `agents/planner.md`. It reads `CLAUDE.md`, the `.claude/rules/` of
 the touched units and the skills of the project. It searches for code to use again: first project code,
