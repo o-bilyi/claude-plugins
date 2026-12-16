@@ -4,6 +4,15 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.36.1 - 2026-12-16
+
+### Fixed
+
+- `--since-base`, the merge base and the docs skip trailer use `prTarget` (new repo field `sinceBase`), not the base branch. `doctor` reports a `prTarget` that does not exist.
+- The Jest `Cannot find module 'x' from 'node_modules/...'` failure is `environment`, also for a path that starts with `node_modules/`.
+- The Vitest header-only `FAIL` blocks take the shared error block, so they get the same tag.
+- `--report` groups the failures that are not `caused` and have the same unit, check, tag and reason on one line.
+
 ## 0.36.0 - 2026-12-16
 
 ### Added

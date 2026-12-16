@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { git, gitList, refExists, toplevel } from './git.mjs';
 import { matchesGlob } from './guards.mjs';
-import { touched } from './touched.mjs';
+import { mergeBase, touched } from './touched.mjs';
 
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 const LIST_LIMIT = 5;
@@ -156,8 +156,7 @@ function rootBase(model) {
 	const rootRepo = toplevel(model.root);
 	const repo = Object.values(model.repos).find(r => r.path === rootRepo);
 	if (!rootRepo || !repo) return null;
-	const base = refExists(rootRepo, repo.baseBranch) ? repo.baseBranch : `origin/${repo.baseBranch}`;
-	return git(rootRepo, ['merge-base', 'HEAD', base])?.trim() || null;
+	return mergeBase(repo);
 }
 
 export function branchSkip(model, trailer) {

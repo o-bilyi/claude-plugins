@@ -1,0 +1,1 @@
+- [all] Before writing code, run the new test and confirm it fails for the missing behavior. If it already passes, tighten its assertions to the new behavior until it fails. (e74fea6a)
