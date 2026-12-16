@@ -383,6 +383,16 @@ describe('preflight', () => {
 		assert.equal(found.repos['.'].branch, 'feature/proj-12-login');
 	});
 
+	test('an uncommitted lessons file is not a dirty file, and its baseline is kept', async () => {
+		const p = project(TICKETS);
+		writeFile(p.root, '.claude/workflow-lessons.md', '- [all] Keep the tests short (r1)\n');
+		writeFile(p.root, 'src/b.ts', 'export const b = 2;\n');
+		const result = await preflight(modelOf(p));
+		assert.deepEqual(result.repos['.'].dirty, ['src/b.ts']);
+		const baseline = readFileSync(join(p.root, '.git/workflow-core/baseline/dirty'), 'utf8');
+		assert.match(baseline, /workflow-lessons\.md/);
+	});
+
 	test('branchTicket false skips the ticket line', async () => {
 		const p = project({ ...TICKETS, process: { preflight: { branchTicket: false } } });
 		assert.equal((await preflight(modelOf(p))).repos['.'].ticketChecked, false);

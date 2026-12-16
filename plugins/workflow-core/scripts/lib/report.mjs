@@ -1,8 +1,9 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { coverageReport } from './coverage.mjs';
 import { agentTotals, recordMetrics, metricsFile } from './runstate.mjs';
 import { say } from './say.mjs';
+import { parseSpec } from './spec.mjs';
 import { diffstat, renderDiffstat, renderScope, scope } from './scope.mjs';
 import { touched } from './touched.mjs';
 
@@ -17,7 +18,7 @@ export function saveDetails(dir, details) {
 }
 
 // The first number in the Size estimate part of the plan.
-function estimateOf(plan) {
+export function estimateOf(plan) {
 	const part = plan.match(/size estimate[^\n]*\n([\s\S]*?)(?=\n#{1,6}\s|$)/i)?.[1];
 	const n = part?.match(/\d[\d,]*/)?.[0];
 	return n ? Number(n.replace(/,/g, '')) : undefined;
@@ -39,11 +40,32 @@ function reviewLine(run) {
 	return blocking ? `REVIEW: BLOCKING (${blocking})` : 'REVIEW: CLEAN';
 }
 
+// The spec files that the run wrote, with the entries that carry a `Doubt:` line.
+function specText(c, run) {
+	const files = (run.closed?.files ?? []).filter(f => /(^|\/)docs\/specs\//.test(f));
+	if (!files.length) return run.red ? 'not written' : 'not written (no red)';
+	return files
+		.map(file => {
+			const text = readFileSync(join(c.model.root, file), 'utf8');
+			const doubtful = parseSpec(text)
+				.filter(e => e.doubt)
+				.map(e => e.sid);
+			return doubtful.length ? `${file} (doubtful: ${doubtful.join(', ')})` : file;
+		})
+		.join('\n');
+}
+
+// The lessons and rules that the user approved, or the reason that there are none.
+function lessonsText(run) {
+	if (run.closed?.lessons?.length) return bullets(run.closed.lessons);
+	return run.results?.['curator-learn'] ? 'none written' : 'no signals';
+}
+
 // Builds the report, records the metrics once, and returns the text for `ACTION: report`.
 export function buildReport(c, run, result) {
 	const changes = touched(c.model);
 	const size = diffstat(c.model, changes, {});
-	const found = scope(c.model, changes, c.plan, { mode: run.mode });
+	const found = scope(c.model, changes, c.plan, { mode: run.mode, own: run.closed?.files });
 	const tester = run.results?.tester;
 	const estimate = estimateOf(c.plan);
 	const shouldFix = (run.findings ?? []).filter(f => f.severity === 'should-fix' && !f.replaced);
@@ -67,6 +89,8 @@ export function buildReport(c, run, result) {
 			`+${size.added} -${size.deleted}, estimate ${estimate ?? 'none'}${estimate ? ` (${Math.round(((size.added + size.deleted) / estimate) * 100)}%)` : ''}`
 		),
 		section('Scope', renderScope(found)),
+		section('Spec', specText(c, run)),
+		section('Lessons', lessonsText(run)),
 		section('Tests', tester ? `${tester.table}\n\nRESULT: ${tester.result}` : 'No tester result.'),
 		section('Checks', [redLine, coverageReport(c.model, c.plan, run.red), review].join('\n')),
 		section(
@@ -105,8 +129,8 @@ export function buildReport(c, run, result) {
 			tester
 				? `Tests: ${tester.result}, ${tester.caused} caused, ${tester.unsure} unsure, ${tester.preExisting ?? 0} pre-existing${tester.environment ? `, ${tester.environment} environment` : ''}.`
 				: 'Tests: no tester result.',
-			`${redLine}.`,
-			`${review}.`,
+			`${redLine}; ${review}.`,
+			`Spec: ${specText(c, run).split('\n')[0]}; lessons: ${run.closed?.lessons?.length ?? 0}.`,
 			`Should-fix items: ${shouldFix.length}.`,
 			agents.length
 				? `Agents: ${thousands(total.tokens)} tokens in ${duration(total.seconds)}.`

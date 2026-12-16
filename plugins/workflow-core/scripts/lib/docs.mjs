@@ -86,6 +86,7 @@ export function isDocFile(docs, file) {
 		matchesGlob(file, docs.areas) ||
 		(docs.changes !== undefined && file.startsWith(`${docs.changes}/`)) ||
 		file === docs.guide ||
+		/(^|\/)docs\/specs\//.test(file) ||
 		docs.ignore.some(glob => matchesGlob(file, glob))
 	);
 }

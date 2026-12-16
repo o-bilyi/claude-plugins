@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentModel } from './config.mjs';
 import { runChecks } from './check.mjs';
@@ -8,20 +8,46 @@ import { duplicates, unusedExports } from './duplicates.mjs';
 import { itemsOf, renderIndex } from './items.mjs';
 import { alsoCheck, criteria, needsTestsFirst, rootCause, stepIds, testsFirst } from './plan.mjs';
 import { branchTicket, preflight } from './preflight.mjs';
+import {
+	addSignal,
+	collectSignals,
+	lessonsFor,
+	MAX_LESSONS,
+	MAX_OPS,
+	parseLessonOps,
+	readLessons,
+	validateLessons,
+	writeLessons,
+	LESSONS_FILE,
+} from './lessons.mjs';
 import { fill } from './prompts.mjs';
 import { buildReport, reportFile } from './report.mjs';
-import { redHolds, renderRed, runRed } from './red.mjs';
+import { pathOf, redHolds, renderRed, runRed, unitOf } from './red.mjs';
 import { snapshotTree } from './replay.mjs';
+import {
+	applySpec,
+	fallbackSpec,
+	parseSpec,
+	parseSpecOps,
+	readSpec,
+	specDelta,
+	testExists,
+	testOf,
+	validateSpecOps,
+	writeSpec,
+} from './spec.mjs';
 import {
 	addEvent,
 	addNote,
 	advancePhase,
 	itemFile,
+	metricsFile,
 	nextRound,
 	outerName,
 	planPath,
 	progress,
 	projectState,
+	readMetrics,
 	readPlan,
 	readRun,
 	recordReview,
@@ -32,7 +58,7 @@ import {
 	switchMode,
 	writeRun,
 } from './runstate.mjs';
-import { matchedReviewers, renderScope, scope } from './scope.mjs';
+import { diffstat, matchedReviewers, renderScope, scope } from './scope.mjs';
 import { missingStepFiles } from './step-files.mjs';
 import { testerResult } from './summary.mjs';
 import { touched, touchedKey } from './touched.mjs';
@@ -53,6 +79,14 @@ const MEANS = {
 };
 // The meaning of a choice that is different at one kind of question.
 const MEANS_OF = {
+	spec: {
+		continue:
+			'continue: apply the drops whose S-IDs are in your words (for example "S1 S3"); "none" keeps every entry',
+	},
+	lessons: {
+		continue:
+			'continue: write the lessons whose IDs are in your words (for example "L1 L3"); "none" writes no lesson',
+	},
 	plan: {
 		continue:
 			'continue: the user agrees with the change: the planner writes a new item from the reason and the words of the user',
@@ -71,9 +105,13 @@ const VALID = {
 	red: ANSWERS,
 	round: ANSWERS,
 	review: ANSWERS,
+	lessons: ['continue'],
+	spec: ['continue'],
 	api: ['continue', 'stop'],
 };
 const FIX = 'implementer-fix';
+// The questions whose answers are signals: the user corrects the work of the agents.
+const USER_ASKS = ['plan', 'test', 'finding', 'cause', 'review', 'round'];
 
 let shown = 0;
 
@@ -223,6 +261,12 @@ const sandboxNotes = run =>
 		)
 		.join('');
 
+// The lessons of the unit of the item (of the Tests first unit, or the first unit without items).
+function lessonLines(c, item) {
+	const unit = item?.unit ?? testsFirst(c.plan)?.unit ?? Object.keys(c.model.units)[0];
+	return lessonsFor(c.model.root, unit).join(' ') || 'none';
+}
+
 function implementerPrompt(c, run) {
 	const item = currentItem(c, run);
 	const what = item ? `item ${item.id} of the plan` : 'the plan';
@@ -243,6 +287,7 @@ function implementerPrompt(c, run) {
 		read,
 		steps: steps.join(', ') || 'none',
 		done: progress(run, c.plan).done.join(', ') || 'none',
+		lessons: lessonLines(c, item),
 	})}${sandboxNotes(run)}`;
 }
 
@@ -274,6 +319,8 @@ function implementerStart(c, run, name, message) {
 
 // A new agent for a lost one.
 function startFresh(c, run) {
+	if (run.stage === 'spec') return startSpec(c, run);
+	if (run.stage === 'learn') return startLearn(c, run);
 	if (run.stage === 'review') return startLostReviewers(c, run);
 	const [name] = run.awaiting;
 	return sendAgent(c, run, {
@@ -396,6 +443,7 @@ async function redGate(c, why, stage, testsPassed = []) {
 	});
 	const current = readRun(c.dir);
 	if (red.status === 'environment') {
+		if (!current.environment?.[red.unit]) addSignal(current, 'env', `${red.unit}: ${red.reason}`);
 		current.environment = { ...current.environment, [red.unit]: red.reason };
 	}
 	if (red.next === 'ask') {
@@ -725,6 +773,178 @@ function toReport(c, run, result) {
 	delete run.ask;
 	Object.assign(run, { phase: 'report', result });
 	writeRun(c.dir, run);
+	return closeRun(c, run);
+}
+
+// The spec stage and the learn stage run once each before the report. The spec stage needs a PASS run with
+// red. The learn stage needs signals: no signals, no curator.
+function closeRun(c, run) {
+	if (!run.closed?.spec) {
+		return run.results?.['curator-spec'] ? afterSpec(c, run) : startSpec(c, run);
+	}
+	if (run.closed?.learn) return showReport(c, run);
+	return run.results?.['curator-learn'] ? afterLearn(c, run) : startLearn(c, run);
+}
+
+const closeSpec = run => {
+	run.closed = { ...run.closed, spec: true };
+	delete run.specPending;
+};
+
+const closeLearn = run => {
+	run.closed = { ...run.closed, learn: true };
+	delete run.proposals;
+};
+
+// The files and the facts of the spec of this run: the repo and unit of the Tests first part, the entries
+// of the file, and the delta of the criteria of this run against them.
+function specState(c, run) {
+	const unit = unitOf(c.model, testsFirst(c.plan).unit);
+	const repoPath = c.model.repos[unit.repo].path;
+	const files = run.red.files
+		.map(entry => relative(repoPath, join(c.model.root, pathOf(entry))))
+		.filter(file => !file.startsWith('..'));
+	const found = criteria(c.plan).flatMap(x => {
+		const test = x.manual ? null : testOf(repoPath, files, x.id);
+		return test ? [{ id: x.id, text: x.text, ...test }] : [];
+	});
+	const entries = parseSpec(readSpec(repoPath, unit.name));
+	const delta = specDelta(entries, found, e => testExists(repoPath, e));
+	const meta = { runId: run.id, date: new Date().toISOString().slice(0, 10) };
+	return { unit: unit.name, repoPath, entries, delta, meta };
+}
+
+function startSpec(c, run) {
+	if (run.result !== 'PASS' || !run.red || !testsFirst(c.plan)) {
+		closeSpec(run);
+		return closeRun(c, run);
+	}
+	const { unit, repoPath, entries, delta, meta } = specState(c, run);
+	if (!delta.changed.length && !delta.stale.length && !delta.overlap.length) {
+		if (delta.new.length) writeSpec(repoPath, unit, applySpec(entries, delta, [], meta).entries);
+		return finishSpec(c, run, delta.new.length ? unit : null, repoPath);
+	}
+	const line = (e, why) => `- ${e.sid} ${e.title} (${e.file} › "${e.test}"): ${why}`;
+	return sendAgent(c, run, {
+		agent: 'curator',
+		name: 'curator-spec',
+		stage: 'spec',
+		why: 'the spec has entries that the run puts in doubt: the curator proposes ops',
+		prompt: r =>
+			fill('curator-spec', {
+				name: outerName(r, 'curator-spec'),
+				unit,
+				file: `docs/specs/${unit}.md`,
+				fresh:
+					delta.new.map(f => `- ${f.id} ${f.text} (${f.file} › "${f.title}")`).join('\n') || 'none',
+				candidates: [
+					...delta.changed.map(e => line(e, `the criterion ${e.id} has other text`)),
+					...delta.stale.map(e => line(e, 'the test is gone')),
+					...delta.overlap.map(e => line(e, 'overlaps a new test')),
+				].join('\n'),
+			}),
+	});
+}
+
+// The spec file is written (`written` is its unit, or null): the stage is done, and the files it wrote are
+// kept in the run.
+function finishSpec(c, run, written, repoPath) {
+	if (written) {
+		const file = relative(c.model.root, join(repoPath, 'docs', 'specs', `${written}.md`));
+		run.closed = { ...run.closed, files: [...(run.closed?.files ?? []), file] };
+	}
+	closeSpec(run);
+	writeRun(c.dir, run);
+	return closeRun(c, run);
+}
+
+// The curator gave its ops. Valid ops: the new entries and the rewords are written, and the drops go to
+// the user. Invalid ops: the fallback adds the new entries and marks the doubtful ones.
+function afterSpec(c, run) {
+	const { unit, repoPath, entries, delta, meta } = specState(c, run);
+	const ops = parseSpecOps(run.results['curator-spec'].ops);
+	const problems = validateSpecOps(ops, delta, entries);
+	if (problems.length) {
+		addEvent(run, 'spec', `ops not valid, fallback: ${problems.join('; ')}`);
+		writeSpec(repoPath, unit, fallbackSpec(entries, delta, meta));
+		return finishSpec(c, run, unit, repoPath);
+	}
+	const applied = applySpec(entries, delta, ops, meta);
+	writeSpec(repoPath, unit, applied.entries);
+	if (!applied.pending.length) return finishSpec(c, run, unit, repoPath);
+	run.specPending = { unit, repoPath, drops: applied.pending };
+	return ask(
+		c,
+		run,
+		'spec',
+		[
+			'The curator proposes to drop these spec entries. Which do you drop? Answer with the S-IDs, or "none".',
+			...applied.pending.map(p => `${p.sid}: ${p.text}`),
+		].join('\n'),
+		'only the drops that the user approves are applied'
+	);
+}
+
+function startLearn(c, run) {
+	const signals = collectSignals(
+		run,
+		readMetrics(metricsFile(c.model)),
+		c.plan,
+		diffstat(c.model, touched(c.model))
+	);
+	if (!signals.length) {
+		closeLearn(run);
+		writeRun(c.dir, run);
+		return showReport(c, run);
+	}
+	return sendAgent(c, run, {
+		agent: 'curator',
+		name: 'curator-learn',
+		stage: 'learn',
+		why: 'the run has signals: the curator proposes lessons',
+		prompt: r =>
+			fill('curator-learn', {
+				name: outerName(r, 'curator-learn'),
+				signals: signals.map(s => `- [${s.kind}] ${s.text}`).join('\n'),
+				count: readLessons(c.model.root).length,
+				cap: MAX_LESSONS,
+				maxOps: MAX_OPS,
+				units: Object.keys(c.model.units).join(', '),
+			}),
+	});
+}
+
+// The curator gave its ops: the valid ones go to the user as L1, L2, ... and only the approved ones are
+// written. An op that is not valid is dropped, with one event in the run.
+function afterLearn(c, run) {
+	const ops = parseLessonOps(run.results['curator-learn'].ops);
+	const { valid, invalid, refused } = validateLessons(ops, c.model, readLessons(c.model.root));
+	if (invalid.length) addEvent(run, 'learn', `dropped: ${invalid.join('; ')}`);
+	if (!valid.length && !refused.length) {
+		closeLearn(run);
+		writeRun(c.dir, run);
+		return showReport(c, run);
+	}
+	run.proposals = valid.map((op, n) => ({ ...op, id: `L${n + 1}` }));
+	const lines = run.proposals.map(p =>
+		p.kind === 'lesson' ? `${p.id} [${p.unit}] ${p.text}` : `${p.id} ${p.path}: ${p.text}`
+	);
+	const notes = refused.map(r => `Refused (${r}). Run /workflow-core:learn to merge the lessons.`);
+	return ask(
+		c,
+		run,
+		'lessons',
+		[
+			'The curator proposes these lessons. Which do you keep? Answer with the IDs, or "none".',
+			...lines,
+			...notes,
+		].join('\n'),
+		'only the lessons that the user approves are written'
+	);
+}
+
+function showReport(c, run) {
+	const { result } = run;
 	const requests = requestsOf(run);
 	const todo = requests.length
 		? `\n\nUser requests (do each one now, after you show the report):\n${requests.map(r => `- ${r}`).join('\n')}`
@@ -856,7 +1076,6 @@ function retryApi(c, run) {
 const STAGES = { tests: afterTests, task: afterImplementer, fix: afterFix, review: afterReview };
 
 function proceed(c, run, fresh) {
-	if (run.phase === 'report') return toReport(c, run, run.result);
 	if (run.awaiting?.length) {
 		if (run.apiError && run.awaiting.includes(run.apiError.name)) return retryApi(c, run);
 		if (fresh) return startFresh(c, run);
@@ -867,6 +1086,7 @@ function proceed(c, run, fresh) {
 			`Do nothing. Run \`next\` again when each agent has given its result. The hooks record each report. If an agent finished and the hooks did not record its report, run \`node "${WC}" --root "${c.model.root}" result <name> -\` yourself, with the final report of that agent on stdin, word for word. On exit 1, send the output to that agent with SendMessage.`
 		);
 	}
+	if (run.phase === 'report') return toReport(c, run, run.result);
 	if (run.phase === 'preflight') {
 		if (!run.cleared) {
 			run.cleared = true;
@@ -947,6 +1167,7 @@ export async function decide(model, config, choice, words) {
 	const c = context(model, config, dir);
 	const { kind, resume, question } = run.ask;
 	delete run.ask;
+	if (USER_ASKS.includes(kind) && words.trim()) addSignal(run, 'user', words.trim());
 	if (choice === 'stop') {
 		const done = (run.items ?? []).filter(i => i.state === 'done').length;
 		const stopped = `STOPPED (${done} of ${run.items?.length} items done)`;
@@ -966,6 +1187,34 @@ export async function decide(model, config, choice, words) {
 		writeRun(dir, run);
 		const text = `${findingLines(lastFindings(run))}\n\nUser decision: ${words}`;
 		return round(c, run, text, 'the user chose to fix the findings of the item', 'fix');
+	}
+	if (kind === 'spec') {
+		const { unit, repoPath, drops } = run.specPending;
+		const ids = (words.match(/\bS\d+\b/g) ?? []).filter(id => drops.some(d => d.sid === id));
+		const entries = parseSpec(readSpec(repoPath, unit));
+		writeSpec(
+			repoPath,
+			unit,
+			entries.filter(e => !ids.includes(e.sid))
+		);
+		return finishSpec(c, run, unit, repoPath);
+	}
+	if (kind === 'lessons') {
+		const ids = words.match(/\bL\d+\b/g) ?? [];
+		const approved = run.proposals.filter(p => ids.includes(p.id));
+		writeLessons(c.model.root, approved, run.id);
+		run.closed = {
+			...run.closed,
+			files: [
+				...(run.closed?.files ?? []),
+				...approved.map(p => (p.kind === 'lesson' ? LESSONS_FILE : p.path)),
+			],
+			lessons: approved.map(p =>
+				p.kind === 'lesson' ? `[${p.unit}] ${p.text}` : `${p.path}: ${p.text}`
+			),
+		};
+		closeLearn(run);
+		return toReport(c, run, run.result);
 	}
 	if (resume) {
 		run.extraRounds = (run.extraRounds ?? 0) + 1;

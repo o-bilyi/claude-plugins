@@ -15,3 +15,5 @@ Dirty files before the task. Do not change them, unless the plan names them:
 {{dirty}}
 
 Finished steps: {{done}}
+
+Lessons of earlier runs: {{lessons}}

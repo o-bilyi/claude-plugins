@@ -18,6 +18,9 @@ node "<wc>" writing
 - If no runs are on record, tell the user that `workflow-core:feature-workflow` records them, and stop.
 - Write the new rules by the rules that `writing` prints.
 
+0. **Read the signals.** Also read `entries[].signals`: they show where runs stopped, failed a test or
+   changed far from the estimate. When `.claude/workflow-lessons.md` is over the cap (30 lessons or 8000
+   characters), propose merges of its lessons, and write only the approved ones.
 1. **Find patterns.** In `entries[].findings`, find the findings that come back. A pattern is the same
    `category` and a similar `summary` in two or more runs. The `path` can be different.
 2. **Read the context.** For each pattern, read `CLAUDE.md` and the `.claude/rules/` files.

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { git, hashObject } from './git.mjs';
+import { LESSONS_FILE } from './lessons.mjs';
 import { currentEntries, DIRTY_FILE, entryPath } from './touched.mjs';
 
 function selectUnits(model, names) {
@@ -31,7 +32,10 @@ export async function preflight(model, names = []) {
 		const repo = model.repos[key];
 		const branch = git(repo.path, ['branch', '--show-current'])?.trim() || null;
 		const entries = currentEntries(repo);
-		const dirty = entries.map(entry => relative(model.root, join(repo.path, entryPath(entry))));
+		// The lessons file of earlier runs is not a question: the baseline still keeps its content.
+		const dirty = entries
+			.map(entry => relative(model.root, join(repo.path, entryPath(entry))))
+			.filter(file => file !== LESSONS_FILE);
 		// diffstat counts the lines of a dirty file from this content, not from HEAD.
 		const regular = entries.filter(e => !/^(deleted|other|unknown) /.test(e)).map(entryPath);
 		hashObject(repo.path, regular, { write: true });

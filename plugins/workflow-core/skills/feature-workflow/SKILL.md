@@ -64,6 +64,7 @@ When the user asks for something that the plan does not cover, save it with `nod
   `node "<wc>" next decide <fix|keep|continue|accept|stop> -` with the user's words on stdin. `fix` (item ask
   only) starts a fix round. `keep` (plan ask only) keeps the plan and sends the words to the implementer.
   Use it when the user says no to the plan change. `stop` ends the run as `STOPPED (<n> of <m> items done)`.
+- At the asks `spec` and `lessons`, the words are IDs (`S1`, `L2`) or `none`. Commit `docs/specs/`.
 - `ACTION: report`: it holds the `say report` text. Show it as it is, with the path of the details. Do
   not commit, push or open PRs. Tell the user about `/workflow-core:commit`, `/workflow-core:pr` and `/workflow-core:docs`.
   Then do the user requests that it lists.

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { batchCommand, batchRunner, readBatch } from './batch.mjs';
 import { isTestFile } from './coverage.mjs';
+import { addSignal } from './lessons.mjs';
 import { LOAD_ERRORS } from './load-errors.mjs';
 import { criteria as planCriteria, testsFirst } from './plan.mjs';
 import { diffSince, snapshotTree, withCopy } from './replay.mjs';
@@ -43,7 +44,7 @@ function failureText(output, id) {
 		.join('\n');
 }
 
-const pathOf = entry => entry.slice(entry.indexOf(' ') + 1);
+export const pathOf = entry => entry.slice(entry.indexOf(' ') + 1);
 
 // The touched test files as `<sha> <path>` entries, and the paths of the other touched files.
 function snapshot(model) {
@@ -78,7 +79,7 @@ async function runTest(command, unit, expect, id) {
 	};
 }
 
-function unitOf(model, name) {
+export function unitOf(model, name) {
 	const names = Object.keys(model.units);
 	const unit = model.units[name ?? (names.length === 1 ? names[0] : '')];
 	if (!unit) throw new Error('the Tests first part needs a `Unit:` line with a unit');
@@ -380,6 +381,9 @@ export async function runRed(
 		return { id: item.id, ok: !problem, note, output: problem ? results[n].output : '', free };
 	});
 	if (!criteria.every(c => c.ok)) {
+		const failed = criteria.filter(c => !c.ok).map(c => `${c.id}: ${c.note}`);
+		addSignal(run, 'test', `red: ${failed.join('; ')}`);
+		writeRun(dir, run);
 		return { status: 'not-red', next: 'fix', ok: false, criteria, other: now.other };
 	}
 	run.red = {

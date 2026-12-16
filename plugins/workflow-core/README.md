@@ -27,7 +27,10 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
 ## What the core provides
 
 - **Agents:** `planner` (opus, read-only), `implementer` (sonnet), `reviewer`
-  (sonnet) and `documenter` (sonnet). `next` runs the checks itself, and a script finds duplicate bodies and unused exports for the reviewer.
+  (sonnet), `documenter` (sonnet) and `curator` (sonnet, read-only). `next` runs the checks itself, and a script finds duplicate bodies and unused exports for the reviewer.
+- **Close stages:** `next` writes the spec of a PASS run with red to `docs/specs/<unit>.md`.
+  It also asks you to approve lessons from the run signals. Lessons go to
+  `.claude/workflow-lessons.md` or `.claude/rules/`. The planner and the implementer read them.
 - **Skills:**
   - `feature-workflow`: the full loop, with a quick mode for small changes.
   - `quick`: the quick mode, as a command.

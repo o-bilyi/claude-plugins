@@ -105,7 +105,8 @@ function depScope(model, touchedResult, text) {
 
 export const QUICK_LIMITS = { units: 1, files: 3 };
 
-export function scope(model, touchedResult, text, { mode } = {}) {
+// `own` are the files that the close stages of the run wrote: they count as planned.
+export function scope(model, touchedResult, text, { mode, own = [] } = {}) {
 	const { paths, forbidden: forbiddenPaths } = planPaths(text);
 	const deps = depScope(model, touchedResult, text);
 	const planned = [];
@@ -114,7 +115,8 @@ export function scope(model, touchedResult, text, { mode } = {}) {
 	for (const [key, repo] of Object.entries(touchedResult.repos)) {
 		const prefix = key === '.' ? '' : `${key}/`;
 		for (const file of repo.projectFiles) {
-			if (inPlan(file, forbiddenPaths, prefix) && !inPlan(file, paths, prefix))
+			if (own.includes(file)) planned.push(file);
+			else if (inPlan(file, forbiddenPaths, prefix) && !inPlan(file, paths, prefix))
 				forbidden.push(file);
 			else if (paths.length === 0 || inPlan(file, paths, prefix)) planned.push(file);
 			else extra.push(file);
