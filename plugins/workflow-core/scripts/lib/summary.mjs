@@ -66,7 +66,24 @@ const failureLine = ({ tag, unit, check, spec, lines, line, reason, passedOnRetr
 	return `${tag ? `[${tag}] ` : ''}${unit} — ${what}${note.map(n => ` — ${n}`).join('')}`;
 };
 
-const failureLines = summary => summary.failures.map(f => `- ${failureLine(f)}`);
+// One line for the failures of a group (2 or more specs, not caused, same unit, check, tag and reason).
+function groupLine(group) {
+	const [first] = group;
+	const { tag, unit, check, reason } = first;
+	const names = group.slice(0, 3).map(f => f.spec);
+	const more = group.length > 3 ? ` and ${group.length - 3} more` : '';
+	return `- [${tag}] ${unit} — ${check} — ${group.length} specs: ${reason} — ${names.join(', ')}${more} — ${first.lines.join('; ')}`;
+}
+
+function failureLines({ failures }) {
+	const groups = new Map();
+	for (const f of failures) {
+		const key =
+			f.spec && f.tag !== 'caused' ? JSON.stringify([f.unit, f.check, f.tag, f.reason]) : f;
+		groups.set(key, [...(groups.get(key) ?? []), f]);
+	}
+	return [...groups.values()].map(g => (g.length > 1 ? groupLine(g) : `- ${failureLine(g[0])}`));
+}
 const flakyLines = summary =>
 	summary.flaky.map(f => `- ${failureLine({ ...f, tag: null, passedOnRetry: true })}`);
 

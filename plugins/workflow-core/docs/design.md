@@ -123,7 +123,7 @@ or untracked. The script keeps them as `"<sha1> <path>"` entries. In an open run
 when `baseline/dirty` does not have the same entry with the same hash. Thus a file that was dirty before
 the task stays out until somebody edits it again.
 
-`--since-base` adds `git diff --name-only <base>...HEAD`, for verify and PRs. A unit is touched when a
+`--since-base` adds `git diff --name-only <prTarget>...HEAD` (`prTarget` falls back to the base branch), for verify and PRs. A unit is touched when a
 touched file starts with one of its triggers.
 
 **Scope.** The scope check reads the plan of the run. It takes each backticked

@@ -173,7 +173,7 @@ describe('wc.mjs subcommands', () => {
 		const r = runScript(CLI, ['doctor', '--json'], { root: w.root });
 		assert.equal(r.status, 0, r.stderr);
 		const types = JSON.parse(r.stdout).problems.map(p => p.type);
-		assert.deepEqual(types.sort(), ['binary', 'orphan', 'repo']);
+		assert.deepEqual(types.sort(), ['base', 'binary', 'orphan', 'repo']);
 
 		const text = runScript(CLI, ['doctor'], { root: w.root }).stdout;
 		assert.match(text, /unit docs: docs is not inside a git work tree/);

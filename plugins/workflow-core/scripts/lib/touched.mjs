@@ -48,11 +48,9 @@ function sinceBaseFiles(repoPath, base) {
 	return gitList(repoPath, ['diff', '--name-only', `${baseRef(repoPath, base)}...HEAD`]);
 }
 
-// The merge base of HEAD and the base branch of `repo`, or null.
+// The merge base of HEAD and the `sinceBase` branch of `repo`, or null.
 export function mergeBase(repo) {
-	return (
-		git(repo.path, ['merge-base', baseRef(repo.path, repo.baseBranch), 'HEAD'])?.trim() ?? null
-	);
+	return git(repo.path, ['merge-base', baseRef(repo.path, repo.sinceBase), 'HEAD'])?.trim() ?? null;
 }
 
 export function currentEntries(repo) {
@@ -63,7 +61,7 @@ export function repoTouched(repo, { sinceBase = false } = {}) {
 	const all = currentEntries(repo);
 	const dirty = readDirty(repo.state);
 	const entries = all.filter(entry => !dirty?.has(entry));
-	const base = sinceBase ? sinceBaseFiles(repo.path, repo.baseBranch) : [];
+	const base = sinceBase ? sinceBaseFiles(repo.path, repo.sinceBase) : [];
 	return { entries, files: [...new Set([...base, ...entries.map(entryPath)])] };
 }
 

@@ -35,12 +35,16 @@ const ENVIRONMENT = [
 // install is broken. The change does not cause it, and no code round fixes it.
 const DEPENDENCY = [
 	/Cannot find module '([^']+)'[\s\S]{0,400}?Require stack:\s*-\s*(\S*\/node_modules\/\S+)/,
+	/Cannot find module '([^']+)' from '(\S*node_modules\/[^']+)'/,
 	/Failed to load url (\S+)[^\n]*? in (\S*\/node_modules\/\S+)/,
 ];
 
 // The package of a path in node_modules: `prop-types` or `@scope/name`.
 function packageOf(path) {
-	const parts = path.slice(path.lastIndexOf('/node_modules/') + 14).split('/');
+	const parts = path
+		.split(/(?:^|\/)node_modules\//)
+		.pop()
+		.split('/');
 	return parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0];
 }
 
@@ -74,7 +78,15 @@ function failingSpecs(output, cwd) {
 		}
 		current?.push(line);
 	}
-	return [...blocks].map(([spec, lines]) => ({ spec, lines }));
+	const specs = [...blocks].map(([spec, lines]) => ({ spec, lines }));
+	// A header-only block (vitest prints several `FAIL` lines, then one shared error) takes the lines
+	// of the next block that has more.
+	const hasBody = ({ lines }) => lines.slice(1).some(line => line.trim());
+	return specs.map((block, i) => {
+		if (hasBody(block)) return block;
+		const next = specs.slice(i + 1).find(hasBody);
+		return next ? { ...block, lines: [block.lines[0], ...next.lines.slice(1)] } : block;
+	});
 }
 
 const isFile = path => existsSync(path) && statSync(path).isFile();

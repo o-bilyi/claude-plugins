@@ -169,6 +169,15 @@ function doctor(model) {
 				repo.baseSource === 'default' ? ' (no baseBranch configured and no origin/HEAD)' : '';
 			add('base', `repo ${repo.key}: base branch ${repo.baseBranch} not found${why}`);
 		}
+		if (
+			repo.sinceBase !== repo.baseBranch &&
+			!refExists(repo.path, repo.sinceBase) &&
+			!refExists(repo.path, `origin/${repo.sinceBase}`)
+		)
+			add(
+				'base',
+				`repo ${repo.key}: PR target ${repo.sinceBase} not found; --since-base gives no committed files`
+			);
 		if (!repo.state) add('state', `repo ${repo.key}: cannot resolve the git state directory`);
 	}
 	for (const unit of Object.values(model.units)) {
@@ -210,7 +219,7 @@ function unitsText(model) {
 	const lines = [];
 	for (const repo of Object.values(model.repos)) {
 		lines.push(
-			`repo ${repo.key}: base ${repo.baseBranch} (${repo.baseSource}), PR target ${repo.prTarget}` +
+			`repo ${repo.key}: base ${repo.baseBranch} (${repo.baseSource}), PR target ${repo.prTarget}, since-base ${repo.sinceBase}` +
 				(repo.ghRepo ? `, GitHub ${repo.ghRepo}` : '')
 		);
 		for (const name of repo.units) {

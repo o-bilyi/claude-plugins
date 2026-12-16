@@ -54,12 +54,14 @@ export function ghRepoFromUrl(url) {
 function makeRepo(config, key, path) {
 	const override = config.repos[key] ?? {};
 	const base = resolveBase(config, key, path);
+	const prTarget = override.prTarget ?? config.prTarget ?? base.baseBranch;
 	let ghRepo;
 	return {
 		key,
 		path,
 		...base,
-		prTarget: override.prTarget ?? config.prTarget ?? base.baseBranch,
+		prTarget,
+		sinceBase: prTarget,
 		format: override.format ?? config.format,
 		state: gitPath(path, 'workflow-core'),
 		units: [],

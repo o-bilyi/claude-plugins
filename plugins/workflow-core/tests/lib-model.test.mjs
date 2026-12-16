@@ -51,9 +51,11 @@ describe('repos in a multi-repo workspace', () => {
 		assert.equal(model.repos.be.baseBranch, 'trunk');
 		assert.equal(model.repos.be.baseSource, 'origin/HEAD');
 		assert.equal(model.repos.be.prTarget, 'trunk');
+		assert.equal(model.repos.be.sinceBase, 'trunk');
 		assert.equal(model.repos.ui.baseBranch, 'main');
 		assert.equal(model.repos.ui.baseSource, 'default');
 		assert.equal(model.repos.ui.prTarget, 'main');
+		assert.equal(model.repos.ui.sinceBase, 'main');
 	});
 
 	test('repos overrides beat top-level values, which beat origin/HEAD', () => {
@@ -67,6 +69,7 @@ describe('repos in a multi-repo workspace', () => {
 		assert.equal(model.repos.be.baseBranch, 'develop');
 		assert.equal(model.repos.be.baseSource, 'config');
 		assert.equal(model.repos.be.prTarget, 'staging');
+		assert.equal(model.repos.be.sinceBase, 'staging');
 		assert.equal(model.repos.mobile.baseBranch, 'trunk');
 		assert.equal(model.repos.mobile.baseSource, 'repos');
 		assert.equal(model.repos.mobile.prTarget, 'main');
@@ -80,6 +83,7 @@ describe('repos in a multi-repo workspace', () => {
 		});
 		assert.equal(model.repos.be.baseBranch, 'trunk');
 		assert.equal(model.repos.be.prTarget, 'staging');
+		assert.equal(model.repos.be.sinceBase, 'staging');
 	});
 
 	test('the state dir is the absolute git-path of each repo', () => {
