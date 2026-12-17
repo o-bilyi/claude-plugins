@@ -31,25 +31,26 @@ the change adds scope that no area covered before, the plugin also asks for a ch
 }
 ```
 
-| Field             | Default         | Meaning                                                                                         |
-| ----------------- | --------------- | ----------------------------------------------------------------------------------------------- |
-| `areas`           | required        | glob of the area docs; each lists its code in a `code_paths` frontmatter list of globs          |
-| `mode`            | `warn`          | `warn` reports only; `require` fails `wc.mjs docs` and blocks where it is enforced              |
-| `enforceAt`       | `pr`            | `pr`: commits only warn, `/workflow-core:pr` and CI require; `commit`: the guard blocks commits |
-| `changes`         | –               | folder of per-change records (`<changes>/<slug>/`)                                              |
-| `newChange`       | `["README.md"]` | globs a change folder needs when the change adds new scope (needs `changes`)                    |
-| `guide`           | –               | the project's docs writing rules, read by the documenter                                        |
-| `ignore`          | `[]`            | globs that never need docs                                                                      |
-| `requireCoverage` | `true`          | changed code that no area covers fails the check; `false` while areas are still being written   |
-| `skipTrailer`     | `Docs-Skip`     | a `Docs-Skip: <reason>` line in a commit message skips the check for that commit or branch      |
+| Field             | Default          | Meaning                                                                                         |
+| ----------------- | ---------------- | ----------------------------------------------------------------------------------------------- |
+| `areas`           | required         | glob of the area docs; each lists its code in a frontmatter list of globs (see `pathsKey`)      |
+| `pathsKey`        | `["code_paths"]` | the frontmatter keys of that list; the first key that a doc has is used                         |
+| `mode`            | `warn`           | `warn` reports only; `require` fails `wc.mjs docs` and blocks where it is enforced              |
+| `enforceAt`       | `pr`             | `pr`: commits only warn, `/workflow-core:pr` and CI require; `commit`: the guard blocks commits |
+| `changes`         | –                | folder of per-change records (`<changes>/<slug>/`)                                              |
+| `newChange`       | `["README.md"]`  | globs a change folder needs when the change adds new scope (needs `changes`)                    |
+| `guide`           | –                | the project's docs writing rules, read by the documenter                                        |
+| `ignore`          | `[]`             | globs that never need docs                                                                      |
+| `requireCoverage` | `true`           | changed code that no area covers fails the check; `false` while areas are still being written   |
+| `skipTrailer`     | `Docs-Skip`      | a `Docs-Skip: <reason>` line in a commit message skips the check for that commit or branch      |
 
 The check uses the changed files, without the doc files and the `ignore` globs. It asks for these
 changes:
 
-- **Old area:** when the `code_paths` of an area match a changed file, the area must change too.
+- **Old area:** when the paths of an area match a changed file, the area must change too.
 - **Not covered** (with `requireCoverage`): when no area covers a changed file, add the file to an area.
 - **New scope:** the areas cover some files now, but did not cover them at the base. This happens with a
-  new area or with wider `code_paths`. Such files need a touched `<changes>/<slug>/` folder that holds
+  new area or with wider paths. Such files need a touched `<changes>/<slug>/` folder that holds
   each `newChange` file.
 
 The docs come once, at the end of the work. `feature-workflow` never writes them. The `docs` skill runs

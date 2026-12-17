@@ -156,10 +156,13 @@ describe('close report and reading', () => {
 		);
 	});
 
-	test('A12 the plugin version and the first changelog heading are 0.37.0', () => {
+	test('A12 the plugin version, the marketplace entry and the first changelog heading are 0.38.0', () => {
 		const version = JSON.parse(read('.claude-plugin/plugin.json')).version;
-		assert.equal(version, '0.37.0', 'Expect: version 0.37.0');
+		assert.equal(version, '0.38.0', 'Expect: version 0.38.0');
 		const heading = read('CHANGELOG.md').match(/^## (\d+\.\d+\.\d+)/m)?.[1];
-		assert.equal(heading, '0.37.0', 'Expect: version 0.37.0');
+		assert.equal(heading, '0.38.0', 'Expect: version 0.38.0');
+		const market = JSON.parse(read('../../.claude-plugin/marketplace.json'));
+		const entry = market.plugins.find(p => p.name === 'workflow-core');
+		assert.equal(entry.version, version, 'Expect: the marketplace version is the plugin version');
 	});
 });

@@ -440,7 +440,8 @@ The docs check is optional, like each project fact. With no `docs` section, ther
 follows design rule 1. `lib/docs.mjs` decides what the change still needs: old areas, files that no area
 covers, and new scope without a change record. The `documenter` agent writes the text.
 
-- **The areas own the mapping.** Each area doc has a `code_paths` list in its frontmatter. The list
+- **The areas own the mapping.** Each area doc has a list of globs in its frontmatter, under the first
+  key of `docs.pathsKey` that it has (`code_paths` by default). The list
   is in the doc, not in the config. Thus the doc and its mapping change together.
 - **New scope is a difference in coverage.** A file is new scope when the areas cover it now, but did
   not cover it at the base. The base is the merge base of the branch, or `HEAD` for a commit. Thus the

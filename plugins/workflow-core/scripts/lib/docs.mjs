@@ -7,17 +7,59 @@ import { mergeBase, touched } from './touched.mjs';
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 const LIST_LIMIT = 5;
 
-export function parseCodePaths(text) {
+const escapeKey = key => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Splits on commas outside `{}`, so `[src/**/*.{ts,tsx}, b.ts]` gives two globs.
+function splitInline(list) {
+	const parts = [];
+	let depth = 0;
+	let part = '';
+	for (const c of list) {
+		if (c === '{') depth++;
+		else if (c === '}') depth = Math.max(0, depth - 1);
+		if (c === ',' && depth === 0) {
+			parts.push(part);
+			part = '';
+		} else part += c;
+	}
+	parts.push(part);
+	return parts;
+}
+
+function frontmatterLines(text) {
 	const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-	if (!fm) return [];
-	const lines = fm[1].split(/\r?\n/);
-	const at = lines.findIndex(line => /^code_paths:/.test(line));
-	if (at === -1) return [];
+	return fm ? fm[1].split(/\r?\n/) : null;
+}
+
+// The key of the first of `keys` that the frontmatter has, or null.
+function pathsKeyAt(lines, keys) {
+	for (const key of keys) {
+		const at = lines.findIndex(line => new RegExp(`^${escapeKey(key)}:`).test(line));
+		if (at !== -1) return { key, at };
+	}
+	return null;
+}
+
+export function hasPathsKey(text, keys = ['code_paths']) {
+	const lines = frontmatterLines(text);
+	return lines !== null && pathsKeyAt(lines, keys) !== null;
+}
+
+export function parseCodePaths(text, keys = ['code_paths']) {
+	const lines = frontmatterLines(text);
+	if (!lines) return [];
+	const found = pathsKeyAt(lines, keys);
+	if (!found) return [];
 	const unquote = v => v.trim().replace(/^(['"])(.*)\1$/, '$2');
-	const inline = lines[at].match(/^code_paths:\s*\[(.*)\]\s*$/);
-	if (inline) return inline[1].split(',').map(unquote).filter(Boolean);
+	const rest = lines[found.at]
+		.slice(found.key.length + 1)
+		.replace(/\s+#.*$/, '')
+		.trim();
+	const inline = rest.match(/^\[(.*)\]$/);
+	if (inline) return splitInline(inline[1]).map(unquote).filter(Boolean);
+	if (rest) return [unquote(rest)];
 	const paths = [];
-	for (const line of lines.slice(at + 1)) {
+	for (const line of lines.slice(found.at + 1)) {
 		const item = line.match(/^\s+-\s+(.+?)\s*(?:#.*)?$/);
 		if (!item) break;
 		paths.push(unquote(item[1]));
@@ -29,7 +71,7 @@ function staticPrefix(glob) {
 	const parts = glob.split('/');
 	const fixed = [];
 	for (const part of parts.slice(0, -1)) {
-		if (/[*?]/.test(part)) break;
+		if (/[*?{]/.test(part)) break;
 		fixed.push(part);
 	}
 	return fixed.join('/');
@@ -55,8 +97,15 @@ function currentAreas(root, docs) {
 	return new Map(
 		globFiles(root, docs.areas).map(path => [
 			path,
-			parseCodePaths(readFileSync(join(root, path), 'utf8')),
+			parseCodePaths(readFileSync(join(root, path), 'utf8'), docs.pathsKey),
 		])
+	);
+}
+
+// The area docs whose frontmatter has none of the paths keys: the docs check ignores them.
+export function areaKeyProblems(root, docs) {
+	return globFiles(root, docs.areas).filter(
+		path => !hasPathsKey(readFileSync(join(root, path), 'utf8'), docs.pathsKey)
 	);
 }
 
@@ -73,7 +122,7 @@ function areasAt(root, docs, ref) {
 	if (listed === null) return null;
 	const areas = new Map();
 	for (const path of listed.split('\n').filter(p => p && matchesGlob(p, docs.areas))) {
-		areas.set(path, parseCodePaths(git(root, ['show', `${ref}:./${path}`]) ?? ''));
+		areas.set(path, parseCodePaths(git(root, ['show', `${ref}:./${path}`]) ?? '', docs.pathsKey));
 	}
 	return areas;
 }
@@ -208,7 +257,7 @@ export function renderDocs(report, docs) {
 	}
 	if (report.uncovered.length) {
 		lines.push(
-			`- Not covered by any area doc (add them to an area's code_paths, or start a new area): ${sample(report.uncovered)}`
+			`- Not covered by any area doc (add them to an area's ${docs.pathsKey?.[0] ?? 'code_paths'}, or start a new area): ${sample(report.uncovered)}`
 		);
 	}
 	if (report.newScope.needsChange) {

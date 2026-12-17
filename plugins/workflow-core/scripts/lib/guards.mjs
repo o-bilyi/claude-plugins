@@ -23,7 +23,13 @@ export function globToRegExp(glob) {
 			}
 		} else if (c === '*') re += '[^/]*';
 		else if (c === '?') re += '[^/]';
-		else re += c.replace(SPECIAL, '\\$&');
+		else if (c === '{' && glob.indexOf('}', i) > i) {
+			// `{a,b}` → `(?:a|b)`; no nesting, the alternatives are literal.
+			const end = glob.indexOf('}', i);
+			const alts = glob.slice(i + 1, end).split(',');
+			re += `(?:${alts.map(a => a.replace(SPECIAL, '\\$&')).join('|')})`;
+			i = end;
+		} else re += c.replace(SPECIAL, '\\$&');
 	}
 	return new RegExp(`^${re}$`);
 }

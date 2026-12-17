@@ -15,7 +15,7 @@ import {
 	UnsupportedVersionError,
 } from './lib/config.mjs';
 import { renderChecks, runChecks } from './lib/check.mjs';
-import { checkDocs, renderDocs } from './lib/docs.mjs';
+import { areaKeyProblems, checkDocs, renderDocs } from './lib/docs.mjs';
 import { git, refExists } from './lib/git.mjs';
 import { buildModel } from './lib/model.mjs';
 import { decide, next } from './lib/next.mjs';
@@ -206,6 +206,13 @@ function doctor(model) {
 	}
 	if (readRawConfig(model.root)?.writing?.limits?.words !== undefined) {
 		add('writing', 'writing.limits.words is no longer used; remove it');
+	}
+	const docs = model.config.docs;
+	if (docs) {
+		const keys = docs.pathsKey.map(k => `\`${k}\``).join('/');
+		for (const path of areaKeyProblems(model.root, docs)) {
+			add('docs', `${path}: no ${keys} key in the frontmatter; the docs check ignores it`);
+		}
 	}
 	return problems;
 }

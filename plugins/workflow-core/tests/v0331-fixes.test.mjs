@@ -239,7 +239,7 @@ test('A10: the version is 0.33.x and the CHANGELOG has an entry', () => {
 	const version = JSON.parse(
 		readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')
 	).version;
-	assert.match(version, /^0\.3[3-7]\./, 'the version is 0.33.x to 0.37.x');
+	assert.match(version, /^0\.3[3-8]\./, 'the version is 0.33.x to 0.38.x');
 	assert.match(
 		readFileSync(join(PLUGIN, 'CHANGELOG.md'), 'utf8'),
 		/^## 0\.33\.1\b/m,

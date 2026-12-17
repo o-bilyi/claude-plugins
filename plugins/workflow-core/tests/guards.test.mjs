@@ -86,6 +86,12 @@ describe('glob matcher', () => {
 		['be/postgres/migrations/*.js', 'be/postgres/migrations/001.js', true],
 		['backend/.nx/**', 'backend/.nx/cache/x', true],
 		['backend/.nx/**', 'backend/xnx/a', false],
+		['src/**/*.{ts,tsx}', 'src/a/b.tsx', true],
+		['src/**/*.{ts,tsx}', 'src/a.ts', true],
+		['src/**/*.{ts,tsx}', 'src/a.js', false],
+		['{a,b.c}/x', 'b.c/x', true],
+		['{a,b.c}/x', 'bxc/x', false],
+		['a{b', 'a{b', true],
 	];
 	for (const [glob, path, expected] of cases) {
 		test(`${glob} ${expected ? 'matches' : 'does not match'} ${path}`, () => {
