@@ -331,11 +331,17 @@ function validateDocs(d, check) {
 		optional(d.skipTrailer, v => isNonEmptyString(v) && /^[A-Za-z][\w-]*$/.test(v)),
 		'docs.skipTrailer must be a trailer name like "Docs-Skip"'
 	);
+	const keyName = v => isNonEmptyString(v) && /^[A-Za-z_][\w-]*$/.test(v);
+	check(
+		optional(d.pathsKey, v => keyName(v) || (Array.isArray(v) && v.length > 0 && v.every(keyName))),
+		'docs.pathsKey must be a frontmatter key or a non-empty array of keys (e.g. ["code_paths", "paths"])'
+	);
 	const dir = v => (isNonEmptyString(v) ? normalizeDir(v) : undefined);
 	return compact({
 		mode: d.mode ?? 'warn',
 		enforceAt: d.enforceAt ?? 'pr',
 		areas: d.areas,
+		pathsKey: typeof d.pathsKey === 'string' ? [d.pathsKey] : (d.pathsKey ?? ['code_paths']),
 		changes: dir(d.changes),
 		newChange: d.changes === undefined ? undefined : (d.newChange ?? ['README.md']),
 		ignore: d.ignore ?? [],

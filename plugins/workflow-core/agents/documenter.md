@@ -35,8 +35,8 @@ You update the project docs for a change that is complete. You do not change cod
    - Do not add "Update:" notes or a changelog. The history goes in the change folder.
    - Set the `updated` date in the frontmatter, if the doc has one.
    - If the change does not affect the text, still make sure that each path, name and number is correct.
-2. **Uncovered files.** Add the path of each file to the `code_paths` of its area. You can also add a glob
-   for its folder. If no area fits, it is new scope: write a new area doc like the existing ones.
+2. **Uncovered files.** Add each file to the paths key of its area (`docs.pathsKey`, `code_paths` by default).
+   You can also add a glob for its folder. If no area fits, it is new scope: write a new area doc like the existing ones.
 3. **New scope.** Create `<changes>/<slug>/` with every file in `newChange`.
    - The README tells what changed and why, and links the area doc.
    - An ADR records each real decision: the context, the options, the choice and its consequences. Use

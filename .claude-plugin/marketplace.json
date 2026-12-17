@@ -10,6 +10,7 @@
 		{
 			"name": "workflow-core",
 			"source": "./plugins/workflow-core",
+			"version": "0.38.0",
 			"description": "Config-driven plan → tests first → implement → test → review workflow: planner, implementer, tester and reviewer agents, verify, guards and format hooks. Extras: commit, pr, docs, learn."
 		}
 	]

@@ -76,6 +76,16 @@ describe('docs config', () => {
 		);
 		assert.throws(() => normalizeConfig(config({})), /docs.areas must be a glob/);
 	});
+
+	test('pathsKey: a string or a non-empty array of keys, default code_paths', () => {
+		const keyOf = pathsKey => normalizeConfig(config({ areas: 'a/*.md', pathsKey })).docs.pathsKey;
+		assert.deepEqual(keyOf(undefined), ['code_paths']);
+		assert.deepEqual(keyOf('paths'), ['paths']);
+		assert.deepEqual(keyOf(['code_paths', 'paths']), ['code_paths', 'paths']);
+		for (const bad of [[], '', 'a b', ['ok', 'no:'], 3]) {
+			assert.throws(() => keyOf(bad), /docs.pathsKey must be/);
+		}
+	});
 });
 
 describe('parseCodePaths', () => {
@@ -83,6 +93,24 @@ describe('parseCodePaths', () => {
 		assert.deepEqual(parseCodePaths(AREA), ['src/billing/**', 'src/shared/money.ts']);
 		assert.deepEqual(parseCodePaths("---\ncode_paths: ['a/**', b.ts]\n---\n"), ['a/**', 'b.ts']);
 		assert.deepEqual(parseCodePaths('# no frontmatter\n'), []);
+	});
+
+	test('reads a custom key; the first key that the doc has wins', () => {
+		const rule = '---\npaths:\n  - src/api/**\n---\n';
+		assert.deepEqual(parseCodePaths(rule), []);
+		assert.deepEqual(parseCodePaths(rule, ['paths']), ['src/api/**']);
+		assert.deepEqual(parseCodePaths(rule, ['code_paths', 'paths']), ['src/api/**']);
+		const both = '---\npaths: [new/**]\ncode_paths: [old/**]\n---\n';
+		assert.deepEqual(parseCodePaths(both, ['code_paths', 'paths']), ['old/**']);
+		assert.deepEqual(parseCodePaths(both, ['paths', 'code_paths']), ['new/**']);
+	});
+
+	test('reads the scalar form and brace globs in an inline list', () => {
+		assert.deepEqual(parseCodePaths("---\npaths: 'src/**'\n---\n", ['paths']), ['src/**']);
+		assert.deepEqual(parseCodePaths('---\npaths: [src/**/*.{ts,tsx}, b.ts]\n---\n', ['paths']), [
+			'src/**/*.{ts,tsx}',
+			'b.ts',
+		]);
 	});
 });
 
@@ -184,6 +212,39 @@ describe('wc.mjs docs', () => {
 		assert.equal(docsJson(p).ok, false);
 		writeFile(p.root, 'docs/features/other/adr/0001-x.md', '# ADR\n');
 		assert.equal(docsJson(p).ok, true);
+	});
+
+	test('a custom pathsKey reads the base too: a stale rule, not new scope', () => {
+		const p = createProject({
+			config: config({ ...DOCS, areas: '.claude/rules/*.md', pathsKey: ['code_paths', 'paths'] }),
+			files: {
+				'.claude/rules/api.md': '---\npaths:\n  - src/api/**/*.{ts,tsx}\n---\n# API\n',
+				'src/api/a.tsx': 'export const a = 1;\n',
+			},
+		});
+		git(p.root, ['switch', '-q', '-c', 'feature']);
+		writeFile(p.root, 'src/api/a.tsx', 'export const a = 2;\n');
+		const report = docsJson(p);
+		assert.deepEqual(report.stale, [{ area: '.claude/rules/api.md', files: ['src/api/a.tsx'] }]);
+		assert.deepEqual(report.uncovered, []);
+		assert.deepEqual(report.newScope.files, []);
+	});
+
+	test('the not-covered line names the configured key', () => {
+		const p = project({ ...DOCS, pathsKey: 'paths' });
+		writeFile(p.root, 'src/other/x.ts', 'export const x = 2;\n');
+		assert.match(docsCli(p).stdout, /add them to an area's paths,/);
+	});
+
+	test('doctor warns for an area doc with no paths key', () => {
+		const p = project({ ...DOCS, pathsKey: ['code_paths', 'paths'] });
+		writeFile(p.root, 'docs/areas/empty.md', '---\narea: empty\n---\n# Empty\n');
+		const out = runScript('wc.mjs', ['doctor'], { root: p.root }).stdout;
+		assert.match(
+			out,
+			/docs\/areas\/empty\.md: no `code_paths`\/`paths` key in the frontmatter; the docs check ignores it/
+		);
+		assert.doesNotMatch(out, /billing\.md: no/);
 	});
 
 	test('a skip trailer on the branch skips the check', () => {

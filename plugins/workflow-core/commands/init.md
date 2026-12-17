@@ -93,9 +93,11 @@ Git always runs per repo: `git -C <repo> …`.
 
 9. **Docs** (optional): ask if the project keeps docs that must follow the code. If not, skip this step,
    and leave `docs` out. If yes, look for area or feature docs: `docs/`, ADR folders, and files with
-   `code_paths` frontmatter. Then add a `docs` section:
+   `code_paths` or `paths` frontmatter (`.claude/rules/*.md`). Then add a `docs` section:
    - `areas`: the glob of the docs that tell how things work now. Each one lists its code in a
-     `code_paths` frontmatter list.
+     frontmatter list of globs.
+   - `pathsKey`: read the frontmatter of the area docs. If they use `paths:` (Claude Code rules), set
+     `"pathsKey": ["code_paths", "paths"]`. If they use `code_paths:`, leave it out.
    - `changes` and `newChange`: the folder of the records for each change, and the files that a new
      record needs, for example `["README.md", "adr/*.md"]`.
    - `guide`: the file with the rules for writing docs.

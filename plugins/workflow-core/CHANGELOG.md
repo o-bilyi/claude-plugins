@@ -4,6 +4,19 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.38.0 - 2026-12-17
+
+### Added
+
+- `docs.pathsKey`: the frontmatter keys that list the code of an area doc (a string or an array, default `["code_paths"]`). The first key that a doc has is used, for the current docs and for the base. Thus Claude Code rules (`.claude/rules/*.md` with `paths:`) can be area docs: set `["code_paths", "paths"]`.
+- `doctor` reports each area doc that has none of the keys: the docs check ignores such a doc.
+
+### Fixed
+
+- Globs accept `{a,b}` (for example `src/**/*.{ts,tsx}`), in area docs and in `protectedPaths`. An inline list splits on commas outside `{}`.
+- A paths key with one string (`paths: src/**`) is read as one glob.
+- The "not covered" line, the documenter, `init` and the docs name the configured key, not only `code_paths`.
+
 ## 0.37.0 - 2026-12-17
 
 ### Added
