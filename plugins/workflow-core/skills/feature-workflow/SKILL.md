@@ -31,8 +31,8 @@ Start the `workflow-core:planner` agent (`name: "planner"`) with the task, mode,
 
 - `SAY:` and JSON: run `say understand -`. On exit 1, send the issues to the planner.
 - `ASK:` and JSON: call AskUserQuestion with the questions as they are.
-- `ITEM:` and the text of an item: only after a replan (see the item ask). Show it to the user. After
-  the user agrees, run `node "<wc>" item <In> --set -` with the text on stdin, then run `next`.
+- `ITEM:` and the text of an item: only after a replan. Show it to the user. After the user agrees, run
+  `node "<wc>" item <In> --set -` with the text on stdin, then run `next`.
 - `PLAN:` and the plan text: in plan mode, write it to the plan file of plan mode, with its path in
   `## Execution`. Outside plan mode, show the plan and wait for the approval of the user.
 
@@ -46,29 +46,25 @@ the missing parts that it lists, show them to the user, and run the command agai
 
 ## 3. Loop
 
-Run `node "<wc>" next` with a Bash timeout of 600000 ms. Do its action, then run `next` again. Stop at `ACTION: report`
-or `ACTION: none`.
+Run `node "<wc>" next` with a Bash timeout of 600000 ms. Do the action that it prints, then run `next`
+again. Stop at `ACTION: report` or `ACTION: none`.
 
-Follow the action, not your own judgment. Run no `state` command except `state`, `state start`, `state clear`, `state progress` and `state request`.
-When the user asks for something that the plan does not cover, save it with `node "<wc>" state request -`
-(the request on stdin). The report lists it.
+Follow the action, not your own judgment. Each action prints its instructions. These rules apply to
+all actions:
 
-- `ACTION: agent`: call the Agent tool with `AGENT` as `subagent_type`, `NAME` as `name`, `MODEL` as
-  `model` when `MODEL` is there, and `PROMPT` as `prompt`.
-- `ACTION: agents`: do the same for each agent, all in one message, so that they run in parallel.
-- `ACTION: message`: send `MESSAGE` with SendMessage to `TO`.
-- `ACTION: clear`: save the open user requests (see above), then tell the user to run /clear and type
-  "continue". Then run `next`.
-- `ACTION: wait`: wait for the named agents, then run `next`.
-- `ACTION: ask`: show the question with `say ask -`, and wait for the user. Then run
-  `node "<wc>" next decide <fix|keep|continue|accept|stop> -` with the user's words on stdin. `fix` (item ask
-  only) starts a fix round. `keep` (plan ask only) keeps the plan and sends the words to the implementer.
-  Use it when the user says no to the plan change. `stop` ends the run as `STOPPED (<n> of <m> items done)`.
+- At `ACTION: agents`, start the agents all in one message, so that they run in parallel.
+- At `ACTION: ask`, show the question with `say ask -`, and wait for the user. Then run
+  `node "<wc>" next decide <fix|keep|continue|accept|stop> -` with the user's words on stdin. The
+  action lists the choices that fit and what each choice does.
 - At the asks `spec` and `lessons`, the words are IDs (`S1`, `L2`) or `none`. Commit `docs/specs/`.
-- `ACTION: report`: it holds the `say report` text. Show it as it is, with the path of the details. Do
-  not commit, push or open PRs. Tell the user about `/workflow-core:commit`, `/workflow-core:pr` and `/workflow-core:docs`.
-  Then do the user requests that it lists.
-- `ACTION: none`: no run is open. Go to step 0 or step 2.
-
-The hooks record each report. The manual fallback is `node "<wc>" result <name> -`. If an agent asks
-a question, ask the user and send the answer with SendMessage.
+- At `ACTION: report`, show the `say report` text as it is, and tell the user about `/workflow-core:docs`. Then do the user
+  requests that it lists. Give a user question to `workflow-core:reviewer`, and a change to a new run
+  (step 1).
+- Run no `state` command except `state`, `state start`, `state clear`, `state progress` and
+  `state request`.
+- If the user asks for something that the plan does not cover, save it with
+  `node "<wc>" state request -` (the request on stdin). The report lists it.
+- Do not read code, diffs, plans, reports or the details file. A hand-back ends with
+  `Full report: <path>`: do not read that file.
+- The hooks record each report. The manual fallback is `node "<wc>" result <name> -`.
+- If an agent asks a question, ask the user, and send the answer with SendMessage.

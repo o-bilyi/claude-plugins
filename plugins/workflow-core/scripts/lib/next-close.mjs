@@ -222,7 +222,7 @@ function showReport(c, run) {
 		'report',
 		{ RESULT: result },
 		'the run is finished',
-		`${buildReport(c, run, result)}\n\nShow this report to the user.${todo}`
+		`${buildReport(c, run, result)}\n\nShow this report to the user as it is, with the path of the details. Do not commit, push or open PRs. Tell the user about /workflow-core:commit, /workflow-core:pr and /workflow-core:docs.${todo}`
 	);
 }
 

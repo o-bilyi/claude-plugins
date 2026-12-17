@@ -55,6 +55,9 @@ export const VALID = {
 
 export const FIX = 'implementer-fix';
 
+const CALL_AGENT =
+	'Call the Agent tool with AGENT as `subagent_type`, NAME as `name`, MODEL as `model` when it is there, and PROMPT as `prompt`.';
+
 let shown = 0;
 
 // Prints one action: its name, its fields, the WHY line, and a body that comes last. A call of `next`
@@ -119,7 +122,7 @@ export function sendAgent(c, run, { agent, name, stage, why, prompt, message }) 
 			MODEL: agent === 'implementer' && run.round > 0 ? 'opus' : agentModel(c.config, agent),
 		},
 		why,
-		`PROMPT:\n${promptLine(c, run, name, prompt(run))}`
+		`${CALL_AGENT}\nPROMPT:\n${promptLine(c, run, name, prompt(run))}`
 	);
 }
 
@@ -165,7 +168,7 @@ export function showAgents(blocks, why) {
 		'agents',
 		{ START: `all ${blocks.length} agents below, in one message, so that they run in parallel` },
 		why,
-		blocks.map(b => b.text).join('\n\n')
+		`${CALL_AGENT} Put all the Agent calls in one message.\n\n${blocks.map(b => b.text).join('\n\n')}`
 	);
 }
 

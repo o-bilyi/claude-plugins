@@ -156,10 +156,10 @@ describe('close report and reading', () => {
 		);
 	});
 
-	test('A12 the plugin version and the first changelog heading are 0.36.1', () => {
+	test('A12 the plugin version and the first changelog heading are 0.37.0', () => {
 		const version = JSON.parse(read('.claude-plugin/plugin.json')).version;
-		assert.equal(version, '0.36.1', 'Expect: version 0.36.1');
+		assert.equal(version, '0.37.0', 'Expect: version 0.37.0');
 		const heading = read('CHANGELOG.md').match(/^## (\d+\.\d+\.\d+)/m)?.[1];
-		assert.equal(heading, '0.36.1', 'Expect: version 0.36.1');
+		assert.equal(heading, '0.37.0', 'Expect: version 0.37.0');
 	});
 });
