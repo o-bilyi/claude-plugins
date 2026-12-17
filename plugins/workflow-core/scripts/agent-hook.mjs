@@ -77,7 +77,20 @@ async function main() {
 	if (!run.awaiting?.includes(name)) return;
 	const text = handback ? payload.tool_input?.message : payload.last_assistant_message;
 	const result = recordResult(dir, name, text ?? '');
-	if (result.code === 0) return;
+	if (result.code === 0) {
+		if (handback) {
+			console.log(
+				JSON.stringify({
+					hookSpecificOutput: {
+						hookEventName: 'PreToolUse',
+						permissionDecision: 'allow',
+						updatedInput: { ...payload.tool_input, message: result.summary },
+					},
+				})
+			);
+		}
+		return;
+	}
 	if (handback) {
 		console.log(
 			JSON.stringify({

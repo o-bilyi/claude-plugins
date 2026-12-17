@@ -42,7 +42,7 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
   - Guards for protected files and commands (PreToolUse).
   - Formatting (PostToolUse).
   - Formatting also after a Bash command that changes files.
-  - The report, the tokens and the duration of each workflow agent (PreToolUse `SubagentHandback`, SubagentStop).
+  - The report, the tokens and the duration of each workflow agent (PreToolUse `SubagentHandback`, SubagentStop). In auto mode the hand-back is a short summary with the path of the full report.
   - The repo status (SessionStart).
 - **CLI:** `scripts/wc.mjs`. The hooks, skills and agents use it. See [CLI](docs/reference.md#cli).
 

@@ -17,7 +17,9 @@ node "<wc>" get docs
 node "<wc>" docs --json
 ```
 
-- If `get docs` exits 1, the project has no docs section. Tell the user, and stop.
+- If `get docs` exits 1, the project has no docs section. If the user wants docs, run
+  `workflow-core:documenter`. Give it the plan path or a summary, and the target folder. If not,
+  tell the user, and stop.
 - Exit 3: `.claude/workflow.config.json` is missing. Tell the user to run `/workflow-core:init`, and stop.
 - Exit 2: show the stderr and stop.
 - For one commit (not a PR), use `docs --staged --json`. Run it after you stage the files.

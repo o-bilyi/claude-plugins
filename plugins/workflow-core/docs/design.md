@@ -416,7 +416,7 @@ missing.
 | PreToolUse `Bash`               | guard-bash    | match `guards.blockedCommands` against each command segment; exit 2 with the message                                |
 | PostToolUse `Edit\|Write`       | format        | run the most specific `format`; never blocks                                                                        |
 | Pre/PostToolUse(Failure) `Bash` | track-bash    | snapshot of the changed files before the command; after it, format each changed file; records nothing; never blocks |
-| PreToolUse `SubagentHandback`   | agent-hook    | auto mode: record the report with `recordResult`; deny a bad report                                                 |
+| PreToolUse `SubagentHandback`   | agent-hook    | auto mode: record the report with `recordResult`; deny a bad report; give a short summary                           |
 | SubagentStop                    | agent-hook    | record tokens and duration; outside auto mode, also record and check the report                                     |
 | SessionStart                    | session-start | one line per repo: `branch=… changed=N`; one line for an open workflow run                                          |
 

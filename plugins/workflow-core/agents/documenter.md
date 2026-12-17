@@ -46,6 +46,11 @@ You update the project docs for a change that is complete. You do not change cod
    is `ste100`, also run `node "<wc>" prose <file>` on each doc that you wrote, and fix the issues.
 5. Do not stage files. The caller stages them.
 
+## No docs section
+
+If `node "<wc>" get docs` exits 1, the project has no docs section. Do not run `docs --json`. Write one doc in the
+folder from your prompt, from the plan and the diff. Then report.
+
 ## Rules
 
 - Write only in the docs paths from the config. Never edit code, tests or config.

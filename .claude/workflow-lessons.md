@@ -1,1 +1,3 @@
 - [all] Before writing code, run the new test and confirm it fails for the missing behavior. If it already passes, tighten its assertions to the new behavior until it fails. (e74fea6a)
+- [app] Before writing new code, search the repo for an existing helper, module or pattern that does the same job. Reuse it or extend it, and name what you reused in the report. (555a980e)
+- [app] Before coding, write a short plan that lists the files to change and the acceptance checks. Compare the diff with that plan before review, and flag any step the plan did not cover. (555a980e)

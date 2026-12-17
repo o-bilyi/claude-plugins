@@ -4,6 +4,16 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.37.0 - 2026-12-17
+
+### Added
+
+- The `SubagentHandback` hook saves the full report to `<state>/reports/<name>-<n>.md` and gives the main session a short summary: the verdict, the counts and `Full report: <path>`. `wc.mjs result` saves the file too. If Claude Code does not apply `updatedInput` to `SubagentHandback`, the full report still arrives (open question).
+- `wc.mjs pr [<ticket>]` gives, for each touched repo, the branch, the target, the ticket, the title template and the `gh pr create` options. The `pr` skill uses it and is shorter (635 to about 410 words).
+- `next` prints how to call the Agent tool at `ACTION: agent` and `ACTION: agents`, and the rules of `ACTION: report`. The `feature-workflow` skill no longer repeats the instructions of each action (839 to about 720 words).
+- `wc.mjs cost [<session.jsonl>]` shows the weighted token use of a session and its subagents, and the share of each. It works without a config.
+- The `feature-workflow` skill: the main session does not read code or reports, and gives user requests at `ACTION: report` to an agent. The `docs` skill starts `workflow-core:documenter` in a project with no docs section.
+
 ## 0.36.1 - 2026-12-16
 
 ### Fixed

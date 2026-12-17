@@ -1,6 +1,16 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { addSignal } from './lessons.mjs';
 import { rootCause } from './plan.mjs';
-import { addEvent, innerName, readPlan, readRun, withRunLock, writeRun } from './runstate.mjs';
+import {
+	addEvent,
+	innerName,
+	outerName,
+	readPlan,
+	readRun,
+	withRunLock,
+	writeRun,
+} from './runstate.mjs';
 
 const CATEGORIES = [
 	'plan',
@@ -150,6 +160,40 @@ function parseCurator(text) {
 	return { ops };
 }
 
+const count = (text, one, many) => {
+	const n = text
+		.split('\n')
+		.filter(l => l.trim() && l.trim() !== 'none' && !/^\W*(Stop|Root cause)\W*:/i.test(l)).length;
+	return `${n} ${n === 1 ? one : many}`;
+};
+
+// The short message for the caller: the verdict, the counts and the path of the full report, in 4
+// lines or fewer.
+function shortReport(kind, parsed, file) {
+	const lines = [];
+	if (kind === 'reviewer') {
+		lines.push(
+			parsed.verdict === 'CLEAN'
+				? 'REVIEW: CLEAN'
+				: `REVIEW: BLOCKING (${parsed.findings.filter(f => f.severity === 'blocking').length})`
+		);
+		if (parsed.findings.length) lines.push(parsed.findings.map(f => f.id).join(', '));
+	} else if (kind === 'curator') {
+		lines.push(`Ops: ${parsed.ops.length}`);
+	} else {
+		lines.push(
+			`${count(parsed.steps, 'step', 'steps')}, ${count(parsed.uncertainties, 'uncertainty', 'uncertainties')}`
+		);
+		if (parsed.stop) {
+			const label = Object.keys(STOP_KINDS).find(k => STOP_KINDS[k] === parsed.stop.kind);
+			lines.push(`Stop: ${label} — ${parsed.stop.reason}`);
+		}
+		if (parsed.rootCause) lines.push(`Root cause: ${parsed.rootCause.status}`);
+	}
+	lines.push(`Full report: ${file}`);
+	return lines.join('\n');
+}
+
 // Parses and records the report of one agent in the run. Returns the exit code, the name that it
 // recorded and the message for the caller to print.
 export function recordResult(dir, name, text) {
@@ -188,9 +232,22 @@ export function recordResult(dir, name, text) {
 			// The error and the tries of another awaited agent stay.
 			if (run.apiError?.name === resolved) delete run.apiError;
 			if (run.apiTries?.name === resolved) delete run.apiTries;
+			const file = join(
+				dir,
+				'reports',
+				`${outerName(run, resolved)}-${(run.events ?? []).length}.md`
+			);
+			// The report file comes first: if the write fails, the hook throws and records no result.
+			mkdirSync(dirname(file), { recursive: true });
+			writeFileSync(file, text);
 			addEvent(run, 'result', resolved);
 			writeRun(dir, run);
-			return { code: 0, name: resolved, message: `Recorded the result of ${resolved}.` };
+			return {
+				code: 0,
+				name: resolved,
+				message: `Recorded the result of ${resolved}. Full report: ${file}`,
+				summary: shortReport(kind, parsed, file),
+			};
 		} catch (err) {
 			if (!(err instanceof FormatError)) throw err;
 			const tail = TAILS[kindOf(name)];

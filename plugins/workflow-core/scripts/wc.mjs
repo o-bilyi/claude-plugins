@@ -44,6 +44,8 @@ import {
 	startRun,
 	summarizeMetrics,
 } from './lib/runstate.mjs';
+import { newestSession, renderCost, sessionCost } from './lib/cost.mjs';
+import { prInfo, renderPr } from './lib/pr.mjs';
 import { missingOnPath, missingTool } from './lib/shell.mjs';
 import { renderTable } from './lib/table.mjs';
 import { mergeBase, touched } from './lib/touched.mjs';
@@ -62,7 +64,9 @@ const USAGE = `usage: wc.mjs <command> [--json]
   next [--fresh] | next decide <fix|keep|continue|accept|stop> -   (the words of the user on stdin)
   item <In> --set -   (the new item file after a replan, on stdin)
   result <agent name> -   (the report of the agent on stdin)
+  pr [<ticket>]   (for each touched repo: the branch, the target, the ticket, the title template and the gh options)
   metrics
+  cost [<session.jsonl>]   (the token use of a session and its subagents; without a file, the newest session of the project; works without a config)
   say <understand|ask|report> -   (JSON {points, question?, details?} on stdin; prints the message)
   writing | prose <file|-...> [--strict] | prose --rules   (work without a config)
 exit codes: 0 ok, 1 a check failed (get: no value; docs: out of date in require mode; plan check and state start: the plan misses parts; red: a test fails for the wrong reason or does not pass after the code; prose --strict: writing issues; next: an old run, a run with a missing result, a second action in one call, or no open question for next decide; result: a report in the wrong format), 2 invalid config or usage (state step: an ID that is not in the plan; next decide: a wrong choice; red: the run is not tests-first, or the plan has no Tests first part; red --accept: no changed test file to accept), 3 no config or unsupported config version`;
@@ -278,6 +282,16 @@ export async function main(rawArgv) {
 
 	let root = findRoot(values.root);
 	if (command === 'writing') return writing(root);
+	if (command === 'cost') {
+		const file = args[0] ?? newestSession(root);
+		if (!file || !existsSync(file)) {
+			console.error(`cost: no session transcript${args[0] ? `: ${args[0]}` : ''}\n${USAGE}`);
+			return 2;
+		}
+		const rows = sessionCost(file);
+		print({ rows }, json, () => renderCost(rows));
+		return 0;
+	}
 	let config;
 	try {
 		config = loadConfig(root);
@@ -335,6 +349,10 @@ export async function main(rawArgv) {
 			);
 		},
 		units: model => print(unitsView(model), json, () => unitsText(model)),
+		pr: model => {
+			const info = prInfo(model, config, { args });
+			print(info, json, () => renderPr(info));
+		},
 		touched: model => {
 			const result = touched(model, { sinceBase });
 			print(result, json, () => touchedText(result));
