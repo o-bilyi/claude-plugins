@@ -105,7 +105,14 @@ Git always runs per repo: `git -C <repo> …`.
    - `mode` (`warn` or `require`) and `enforceAt` (`pr` or `commit`).
    - Suggest `requireCoverage: false` while some code has no area doc.
 
-10. **Write and check:** write `.claude/workflow.config.json` with tabs. Start from
+10. **Sandbox:** ask the user with AskUserQuestion if the checks of this project cannot run in the sandbox
+    of Claude Code. Give the reason. A test or lint command that cannot load a file in the sandbox fails
+    in each run, and each run then asks about it. If the user says yes, add
+    `checks.sandbox: false` (`"checks": {"sandbox": false}`). Then the main session runs each `next`
+    outside the sandbox. Write the key only after a yes. `doctor` asks for this when a run had an
+    environment failure and the config has no `checks.sandbox` key.
+
+11. **Write and check:** write `.claude/workflow.config.json` with tabs. Start from
     `${CLAUDE_PLUGIN_ROOT}/templates/workflow.config.json`, and remove the empty parts.
     - Run `node "<wc>" doctor` and `node "<wc>" table`.
     - Fix each validation error, and run them again.

@@ -26,9 +26,11 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
 
 ## What the core provides
 
+- **Plan mode:** a `PreToolUse` hook on `ExitPlanMode` runs the plan check. The hook denies a plan that misses parts one time, with the problems and the template `templates/plan.md`.
+- **Sandbox:** with `"checks": { "sandbox": false }` in the config, the main session runs each `next` outside the sandbox, and no run asks about it.
 - **Agents:** `planner` (opus, read-only), `implementer` (sonnet), `reviewer`
   (sonnet), `documenter` (sonnet) and `curator` (sonnet, read-only). `next` runs the checks itself, and a script finds duplicate bodies and unused exports for the reviewer.
-- **Close stages:** `next` writes the spec of a PASS run with red to `docs/specs/<unit>.md`.
+- **Close stages:** `next` writes the spec of a PASS run with red to `docs/specs/<unit>.md`. The spec file of a unit lists the behaviors that the tests of past runs prove, one entry for each criterion.
   It also asks you to approve lessons from the run signals. Lessons go to
   `.claude/workflow-lessons.md` or `.claude/rules/`. The planner and the implementer read them.
 - **Skills:**

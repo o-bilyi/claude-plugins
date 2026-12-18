@@ -207,6 +207,16 @@ function doctor(model) {
 	if (readRawConfig(model.root)?.writing?.limits?.words !== undefined) {
 		add('writing', 'writing.limits.words is no longer used; remove it');
 	}
+	const lastRun = readMetrics(metricsFile(model)).at(-1);
+	if (
+		model.config.checks?.sandbox === undefined &&
+		(lastRun?.signals ?? []).some(signal => signal.kind === 'env')
+	) {
+		add(
+			'sandbox',
+			'no checks.sandbox key, and the last run had an environment failure: ask the user one time if the checks must run outside the sandbox, and write `"checks": { "sandbox": false }` only after a yes'
+		);
+	}
 	const docs = model.config.docs;
 	if (docs) {
 		const keys = docs.pathsKey.map(k => `\`${k}\``).join('/');

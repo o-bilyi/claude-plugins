@@ -301,6 +301,12 @@ function validateProcess(p, check) {
 	return { maxRounds, preflight: { branchTicket }, testsFirst };
 }
 
+function validateChecks(c, check) {
+	if (!check(isObject(c), 'checks must be an object')) return undefined;
+	check(optional(c.sandbox, isBoolean), 'checks.sandbox must be a boolean');
+	return compact({ sandbox: c.sandbox });
+}
+
 const DOCS_MODES = ['warn', 'require'];
 const DOCS_ENFORCE_AT = ['commit', 'pr'];
 
@@ -443,6 +449,7 @@ export function normalizeConfig(raw) {
 	const reviewers = validateReviewers(raw.reviewers ?? [], check);
 	const planner = validatePlanner(raw.planner ?? {}, check);
 	const guards = validateGuards(raw.guards ?? {}, check);
+	const checks = raw.checks === undefined ? undefined : validateChecks(raw.checks, check);
 	const docs = raw.docs === undefined ? undefined : validateDocs(raw.docs, check);
 	const writing = raw.writing === undefined ? undefined : validateWriting(raw.writing, check);
 
@@ -464,6 +471,7 @@ export function normalizeConfig(raw) {
 			reviewers,
 			planner,
 			guards,
+			checks,
 			docs,
 			writing,
 			models,

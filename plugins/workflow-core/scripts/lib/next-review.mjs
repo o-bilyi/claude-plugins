@@ -13,6 +13,7 @@ import {
 	writeRun,
 } from './runstate.mjs';
 import { matchedReviewers, renderScope, scope } from './scope.mjs';
+import { newTestFolders } from './test-folders.mjs';
 import { touched } from './touched.mjs';
 
 // The `## Failures` lines tagged pre-existing in the last tester result of the run.
@@ -24,7 +25,7 @@ function preExistingLines(run) {
 	return (last?.failures ?? []).filter(f => f.tag === 'pre-existing').map(f => f.line);
 }
 
-function renderFacts({ duplicates: dups, unusedExports: unused }) {
+function renderFacts({ duplicates: dups, unusedExports: unused, testFolders = [] }) {
 	const lines = [
 		...dups.map(
 			d => `- duplicate: ${d.name} (${d.path}:${d.line}) has the same body as ${d.other}`
@@ -32,9 +33,13 @@ function renderFacts({ duplicates: dups, unusedExports: unused }) {
 		...unused.map(
 			u => `- unused export: ${u.name} (${u.path}:${u.line}) is named in no other file`
 		),
+		...testFolders.map(
+			t =>
+				`- new test folder: ${t.file} is in the folder ${t.folder}, which has no tracked test file; the unit has tests in ${t.unitFolders.join(', ') || 'no folder'}`
+		),
 	];
 	if (!lines.length) return 'The script found no duplicate function bodies and no unused exports.';
-	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export.\n${lines.join('\n')}`;
+	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export and each new test folder.\n${lines.join('\n')}`;
 }
 
 // What the reviewer reads first: the plan, or in an item run the item file and the diff since the start
@@ -76,6 +81,7 @@ function reviewerBlocks(c, run) {
 	const facts = {
 		duplicates: duplicates(c.model, changed),
 		unusedExports: unusedExports(c.model, changed),
+		testFolders: newTestFolders(c.model, changed, 'HEAD'),
 	};
 	const blocks = agents.map((agent, n) => ({
 		name: names[n],

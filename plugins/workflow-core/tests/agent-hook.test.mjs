@@ -196,10 +196,13 @@ describe('agent-hook', () => {
 		changeRun(q, run => {
 			run.awaiting = ['reviewer-a', 'reviewer-b'];
 		});
-		const before = rawRun(q);
+		const before = runOf(q);
 		const s = stop(q, agent(q, { type: 'workflow-core:reviewer' }), CLEAN);
 		assert.deepEqual([s.status, s.stdout], [0, '']);
-		assert.equal(rawRun(q), before);
+		const now = runOf(q);
+		assert.deepEqual(now.results, before.results);
+		assert.deepEqual(now.awaiting, before.awaiting);
+		assert.deepEqual(Object.keys(now.agents ?? {}), ['workflow-core:reviewer-a1']);
 	});
 
 	test('A9: the usage of a transcript is recorded: tokens 334 output 34, the gap between prompts not counted', () => {

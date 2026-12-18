@@ -14,17 +14,19 @@ import {
 import { agentUsage } from './lib/usage.mjs';
 import { readStdin } from './lib/stdin.mjs';
 
-// Writes the tokens and the seconds of a subagent that the run started, under its outer name. Without
-// a meta file, only an awaited agent is known by its type.
+// Writes the tokens and the seconds of each subagent that stops while the run is open. The key is the
+// meta name, else the outer name of the awaited agent, else the agent type and ID.
 function recordUsage(dir, run, payload) {
 	const meta = metaName(payload);
 	const started = (run.events ?? []).filter(e => e.type === 'agent').map(e => e.text);
 	const name = agentName(run, payload, meta ? started : run.awaiting);
-	const usage = name && payload.agent_transcript_path && agentUsage(payload.agent_transcript_path);
+	const usage = payload.agent_transcript_path && agentUsage(payload.agent_transcript_path);
 	if (!usage) return;
 	withRunLock(dir, () => {
 		const fresh = readRun(dir);
-		fresh.agents = { ...fresh.agents, [meta ?? outerName(fresh, name)]: usage };
+		const key =
+			meta ?? (name ? outerName(fresh, name) : `${payload.agent_type}-${payload.agent_id}`);
+		fresh.agents = { ...fresh.agents, [key]: usage };
 		writeRun(dir, fresh);
 	});
 }

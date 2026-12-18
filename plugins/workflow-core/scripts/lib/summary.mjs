@@ -12,9 +12,25 @@ const COUNTER = {
 // `line`, a raw failure has `spec` and `lines`. A raw `unsure` failure of a test check that passed on
 // retry is flaky. A line of a dependent unit without a reference is never caused.
 export function summarize(report) {
-	const sum = { caused: 0, unsure: 0, environment: 0, preExisting: 0, flaky: [], failures: [] };
+	const sum = {
+		caused: 0,
+		unsure: 0,
+		environment: 0,
+		preExisting: 0,
+		preExistingBy: {},
+		flaky: [],
+		failures: [],
+	};
+	// Counts pre-existing failures, in total and for the `<unit> <check>` of `where`.
+	const countOld = (where, n) => {
+		const key = `${where.unit} ${where.check}`;
+		sum.preExisting += n;
+		sum.preExistingBy[key] = (sum.preExistingBy[key] ?? 0) + n;
+		if (!sum.preExistingBy[key]) delete sum.preExistingBy[key];
+	};
 	const add = (item, tag) => {
-		sum[COUNTER[tag]]++;
+		if (tag === 'pre-existing') countOld(item, 1);
+		else sum[COUNTER[tag]]++;
 		if (tag !== 'pre-existing' || item.spec !== undefined) sum.failures.push({ ...item, tag });
 	};
 	for (const unit of report.units) {
@@ -24,16 +40,16 @@ export function summarize(report) {
 			if (dependentLines) {
 				for (const { line, tag, reason, count = 1 } of check.tags) {
 					if (tag === 'unsure') add({ ...where, line, reason }, tag);
-					else sum.preExisting += count;
+					else countOld(where, count);
 				}
 			} else {
 				for (const line of check.caused ?? []) add({ ...where, line }, 'caused');
 				for (const { line, tag, reason, count } of check.tags ?? []) {
 					if (tag !== 'unsure') continue;
 					add({ ...where, line, reason }, tag);
-					sum.preExisting -= count;
+					countOld(where, -count);
 				}
-				sum.preExisting += check.preExisting ?? 0;
+				countOld(where, check.preExisting ?? 0);
 			}
 			for (const failure of check.failures ?? []) {
 				const item = { ...where, ...failure };
@@ -75,7 +91,7 @@ function groupLine(group) {
 	return `- [${tag}] ${unit} — ${check} — ${group.length} specs: ${reason} — ${names.join(', ')}${more} — ${first.lines.join('; ')}`;
 }
 
-function failureLines({ failures }) {
+export function failureLines({ failures }) {
 	const groups = new Map();
 	for (const f of failures) {
 		const key =
@@ -114,7 +130,7 @@ export function renderReport(summary, report) {
 
 // The tester result of a run, from the summary of a check report (`summary.report` is its text).
 export function testerResult(summary) {
-	const { caused, unsure, environment = 0, preExisting } = summary;
+	const { caused, unsure, environment = 0, preExisting, preExistingBy } = summary;
 	return {
 		kind: 'tester',
 		at: new Date().toISOString(),
@@ -123,6 +139,7 @@ export function testerResult(summary) {
 		unsure,
 		environment,
 		preExisting,
+		preExistingBy,
 		table: summary.report
 			.split('\n')
 			.filter(l => l.startsWith('|'))
@@ -132,6 +149,7 @@ export function testerResult(summary) {
 			unit: f.unit,
 			reason: f.reason,
 			line: `- ${failureLine(f)}`,
+			...(f.tag === 'environment' && { item: f }),
 		})),
 		flaky: flakyLines(summary),
 	};

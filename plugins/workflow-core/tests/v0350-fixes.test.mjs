@@ -333,7 +333,7 @@ describe('v0.35.0 fixes', () => {
 		const r = answer(p, decide(p, 'continue', 'allowed the file'), cleanFor);
 		ok(
 			r,
-			/The tests of `app` cannot load in the sandbox \(.+\)\. Run `red` and the tests of `app` with the sandbox off\./.test(
+			/The tests of `app` cannot load in the sandbox \(.+\)\. Run `red` in the sandbox\. If `red` cannot load, say so in your report: `next` runs `red` outside the sandbox\./.test(
 				text(r)
 			),
 			'the prompt names the sandbox'

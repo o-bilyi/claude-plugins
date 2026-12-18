@@ -1,3 +1,5 @@
 - [all] Before writing code, run the new test and confirm it fails for the missing behavior. If it already passes, tighten its assertions to the new behavior until it fails. (e74fea6a)
 - [app] Before writing new code, search the repo for an existing helper, module or pattern that does the same job. Reuse it or extend it, and name what you reused in the report. (555a980e)
 - [app] Before coding, write a short plan that lists the files to change and the acceptance checks. Compare the diff with that plan before review, and flag any step the plan did not cover. (555a980e)
+- [app] Before asserting on CLI output in a test, run the command and copy the real line format. Do not assume a line printed by one subcommand, such as `wc.mjs red`, also appears in another, such as `next`. (00fd3f28)
+- [app] When a new test fails with a load error, fix the import or syntax first. Do not count the run as red until the test reaches the code under test. (00fd3f28)

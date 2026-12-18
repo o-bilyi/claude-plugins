@@ -4,6 +4,26 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.39.0 - 2026-12-18
+
+### Added
+
+- A `PreToolUse` hook on `ExitPlanMode` runs the plan check. The hook denies a plan that fails one time for each plan text. The reason lists the problems and names the skill and the new template `templates/plan.md`.
+- `checks.sandbox: false` in the config: the main session runs each `next` outside the sandbox. The first output has a `SANDBOX:` line. The implementer runs `red` in the sandbox. With no key, "continue" at an `environment` ask sets the sandbox off for the run, and `next` offers the config line. `doctor` asks one time when the last run had an environment failure and the config has no key. `init` asks about it.
+- A `next` call with a step file that does not exist and is not in the diff asks the `plan` question, with no fix round.
+- The report shows the output tokens in the `Agents:` point, and the checks of the pre-existing failures in the `Tests:` point.
+- The reviewer gets a `new test folder` fact for a changed test file in a folder with no tracked test file.
+- The spec ask and the README explain the spec file of a unit.
+
+### Fixed
+
+- A file name with `create` in backticks no longer marks the other paths of its line as new.
+- The Size estimate part needs a number with the word "lines", and `estimateOf` takes the number before "lines".
+- Each subagent that stops while a run is open counts in the `Agents:` usage, also with no meta name.
+- The `environment` ask groups the failures of one unit, check and reason.
+- A run whose criteria all hold before the change no longer says that the tests fail as they must.
+- The `feature-workflow` skill: no invented Interview lines, a user change while an agent runs goes to `state request -`, and the `SANDBOX:` rule.
+
 ## 0.38.0 - 2026-12-17
 
 ### Added
