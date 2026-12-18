@@ -59,6 +59,10 @@ const CALL_AGENT =
 	'Call the Agent tool with AGENT as `subagent_type`, NAME as `name`, MODEL as `model` when it is there, and PROMPT as `prompt`.';
 
 let shown = 0;
+let extra = [];
+
+// A line that the next action prints before its WHY line.
+export const addLine = line => extra.push(line);
 
 // Prints one action: its name, its fields, the WHY line, and a body that comes last. A call of `next`
 // or `decide` prints one action only.
@@ -66,7 +70,7 @@ export function show(type, fields, why, body) {
 	if (shown++) throw new Error(`a second action (${type})`);
 	const lines = [`ACTION: ${type}`];
 	for (const [key, value] of Object.entries(fields)) if (value) lines.push(`${key}: ${value}`);
-	lines.push(`WHY: ${why}`);
+	lines.push(...extra, `WHY: ${why}`);
 	if (body) lines.push(body);
 	console.log(lines.join('\n'));
 	return 0;
@@ -75,6 +79,7 @@ export function show(type, fields, why, body) {
 // `next` and `decide` start with no action shown.
 export function resetShown() {
 	shown = 0;
+	extra = [];
 }
 
 export const implementerName = task => {

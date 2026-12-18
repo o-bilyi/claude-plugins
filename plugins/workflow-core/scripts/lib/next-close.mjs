@@ -147,6 +147,7 @@ function afterSpec(c, run) {
 		run,
 		'spec',
 		[
+			'The spec file of the unit lists the behaviors that the tests of past runs prove, one entry for each criterion.',
 			'The curator proposes to drop these spec entries. Which do you drop? Answer with the S-IDs, or "none".',
 			...applied.pending.map(p => `${p.sid}: ${p.text}`),
 		].join('\n'),

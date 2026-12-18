@@ -17,16 +17,20 @@ export function saveDetails(dir, details) {
 	return file;
 }
 
-// The first number in the Size estimate part of the plan.
+// The number before "lines" in the Size estimate part of the plan, else the first number.
 export function estimateOf(plan) {
 	const part = plan.match(/size estimate[^\n]*\n([\s\S]*?)(?=\n#{1,6}\s|$)/i)?.[1];
-	const n = part?.match(/\d[\d,]*/)?.[0];
+	const n = part?.match(/(\d[\d,]*)\s+(?:\w+\s+)?lines\b/i)?.[1] ?? part?.match(/\d[\d,]*/)?.[0];
 	return n ? Number(n.replace(/,/g, '')) : undefined;
 }
 
 const bullets = lines => (lines.length ? lines.map(l => `- ${l}`).join('\n') : 'none');
 const section = (title, body) => `## ${title}\n\n${body}`;
 
+const byCheck = ({ preExistingBy = {} }) => {
+	const named = Object.entries(preExistingBy).map(([check, n]) => `${check}: ${n}`);
+	return named.length ? ` (${named.join(', ')})` : '';
+};
 const duration = s => `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 const thousands = n => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 const usageText = a =>
@@ -127,13 +131,13 @@ export function buildReport(c, run, result) {
 			`Size: +${size.added} -${size.deleted} in ${size.files.length} files${estimate ? `, estimate ${estimate}` : ''}.`,
 			found.ok ? 'Scope: all files are in the plan.' : 'Scope: some files are outside the plan.',
 			tester
-				? `Tests: ${tester.result}, ${tester.caused} caused, ${tester.unsure} unsure, ${tester.preExisting ?? 0} pre-existing${tester.environment ? `, ${tester.environment} environment` : ''}.`
+				? `Tests: ${tester.result}, ${tester.caused} caused, ${tester.unsure} unsure, ${tester.preExisting ?? 0} pre-existing${byCheck(tester)}${tester.environment ? `, ${tester.environment} environment` : ''}.`
 				: 'Tests: no tester result.',
 			`${redLine}; ${review}.`,
 			`Spec: ${specText(c, run).split('\n')[0]}; lessons: ${run.closed?.lessons?.length ?? 0}.`,
 			`Should-fix items: ${shouldFix.length}.`,
 			agents.length
-				? `Agents: ${thousands(total.tokens)} tokens in ${duration(total.seconds)}.`
+				? `Agents: ${thousands(total.tokens)} tokens (${thousands(total.output)} output) in ${duration(total.seconds)}.`
 				: 'Agents: no usage recorded.',
 		],
 		details: lines.join('\n\n'),

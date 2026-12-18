@@ -42,7 +42,8 @@ Send each reply of the user, word for word, with SendMessage to `planner`.
 
 After the user approves the plan, run `node "<wc>" state start --plan <plan file>`. Without a plan
 file, run `node "<wc>" state start <quick|full> --plan -` with the plan text on stdin. On exit 1, add
-the missing parts that it lists, show them to the user, and run the command again.
+the missing parts that it lists, show them to the user, and run the command again. If the missing parts
+include Interview lines, do not write Interview lines yourself. Ask the user for each line.
 
 ## 3. Loop
 
@@ -64,6 +65,9 @@ all actions:
   `state request`.
 - If the user asks for something that the plan does not cover, save it with
   `node "<wc>" state request -` (the request on stdin). The report lists it.
+- While an agent runs, save each change that the user asks for with `node "<wc>" state request -`, and
+  tell the user. Do not send it to the agent, and do not edit files.
+- At a `SANDBOX:` line, run each `next` and `next decide` with the sandbox off. Tell the user one time.
 - Do not read code, diffs, plans, reports or the details file. A hand-back ends with
   `Full report: <path>`: do not read that file.
 - The hooks record each report. The manual fallback is `node "<wc>" result <name> -`.

@@ -269,5 +269,8 @@ test('A15: the reviewer gets the pre-existing failures, and the report counts th
 	for (const name of review.stdout.match(/^NAME: \S+/gm).map(n => n.slice(6))) {
 		resultOf(p, name, CLEAN);
 	}
-	assert.match(nextOf(p).stdout, /Tests: PASS, 0 caused, 0 unsure, 1 pre-existing\./);
+	assert.match(
+		nextOf(p).stdout,
+		/Tests: PASS, 0 caused, 0 unsure, 1 pre-existing \(app test: 1\)\./
+	);
 });

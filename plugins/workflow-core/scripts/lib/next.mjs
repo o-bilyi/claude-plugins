@@ -3,6 +3,7 @@ import { runChecks } from './check.mjs';
 import { renderIndex } from './items.mjs';
 import { addSignal, lessonsFor } from './lessons.mjs';
 import {
+	addLine,
 	ask,
 	brief,
 	CHOICES,
@@ -25,7 +26,15 @@ import {
 } from './next-actions.mjs';
 import { answerLessons, answerSpec, startLearn, startSpec, toReport } from './next-close.mjs';
 import { findingLines, lastFindings, startLostReviewers, startReview } from './next-review.mjs';
-import { alsoCheck, criteria, needsTestsFirst, rootCause, stepIds, testsFirst } from './plan.mjs';
+import {
+	alsoCheck,
+	criteria,
+	needsTestsFirst,
+	pathExists,
+	rootCause,
+	stepIds,
+	testsFirst,
+} from './plan.mjs';
 import { branchTicket, preflight } from './preflight.mjs';
 import { fill } from './prompts.mjs';
 import { redHolds, renderRed, runRed } from './red.mjs';
@@ -49,7 +58,7 @@ import {
 	writeRun,
 } from './runstate.mjs';
 import { missingStepFiles } from './step-files.mjs';
-import { testerResult } from './summary.mjs';
+import { failureLines, testerResult } from './summary.mjs';
 import { touchedKey } from './touched.mjs';
 
 const SENT_TAGS = ['caused', 'unsure'];
@@ -79,12 +88,42 @@ function hasTests(c, run) {
 	return (currentItem(c, run)?.criteria ?? automatic).some(id => automatic.includes(id));
 }
 
-// One line for each unit whose tests cannot load in the sandbox.
-const sandboxNotes = run =>
+// Each tested criterion of the item (of the plan, for a run without items) is `(holds)`: it is true
+// before the change, so the tests do not fail.
+function criteriaHold(c, run) {
+	const item = currentItem(c, run);
+	const listed = (item?.checks?.length ? item.checks : testsFirst(c.plan)?.criteria) ?? [];
+	const tested = listed.filter(
+		x => (x.expect || x.holds) && (!item || item.criteria.includes(x.id))
+	);
+	return tested.length > 0 && tested.every(x => x.holds);
+}
+
+// The checks run outside the sandbox: the config says so, or the user chose it at an environment ask.
+const sandboxOff = (config, run) => config.checks?.sandbox === false || run.sandboxOff === true;
+
+const SANDBOX_LINE =
+	'SANDBOX: run every `next` and `next decide` outside the sandbox, and tell the user one time.';
+const SANDBOX_OFFER =
+	'Then offer to add `"checks": { "sandbox": false }` to `.claude/workflow.config.json`, so that no run asks again. Add it only after the user agrees.';
+
+// With the sandbox off for the run, the first output has the SANDBOX line (and the offer to save it, for a
+// run with no `checks.sandbox` key).
+function sandboxNote(config, run, dir) {
+	if (!sandboxOff(config, run) || run.sandboxNoted) return;
+	run.sandboxNoted = true;
+	writeRun(dir, run);
+	addLine(config.checks?.sandbox === undefined ? `${SANDBOX_LINE} ${SANDBOX_OFFER}` : SANDBOX_LINE);
+}
+
+// One line for each unit whose tests cannot load in the sandbox. The implementer runs in the sandbox:
+// `next` runs `red` outside it when `red` cannot load there.
+const sandboxNotes = (config, run) =>
 	Object.entries(run.environment ?? {})
-		.map(
-			([unit, reason]) =>
-				`\n\nThe tests of \`${unit}\` cannot load in the sandbox (${reason}). Run \`red\` and the tests of \`${unit}\` with the sandbox off.`
+		.map(([unit, reason]) =>
+			sandboxOff(config, run)
+				? `\n\nThe tests of \`${unit}\` cannot load in the sandbox (${reason}). Run \`red\` in the sandbox. If \`red\` cannot load, say so in your report: \`next\` runs \`red\` outside the sandbox.`
+				: `\n\nThe tests of \`${unit}\` cannot load in the sandbox (${reason}). Run \`red\` and the tests of \`${unit}\` with the sandbox off.`
 		)
 		.join('');
 
@@ -100,7 +139,7 @@ function implementerPrompt(c, run) {
 	const job =
 		run.stage === 'tests'
 			? `Write the tests and the stubs of ${what}: tests and stubs only, no other code. A stub has its signature and no logic. Run \`node "${WC}" red\`, and fix the tests until it prints \`RED: red\`. Then report: \`next\` sends you a message to write the code.`
-			: `${redKept(run) ? `The tests of ${what} are written, and \`red\` showed that they fail as they must. Do not change the tests. ` : ''}Implement ${what}.${item ? ' Your report has the section **Item summary**.' : ''}`;
+			: `${redKept(run) ? `The tests of ${what} are written, and \`red\` showed that ${criteriaHold(c, run) ? 'the criteria hold before the change' : 'they fail as they must'}. Do not change the tests. ` : ''}Implement ${what}.${item ? ' Your report has the section **Item summary**.' : ''}`;
 	const read = item
 		? `The item file is \`${itemFile(c.dir, itemRecord(run))}\`. Read it first: it is your item. The summaries of the done items:\n\n${summaries(run)}`
 		: `The plan file is \`${planPath(c.dir)}\`. Read it first: it is the plan of the run.`;
@@ -115,11 +154,11 @@ function implementerPrompt(c, run) {
 		steps: steps.join(', ') || 'none',
 		done: progress(run, c.plan).done.join(', ') || 'none',
 		lessons: lessonLines(c, item),
-	})}${sandboxNotes(run)}`;
+	})}${sandboxNotes(c.config, run)}`;
 }
 
 const fixPrompt = (c, run, findings) =>
-	`${fill('implementer-fix', { ...promptBase(c, run), name: outerName(run, FIX), findings })}${sandboxNotes(run)}`;
+	`${fill('implementer-fix', { ...promptBase(c, run), name: outerName(run, FIX), findings })}${sandboxNotes(c.config, run)}`;
 
 // After a replan with the same tests, the red result of the item stays: the tests stage is done.
 const redKept = run => run.red?.status === 'red';
@@ -313,11 +352,16 @@ async function afterTests(c, run) {
 		const gate = await redGate(c, 'the tests do not fail for the right reason', 'tests');
 		if (gate !== null) return gate;
 	}
+	const holds = criteriaHold(c, run);
 	return sendMessage(c, readRun(c.dir), {
 		name,
 		stage: 'task',
-		why: 'the tests fail as they must: the implementer writes the code',
-		text: 'The tests fail as they must. Now write the code that makes them pass, then report again.',
+		why: holds
+			? 'the criteria hold before the change: the implementer writes the code'
+			: 'the tests fail as they must: the implementer writes the code',
+		text: holds
+			? 'The tests are written, and the criteria hold before the change. Now write the code that the plan needs, then report again.'
+			: 'The tests fail as they must. Now write the code that makes them pass, then report again.',
 	});
 }
 
@@ -335,7 +379,7 @@ async function afterTester(c, run) {
 			c,
 			run,
 			'environment',
-			`Some checks did not run: a dependency cannot load. Fix the environment and continue, accept, or stop?\n${environment.map(f => f.line).join('\n')}\nTo fix: allow the file in the sandbox (/sandbox), run \`next\` outside the sandbox, or install the dependencies again. "continue" runs the checks again.`,
+			`Some checks did not run: a dependency cannot load. Fix the environment and continue, accept, or stop?\n${failureLines({ failures: environment.map(f => f.item) }).join('\n')}\nTo fix: allow the file in the sandbox (/sandbox), run \`next\` outside the sandbox, or install the dependencies again. "continue" runs the checks again.`,
 			'no code round can fix the environment: the user decides'
 		);
 	}
@@ -353,6 +397,16 @@ async function afterTester(c, run) {
 	if (run.item === 'final' && inItems(run)) return toReport(c, run, 'PASS');
 	const item = run.item === 'final' ? null : currentItem(c, run);
 	const missing = item ? missingStepFiles(c.model, item, itemRecord(run).start) : [];
+	const gone = missing.filter(path => !pathExists(c.model, path));
+	if (gone.length) {
+		return ask(
+			c,
+			run,
+			'plan',
+			`A file of the steps does not exist, and it is not in the diff: ${gone.join(', ')}\nThe plan names a file that is not in the project. Change the plan, keep it as it is, or stop?`,
+			'a step file does not exist: the plan or the code is wrong, and the user decides'
+		);
+	}
 	if (missing.length) {
 		return round(
 			c,
@@ -648,6 +702,7 @@ export async function next(model, config, { fresh = false } = {}) {
 		);
 		return 1;
 	}
+	sandboxNote(config, run, dir);
 	if (run.ask) return showAsk(run);
 	return proceed(context(model, config, dir), run, fresh);
 }
@@ -674,6 +729,10 @@ export async function decide(model, config, choice, words) {
 	const c = context(model, config, dir);
 	const { kind, resume, question } = run.ask;
 	delete run.ask;
+	if (kind === 'environment' && choice === 'continue' && config.checks?.sandbox === undefined) {
+		run.sandboxOff = true;
+	}
+	sandboxNote(config, run, dir);
 	if (USER_ASKS.includes(kind) && words.trim()) addSignal(run, 'user', words.trim());
 	if (choice === 'stop') {
 		const done = (run.items ?? []).filter(i => i.state === 'done').length;

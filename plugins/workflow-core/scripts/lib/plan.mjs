@@ -1,8 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gitList } from './git.mjs';
 import { itemsOf } from './items.mjs';
 import { asPath } from './scope.mjs';
+
+export const PLAN_TEMPLATE = fileURLToPath(new URL('../../templates/plan.md', import.meta.url));
 
 export const PLAN_KINDS = ['feature', 'bug'];
 
@@ -168,7 +171,7 @@ function duplicates(list) {
 
 // A plan path with a slash exists when it is relative to the project root, to a repo or to a unit, or
 // when a tracked file of a repo ends with it. A bare name is not checked.
-function pathExists(model, path) {
+export function pathExists(model, path) {
 	if (!path.includes('/')) return true;
 	const repos = Object.values(model.repos).map(r => r.path);
 	const states = Object.values(model.repos).flatMap(r => r.state ?? []);
@@ -265,7 +268,11 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 	if (chosenMode === 'full') {
 		const size = findPart(list, /\bsize estimate\b/i);
 		if (!size) add('no Size estimate part');
-		else if (!/\d/.test(size.body)) add('the Size estimate part has no number');
+		else if (!/\d[\d,]*\s+(?:\w+\s+)?lines\b/i.test(size.body)) {
+			add(
+				'the Size estimate part needs a number with the word "lines", for example "about 300 lines"'
+			);
+		}
 	}
 
 	if (chosenKind === 'bug') {
@@ -314,7 +321,10 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 		.filter(p => p !== outOfScope && !behaviour.test(p.title))
 		.flatMap(p => p.body.split('\n'));
 	const pathsOn = line => [...line.matchAll(/`([^`\s]+)`/g)].map(m => asPath(m[1])).filter(Boolean);
-	const marked = new Set(lines.filter(l => /\b(new|create[sd]?)\b/i.test(l)).flatMap(pathsOn));
+	const unquoted = l => l.replace(/`[^`]*`/g, '');
+	const marked = new Set(
+		lines.filter(l => /\b(new|create[sd]?)\b/i.test(unquoted(l))).flatMap(pathsOn)
+	);
 	for (const path of new Set(lines.flatMap(pathsOn))) {
 		if (!marked.has(path) && !pathExists(model, path)) {
 			add(`\`${path}\` does not exist: write "(new)" on a line that names a new file`);
@@ -341,6 +351,6 @@ export function renderPlanCheck(result) {
 	return [
 		`Plan check: ${result.problems.length} problem(s) (mode=${result.mode}, kind=${result.kind}):`,
 		...result.problems.map(p => `- ${p}`),
-		'NEXT: fix the plan, then start the run again',
+		`NEXT: fix the plan (template: ${PLAN_TEMPLATE}), then start the run again`,
 	].join('\n');
 }
