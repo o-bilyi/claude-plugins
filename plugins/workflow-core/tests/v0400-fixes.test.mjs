@@ -862,17 +862,8 @@ test('A29: the pass that changes the mode starts each matched reviewer', () => {
 
 test('A25: 0.40.0', () => {
 	const want = 'version 0.40.0';
-	const version = JSON.parse(read('.claude-plugin/plugin.json')).version;
-	assert.equal(version, '0.40.0', `Expect: ${want}`);
-	const market = JSON.parse(read('../../.claude-plugin/marketplace.json'));
-	assert.equal(
-		market.plugins.find(x => x.name === 'workflow-core').version,
-		'0.40.0',
-		`Expect: ${want}`
-	);
-	const changelog = read('CHANGELOG.md');
-	const first = changelog.match(/^## .*$/m)?.[0];
-	assert.equal(first, '## 0.40.0 - 2026-12-29', `Expect: ${want}`);
-	const entry = changelog.split(/^## /m)[1];
-	must(/URL path/i.test(entry), want, entry);
+	const entry = read('CHANGELOG.md')
+		.split(/^## /m)
+		.find(e => e.startsWith('0.40.0 - 2026-12-29\n'));
+	must(/URL path/i.test(entry ?? ''), want, entry);
 });

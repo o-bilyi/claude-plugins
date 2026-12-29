@@ -2,3 +2,5 @@
 - [app] Before asserting on CLI output in a test, run the command and copy the real line format. Do not assume a line printed by one subcommand, such as `wc.mjs red`, also appears in another, such as `next`. (00fd3f28)
 - [app] When a new test fails with a load error, fix the import or syntax first. Do not count the run as red until the test reaches the code under test. (00fd3f28)
 - [app] When you change a finding's state, check every reader across all passes: the sent-to-fix list, the next reviewer prompt, the decision text and the report. (288658b3)
+- [app] Read changes made during a run only through `diffSince` (snapshot index). Do not run `git diff <reference>` against the real index: files untracked at run start appear as removed. (654f6c80)
+- [app] When code depends on what a run changed, test files that were committed, uncommitted, or new at run start, plus files left unchanged or with only removed lines. (654f6c80)

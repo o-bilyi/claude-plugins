@@ -4,6 +4,13 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.40.1 - 2026-12-29
+
+### Fixed
+
+- The spec stage searches for the test of a criterion in the test file of the `Command:` line first. Then it searches the added lines of the touched test files.
+- The spec stage ignores a test call inside a string.
+
 ## 0.40.0 - 2026-12-29
 
 ### Added

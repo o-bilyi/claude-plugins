@@ -296,8 +296,10 @@ commit.
 
 Close stages. After the result and before the report, `next` runs a spec stage and a learn stage. The
 spec stage runs for a PASS run with red. It merges the criteria and tests of the run into
-`docs/specs/<unit>.md` with spec-wide S-IDs. The script decides, and the `curator` agent only proposes
-ops (`keep`, `reword`, `drop`, `replace`). A drop goes to the user as an ask of kind `spec`. Invalid ops
+`docs/specs/<unit>.md` with spec-wide S-IDs. Each release uses the same criterion IDs again. So the script
+searches the test file of the `Command:` line first (the added lines, then the whole file). Then it
+searches the added lines of the touched test files. The script decides, and the `curator` agent only
+proposes ops (`keep`, `reword`, `drop`, `replace`). A drop goes to the user as an ask of kind `spec`. Invalid ops
 give a fallback: new entries are added, and doubtful entries get a `Doubt:` line. The learn stage runs
 when the run has signals (`test`, `stop`, `user`, `env`, `review`, `size`). The curator proposes lessons,
 and only the lessons that the user approves are written to `.claude/workflow-lessons.md`
