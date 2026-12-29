@@ -97,7 +97,9 @@ without a config.
 - The reviewer prompt has a `new test folder` fact for each changed test file in a folder with no tracked test file. The fact also names the test folders of its unit. The reviewer judges it.
 
 - `docs/specs/<unit>.md`: the living spec of a unit. Entries `### S<n> <title>` with `Test:`, `Run:` and
-  an optional `Doubt:` line. Written by a PASS run with red.
+  an optional `Doubt:` line. Written by a PASS run with red. The script searches for the test of a
+  criterion in the test file of its `Command:` line first (the added lines, then the whole file). Then it
+  searches the added lines of the touched test files. A test call inside a string does not count.
 - `.claude/workflow-lessons.md`: lines `- [<unit>|all] <text> (<run id>)`. At most 30 lessons and 8000
   characters. The implementer and the reviewers get the lines of their unit and of `all`.
 - Ask kinds `spec` and `lessons` accept `continue`, with the IDs to apply or `none`.

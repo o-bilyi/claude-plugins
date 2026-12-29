@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const QUOTES = ['"', "'", '`'];
-const TEST_LINE = /\b(?:test|it|describe)\(/;
+const TEST_LINE = /^[^'"`]*\b(?:test|it|describe)\(/;
 const LITERAL = /(['"`])((?:(?!\1).)*)\1/g;
 const OVERLAP = 0.5;
 
@@ -61,13 +61,12 @@ function renderSpec(unit, entries) {
 }
 
 // The test of a criterion: the first string literal with the word `id` on a line with `test(`, `it(` or
-// `describe(`, in the files (relative to the repo). Null when none matches.
-export function testOf(repoPath, testFiles, id) {
+// `describe(` that is not inside a string. `sources` is an ordered list of `{ file, text }`: the first
+// match wins. Null when none matches.
+export function testOf(sources, id) {
 	const word = new RegExp(String.raw`\b${id}\b`);
-	for (const file of testFiles) {
-		const path = join(repoPath, file);
-		if (!existsSync(path)) continue;
-		for (const line of readFileSync(path, 'utf8').split('\n')) {
+	for (const { file, text } of sources) {
+		for (const line of text.split('\n')) {
 			if (!TEST_LINE.test(line)) continue;
 			const title = [...line.matchAll(LITERAL)].map(m => m[2]).find(t => word.test(t));
 			if (title) return { file, title };

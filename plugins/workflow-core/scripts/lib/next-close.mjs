@@ -1,4 +1,7 @@
-import { join, relative } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { isTestFile } from './coverage.mjs';
+import { itemsOf } from './items.mjs';
 import {
 	collectSignals,
 	LESSONS_FILE,
@@ -13,6 +16,7 @@ import { ask, sendAgent, show } from './next-actions.mjs';
 import { criteria, testsFirst } from './plan.mjs';
 import { fill } from './prompts.mjs';
 import { pathOf, unitOf } from './red.mjs';
+import { diffSince } from './replay.mjs';
 import { buildReport } from './report.mjs';
 import {
 	addEvent,
@@ -65,18 +69,57 @@ const closeLearn = run => {
 	delete run.proposals;
 };
 
+// The criteria of the run that have a test: `{ id, text, file, title }`. The test of a criterion is
+// searched in the test files that its command names (first the added lines, then the whole text), and
+// then in the added lines of the touched test files. The command and unit are the ones of its item.
+export function testsOf(model, planText, run) {
+	const first = testsFirst(planText);
+	const items = itemsOf(planText);
+	const { repo } = unitOf(model, first.unit);
+	const repoPath = model.repos[repo].path;
+	const sourcesOf = (paths, read) =>
+		paths.flatMap(path => {
+			const file = relative(repoPath, path);
+			if (file.startsWith('..') || !statSync(path, { throwIfNoEntry: false })?.isFile()) return [];
+			return [{ file, text: read(path) }];
+		});
+	const reference = run.reference?.[repo] ?? 'HEAD';
+	// The added lines of the diff since the run start. A new file counts whole.
+	const added = path =>
+		diffSince(repoPath, reference, [relative(repoPath, path)])
+			.split('\n')
+			.filter(line => line.startsWith('+') && !line.startsWith('+++'))
+			.map(line => line.slice(1))
+			.join('\n');
+	const touchedTests = sourcesOf(
+		run.red.files.map(entry => join(model.root, pathOf(entry))),
+		added
+	);
+	return criteria(planText).flatMap(x => {
+		if (x.manual) return [];
+		const item = items.find(i => i.criteria.includes(x.id));
+		const unit = unitOf(model, item?.unit ?? first.unit);
+		const named = (item?.command ?? first.command)
+			.split(/\s+/)
+			.map(word => word.replace(/["'`]/g, ''))
+			.filter(isTestFile)
+			.map(word => resolve(unit.path, word));
+		const sources = [
+			...sourcesOf(named, added),
+			...sourcesOf(named, path => readFileSync(path, 'utf8')),
+			...touchedTests,
+		];
+		const test = testOf(sources, x.id);
+		return test ? [{ id: x.id, text: x.text, ...test }] : [];
+	});
+}
+
 // The files and the facts of the spec of this run: the repo and unit of the Tests first part, the entries
 // of the file, and the delta of the criteria of this run against them.
 function specState(c, run) {
 	const unit = unitOf(c.model, testsFirst(c.plan).unit);
 	const repoPath = c.model.repos[unit.repo].path;
-	const files = run.red.files
-		.map(entry => relative(repoPath, join(c.model.root, pathOf(entry))))
-		.filter(file => !file.startsWith('..'));
-	const found = criteria(c.plan).flatMap(x => {
-		const test = x.manual ? null : testOf(repoPath, files, x.id);
-		return test ? [{ id: x.id, text: x.text, ...test }] : [];
-	});
+	const found = testsOf(c.model, c.plan, run);
 	const entries = parseSpec(readSpec(repoPath, unit.name));
 	const delta = specDelta(entries, found, e => testExists(repoPath, e));
 	const meta = { runId: run.id, date: new Date().toISOString().slice(0, 10) };
