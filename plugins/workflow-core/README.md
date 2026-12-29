@@ -32,7 +32,7 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
   (sonnet), `documenter` (sonnet) and `curator` (sonnet, read-only). `next` runs the checks itself, and a script finds duplicate bodies and unused exports for the reviewer.
 - **Close stages:** `next` writes the spec of a PASS run with red to `docs/specs/<unit>.md`. The spec file of a unit lists the behaviors that the tests of past runs prove, one entry for each criterion.
   It also asks you to approve lessons from the run signals. Lessons go to
-  `.claude/workflow-lessons.md` or `.claude/rules/`. The planner and the implementer read them.
+  `.claude/workflow-lessons.md` or `.claude/rules/`. The planner, the implementer and the reviewers read them.
 - **Skills:**
   - `feature-workflow`: the full loop, with a quick mode for small changes.
   - `quick`: the quick mode, as a command.
@@ -96,9 +96,10 @@ only. See [docs/extras.md](docs/extras.md).
    - a test passes without the code, or no test runs for a criterion, after `red`;
    - the replay cannot run and a test file changed;
    - the test run fails in the environment (`RED: environment`);
-   - an implementer says that a test is wrong.
+   - an implementer says that a test is wrong;
+   - a `(holds)` test still fails after one free try.
 
-   You answer with `next decide <continue|accept|stop>`, and the main session sends your words.
+   You answer with `next decide <continue|accept|stop>` (at a `(holds)` question also `keep`), and the main session sends your words.
 
 4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
    and `REVIEW:` lines, and the open questions.

@@ -229,7 +229,7 @@ and `next` reads it from `run.json`.
 7. **Review.** `next` prints one `ACTION: agents` for all reviewers, so that they run in parallel. These are the
    generic `reviewer` and each agent in `reviewers[]` whose paths match. Each reviewer gets the plan, the
    scope report, the lessons of the unit and the diff command. A later pass gets only the diff of the fix
-   and the decisions of the user, and only the reviewers that the fix concerns run again. In the pass that
+   and the decisions of the user. Only the reviewers that the fix concerns run again. In the pass that
    changes a quick run to full mode, each matched reviewer runs. Each project reviewer then gets the diff of the first pass. The reply ends with `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.
 8. **Findings.** Each blocking finding has an ID, `B1`, `B2` and so on. A "should fix" finding has an ID
    `F1`, `F2` and so on. Each one also has a category. `result` records the findings with the name of the
@@ -246,7 +246,7 @@ and `next` reads it from `run.json`.
      review finding is wrong (`Stop: wrong finding — <id> — <evidence>`);
    - `red` asks, also when a `(holds)` test still fails after one free try (kind `holds`).
 
-   The user answers with `next decide <continue|accept|stop> -`. `next` records the words of the user as a
+   The user answers with `next decide <continue|accept|stop> -`. A `holds` question takes `continue`, `keep` or `stop`. `next` records the words of the user as a
    note. `continue` gives the task one more round.
 
 10. **Report.** The report gives the files per repo and the dependency and lockfile changes. It gives
@@ -475,11 +475,12 @@ items/index.md                     the items of the run with their state (`[ ]`,
 items/I<n>-<slug>.md               the file of one item: Goal, Files, Uses, Criteria (with Expect), Out of scope
 plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
+plan-hint                          the ID of the last session that got the plan mode context
 ```
 
 The plugin writes nothing to the work tree or to `.claude/`.
 
-`run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
+`run.json`, `plan.md`, `plan-hint` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
 dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. The run state
 is per worktree, because each worktree has its own run. `metrics.jsonl` is in the git dir that all
 worktrees share (`--git-common-dir`). With Claude Code worktrees, a session works in a worktree that goes

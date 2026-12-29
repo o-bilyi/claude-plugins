@@ -99,7 +99,7 @@ without a config.
 - `docs/specs/<unit>.md`: the living spec of a unit. Entries `### S<n> <title>` with `Test:`, `Run:` and
   an optional `Doubt:` line. Written by a PASS run with red.
 - `.claude/workflow-lessons.md`: lines `- [<unit>|all] <text> (<run id>)`. At most 30 lessons and 8000
-  characters. The implementer gets the lines of its unit and of `all`.
+  characters. The implementer and the reviewers get the lines of their unit and of `all`.
 - Ask kinds `spec` and `lessons` accept `continue`, with the IDs to apply or `none`.
 - Run fields: `run.signals`, `run.closed` (`spec`, `learn`, `files`, `lessons`).
 
@@ -120,6 +120,7 @@ items/I<n>-<slug>.md            the file of one item: Goal, Files, Uses, Criteri
 plan.md                         a copy of the plan of the open run, for `scope`
 reports/<name>-<n>.md         the full report of an agent, saved when `result` records it
 metrics.jsonl                   one line per finished run (project-wide)
+plan-hint                       the ID of the last session that got the plan mode context (project-wide)
 ```
 
 - A file in `baseline/dirty` with the same hash is not "touched" until somebody edits it again.
@@ -153,7 +154,7 @@ a parser, `environment`, also when the spec is touched. A sandbox rule that hide
 Such a check did not run, so the result is FAIL with `, N environment`. `next` starts no round: it asks the
 user to fix the environment and continue (the checks run again), accept, or stop.
 
-**Run state and metrics.** `run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one
+**Run state and metrics.** `run.json`, `plan.md`, `plan-hint` and `metrics.jsonl` belong to the project, not to one
 repo. They go in the state dir of the root repo. In a workspace, they go in the state dir of the first
 repo, by name. `/workflow-core:learn` reads the metrics.
 
