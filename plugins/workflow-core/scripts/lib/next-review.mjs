@@ -52,9 +52,24 @@ function renderFacts({ duplicates: dups, unusedExports: unused, testFolders = []
 	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export and each new test folder.\n${lines.join('\n')}`;
 }
 
+// The diff from the preflight snapshot does not show what was dirty before the run. The snapshot has
+// these changes, and its parent is the `HEAD` of that time.
+function dirtyLines(c, run) {
+	if (!run.dirty?.length) return [];
+	return [
+		`These files were dirty before the run: ${run.dirty.join(', ')}. The diff above does not have their earlier changes.`,
+		`The words of the user on these files: ${run.dirtyWords || 'none'}`,
+		'Review these changes too, unless the words of the user exclude them:',
+		...Object.entries(c.model.repos)
+			.filter(([key]) => run.reference?.[key])
+			.map(([key, repo]) => `- \`git -C ${repo.path} show ${run.reference[key]}\``),
+	];
+}
+
 // What the reviewer reads first: the plan or the item file, and the diff from the commits `from` to the
 // commits `to`. A later pass has only the diff of the fix. Without the commits, the plan is all, or in an
-// item run the diff since the start of the item.
+// item run the diff since the start of the item. The first pass of a run with no items also gets the files
+// that were dirty before the run.
 function reviewRead(c, run, { from, to, later, complete }) {
 	const item = itemRecord(run);
 	const head = item
@@ -69,9 +84,10 @@ function reviewRead(c, run, { from, to, later, complete }) {
 				? 'This is a later pass: review only the fix and what it affects. The diff of the fix:'
 				: scopeLine,
 			...Object.keys(c.model.repos).map(key => diff(key, `${from[key]} ${to[key]}`)),
+			...(item || later ? [] : dirtyLines(c, run)),
 		].join('\n');
 	}
-	if (!item) return head;
+	if (!item) return [head, ...(later ? [] : dirtyLines(c, run))].join('\n');
 	return [
 		head,
 		'Review the change of this item only: the diff since the start of the item. A new file is not in that diff: find it with `git status --short`.',
@@ -82,19 +98,24 @@ function reviewRead(c, run, { from, to, later, complete }) {
 }
 
 // The commits of this pass, and the ones that it starts from: the last pass of the item, else the start
-// of the item (of the run, in a run with no items). `fix` lists the files of a later pass.
+// of the item (of the run, in a run with no items). `fix` lists the files of a later pass, and `first`
+// has the commits of a first pass.
 function reviewCommits(c, run) {
 	const to = snapshotRepos(c.model, run, 'review');
 	const later = Boolean(run.reviewed) && run.reviewed.item === run.item;
-	const from = later ? run.reviewed.commits : (itemRecord(run)?.start ?? run.reference);
-	const complete = Object.keys(c.model.repos).every(key => from?.[key] && to[key]);
+	const start = itemRecord(run)?.start ?? run.reference;
+	const from = later ? run.reviewed.commits : start;
+	const completeFrom = commits =>
+		Object.keys(c.model.repos).every(key => commits?.[key] && to[key]);
+	const complete = completeFrom(from);
 	const fix =
 		later && complete
 			? Object.entries(c.model.repos).flatMap(([key, repo]) =>
 					changedSince(repo.path, from[key]).map(f => relative(c.model.root, join(repo.path, f)))
 				)
 			: null;
-	return { from, to, later, complete, fix };
+	const first = { from: start, to, later: false, complete: completeFrom(start) };
+	return { from, to, later, complete, fix, first };
 }
 
 // The findings of the last pass of the item that went to the fix, without the ones that the user skipped.
@@ -119,7 +140,13 @@ export const findingLines = found =>
 const decisionLines = run =>
 	(run.decisions ?? [])
 		.filter(d => d.item === (run.item ?? null))
-		.map(d => `The words of the user: ${d.words || 'none'}\n${d.text}`)
+		.map(d => {
+			const skipped = d.choice === 'continue' && ['finding', 'item'].includes(d.kind);
+			const fate = skipped
+				? 'The user skipped these findings.'
+				: 'The user sent these findings to the fix. Report each one again when the fix did not solve it.';
+			return `${fate}\nThe words of the user: ${d.words || 'none'}\n${d.text}`;
+		})
 		.join('\n');
 
 // The reviewers of the pass: `reviewer`, and in full mode each matched reviewer of the config. A name
@@ -141,8 +168,10 @@ function reviewerBlocks(c, run) {
 	}
 	const commits = reviewCommits(c, current);
 	const sent = sentToFix(current);
+	// In the pass that changes the mode, each project reviewer reads the change for the first time.
+	const switched = found.quickExceeded && commits.later;
 	// A later pass keeps the general reviewer, and the reviewers that the fix concerns.
-	const fixed = commits.fix && matched(commits.fix);
+	const fixed = !switched && commits.fix && matched(commits.fix);
 	const kept = agents
 		.map((agent, n) => ({ agent, name: names[n] }))
 		.filter(
@@ -155,6 +184,8 @@ function reviewerBlocks(c, run) {
 		unusedExports: unusedExports(c.model, changed),
 		testFolders: newTestFolders(c.model, changed, 'HEAD'),
 	};
+	const read = reviewRead(c, current, commits);
+	const projectRead = switched ? reviewRead(c, current, commits.first) : read;
 	const blocks = kept.map(({ agent, name }) => ({
 		name,
 		text: [
@@ -169,7 +200,7 @@ function reviewerBlocks(c, run) {
 				fill('reviewer', {
 					name: outerName(current, name, 1),
 					wc: WC,
-					read: reviewRead(c, current, commits),
+					read: agent === agents[0] ? read : projectRead,
 					sent: findingLines(sent) || 'none',
 					open: findingLines(openFindings(current).filter(f => !f.sent)) || 'none',
 					decisions: decisionLines(current) || 'none',

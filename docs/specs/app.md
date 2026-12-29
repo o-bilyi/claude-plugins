@@ -257,3 +257,23 @@ Run: 288658b3, 2026-12-29
 
 Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A25: 0.40.0"
 Run: 288658b3, 2026-12-29
+
+### S51 The run has no items. The file `old.txt` is new before the run, and the user answers the preflight question with "yes, part of the task". The first `reviewer` prompt names `old.txt` and has these words. The `git show` command of the prompt lists `old.txt`. In a run with no dirty files, the prompt has no such block.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A26: the first pass names the dirty files of the task"
+Run: 03c60a95, 2026-12-29
+
+### S52 The user answers "continue" at a `finding` question. The next `reviewer` prompt has "The user skipped these findings". In a second run, the user answers "continue" with "go on" at a `review` question. The next `reviewer` prompt has "The user sent these findings to the fix", and not the skip text.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A27: the prompt tells a skip from a fix"
+Run: 03c60a95, 2026-12-29
+
+### S53 In a unit with `dir: '.'`, the plan check accepts `pnpm -C tools/x test {id}`. In the unit `web` in `apps/web`, it accepts `pnpm -C ../shared test {id}`. It refuses `pnpm --dir apps/web test {id}`, `pnpm --dir=apps/web test {id}` and `pnpm -C ./apps/web test {id}`.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A28: the plan check refuses only the unit folder"
+Run: 03c60a95, 2026-12-29
+
+### S54 A quick run has the reviewer `acme:style` with the path `a.ts`. The first pass changes `a.ts` and starts only `reviewer`. The fix changes only `b.ts` and `c.ts`, so the run has four files and changes to full mode. The second pass starts `reviewer` and `style`. The diff of `style` starts from `run.reference`. The diff of `reviewer` starts from the last commit of the first pass.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A29: the pass that changes the mode starts each matched reviewer"
+Run: 03c60a95, 2026-12-29

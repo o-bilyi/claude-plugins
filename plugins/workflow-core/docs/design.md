@@ -229,7 +229,8 @@ and `next` reads it from `run.json`.
 7. **Review.** `next` prints one `ACTION: agents` for all reviewers, so that they run in parallel. These are the
    generic `reviewer` and each agent in `reviewers[]` whose paths match. Each reviewer gets the plan, the
    scope report, the lessons of the unit and the diff command. A later pass gets only the diff of the fix
-   and the decisions of the user, and only the reviewers that the fix concerns run again. The reply ends with `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.
+   and the decisions of the user, and only the reviewers that the fix concerns run again. In the pass that
+   changes a quick run to full mode, each matched reviewer runs. Each project reviewer then gets the diff of the first pass. The reply ends with `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.
 8. **Findings.** Each blocking finding has an ID, `B1`, `B2` and so on. A "should fix" finding has an ID
    `F1`, `F2` and so on. Each one also has a category. `result` records the findings with the name of the
    reviewer, for example `reviewer B1`. When all results are in, `next` records the pass.

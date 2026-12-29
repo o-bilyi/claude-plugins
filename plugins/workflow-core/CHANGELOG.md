@@ -8,12 +8,12 @@ All notable changes to workflow-core. The format follows
 
 ### Added
 
-- The first review pass gets the diff between two snapshot commits. A later pass gets only the diff of the fix, the findings that went to the fix, the open should-fix findings and the decisions of the user. Only the reviewers that the fix concerns run again.
+- The first review pass gets the diff between two snapshot commits. In a run with no items, the first pass also gets the files that were dirty before the run. A later pass gets only the diff of the fix, the findings that went to the fix, the open should-fix findings and the decisions of the user, each marked as a skip or a fix. Only the reviewers that the fix concerns run again. In the pass that changes a quick run to full mode, each matched reviewer runs, and each project reviewer gets the diff of the first pass.
 - The reviewer prompt has the lessons of the unit and the severity rule: a wrong result that a user can reach, lost data or a security hole is blocking.
 - The fix of should-fix findings is offered one time for each item. The open ones stay in the report, with their pass number.
 - `red` accepts a test that passes early when an earlier step of the run made it true.
 - A failing `(holds)` test gets one free try, then the ask `holds`.
-- The plan check reads the `Command:` lines with their unit, and reports a bare file name on a `Files:` line.
+- The plan check reads the `Command:` lines with their unit: `pnpm --dir` and `pnpm -C` fail only when they name the unit folder. It also reports a bare file name on a `Files:` line.
 - A `UserPromptSubmit` hook names the workflow skill and the plan template in plan mode.
 - After a replan, the report action tells the main session to correct the plan file.
 - The `curator-learn` prompt has the text of the lessons and the list of what the plugin handles.

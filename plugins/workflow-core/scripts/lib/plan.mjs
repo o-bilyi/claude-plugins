@@ -261,10 +261,14 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 	for (const { unit, command } of commands.filter(c => c?.command)) {
 		const own = model.units[unit ?? (unitNames.length === 1 ? unitNames[0] : '')];
 		if (!own) continue;
-		if (/\bpnpm\s+(--dir|-C)\b/.test(command)) {
-			add(`\`${command}\` runs in the unit folder: do not use \`pnpm --dir\` or \`pnpm -C\``);
-		}
 		if (own.dir === '.') continue;
+		const [, option, target] =
+			command.match(/\bpnpm\s+(--dir|-C)(?:\s+|=)["']?(?:\.\/)?([^\s"']+)/) ?? [];
+		if (target === own.dir && !existsSync(join(own.path, target))) {
+			add(
+				`\`${command}\` runs in the unit folder \`${own.dir}\`: do not use \`pnpm ${option} ${own.dir}\``
+			);
+		}
 		for (const token of command.split(/[\s'"=]+/)) {
 			const path = token.replace(/^\.\//, '');
 			if (path.startsWith(`${own.dir}/`) && !existsSync(join(own.path, path))) {

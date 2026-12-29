@@ -28,6 +28,7 @@ import {
 	cleanFor,
 	CONFIG,
 	decide,
+	FEW_ROUNDS,
 	finishCode,
 	impl,
 	isReviewer,
@@ -761,6 +762,102 @@ test('A24: the hook names the skill in plan mode, one time for each session', ()
 	silent(prompt(createProject(), { permission_mode: 'plan' }));
 	const hooks = JSON.parse(read('hooks/hooks.json')).hooks;
 	must(JSON.stringify(hooks.UserPromptSubmit ?? []).includes('prompt-hook.mjs'), want);
+});
+
+// --- the review findings F1 to F4 ---
+
+test('A26: the first pass names the dirty files of the task', () => {
+	const want = 'the first pass names the dirty files of the task';
+	const p = begin();
+	writeFile(p.root, 'old.txt', 'before the run\n');
+	nx(p);
+	decide(p, 'continue', 'yes, part of the task');
+	const out = toReview(p);
+	const prompt = reviewerPrompts(out).reviewer ?? '';
+	const show = prompt.match(/git -C (\S+) show ([0-9a-f]{40})/);
+	must(show, want, out);
+	must(prompt.includes('old.txt'), want, out);
+	must(prompt.includes('yes, part of the task'), want, out);
+	const shown = git(show[1], ['show', '--name-status', '--format=', show[2]]);
+	must(/^A\told\.txt$/m.test(shown), want, shown);
+
+	const clean = toReview(begin());
+	const other = reviewerPrompts(clean).reviewer ?? '';
+	must(other && !/git -C \S+ show [0-9a-f]{40}/.test(other), want, clean);
+});
+
+test('A27: the prompt tells a skip from a fix', () => {
+	const want = 'the prompt tells a skip from a fix';
+	const skip = 'The user skipped these findings';
+	const sent = 'The user sent these findings to the fix';
+
+	const p = begin({ config: MANY_ROUNDS });
+	answer(p, toReview(p), onlyGeneral(BLOCKING));
+	result(p, 'implementer-fix', impl('Stop: wrong finding — reviewer B1 — a.ts:1 checks the input'));
+	nx(p);
+	decide(p, 'continue', 'skip it');
+	result(p, 'implementer-fix', impl());
+	const skipped = nx(p);
+	must((reviewerPrompts(skipped).reviewer ?? '').includes(skip), want, skipped);
+
+	const q = begin({ config: FEW_ROUNDS });
+	answer(q, toReview(q), onlyGeneral(BLOCKING));
+	const asked = answer(q, fix(q, 'implementer-fix'), onlyGeneral(BLOCKING));
+	must(runOf(q).ask?.kind === 'review', want, asked);
+	decide(q, 'continue', 'go on');
+	const third = fix(q, 'implementer-fix', 'a.ts', 'export const again = 1;\n');
+	const prompt = reviewerPrompts(third).reviewer ?? '';
+	must(prompt.includes(sent) && !prompt.includes(skip), want, third);
+});
+
+test('A28: the plan check refuses only the unit folder', () => {
+	const want = 'the plan check refuses only the unit folder';
+	const planWith = (unit, command) =>
+		plan().replace('Command: `sh runner.sh {id}`', `Unit: ${unit}\nCommand: \`${command}\``);
+
+	const root = createProject({ config: APP, files: { 'a.ts': '' } });
+	const tools = check(root, planWith('app', 'pnpm -C tools/x test {id}'));
+	must(tools.status === 0, want, tools);
+
+	const p = createProject({
+		config: {
+			version: 1,
+			units: { web: { dir: 'apps/web', checks: [{ kind: 'test', run: 'true' }] } },
+		},
+		files: { 'a.ts': '', 'apps/web/package.json': '{}' },
+	});
+	const shared = check(p, planWith('web', 'pnpm -C ../shared test {id}'));
+	must(shared.status === 0, want, shared);
+	for (const [option, command] of [
+		['--dir', 'pnpm --dir apps/web test {id}'],
+		['--dir', 'pnpm --dir=apps/web test {id}'],
+		['-C', 'pnpm -C ./apps/web test {id}'],
+	]) {
+		const r = check(p, planWith('web', command));
+		must(r.status === 1 && r.stdout.includes(option) && r.stdout.includes('apps/web'), want, r);
+	}
+});
+
+test('A29: the pass that changes the mode starts each matched reviewer', () => {
+	const want = 'the pass that changes the mode starts each matched reviewer';
+	const bug = plan({
+		mode: 'quick',
+		kind: 'bug',
+		extra: '## Root cause\nCause: the value is wrong\nEvidence: a.ts:1',
+	});
+	const p = begin({ plan: bug, config: MANY_ROUNDS });
+	const first = toReview(p);
+	must(names(first).map(BASE).join() === 'reviewer', want, first);
+	const one = text(first).match(DIFF);
+	must(one, want, first);
+	answer(p, first, onlyGeneral(BLOCKING));
+	writeFile(p.root, 'c.ts', 'export const other = 1;\n');
+	const second = fix(p, 'implementer-fix', 'b.ts');
+	must(names(second).map(BASE).sort().join() === 'reviewer,style', want, second);
+	const prompts = reviewerPrompts(second);
+	const reference = Object.values(runOf(p).reference)[0];
+	must(prompts.style.match(DIFF)?.[2] === reference, want, second);
+	must(prompts.reviewer.match(DIFF)?.[2] === one[3], want, second);
 });
 
 test('A25: 0.40.0', () => {

@@ -26,7 +26,7 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
 
 ## What the core provides
 
-- **Plan mode:** a `PreToolUse` hook on `ExitPlanMode` runs the plan check. The hook denies a plan that misses parts one time, with the problems and the template `templates/plan.md`.
+- **Plan mode:** a `PreToolUse` hook on `ExitPlanMode` runs the plan check. The hook denies a plan that misses parts one time, with the problems and the template `templates/plan.md`. A `UserPromptSubmit` hook names the workflow skill and the plan template one time for each session in plan mode.
 - **Sandbox:** with `"checks": { "sandbox": false }` in the config, the main session runs each `next` outside the sandbox, and no run asks about it.
 - **Agents:** `planner` (opus, read-only), `implementer` (sonnet), `reviewer`
   (sonnet), `documenter` (sonnet) and `curator` (sonnet, read-only). `next` runs the checks itself, and a script finds duplicate bodies and unused exports for the reviewer.

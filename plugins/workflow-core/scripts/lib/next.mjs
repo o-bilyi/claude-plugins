@@ -780,8 +780,10 @@ export async function decide(model, config, choice, words) {
 	delete run.ask;
 	if (DECIDED_ASKS.includes(kind)) {
 		const text = decideFindings(run, kind, choice, question, resume);
-		run.decisions = [...(run.decisions ?? []), { item: run.item ?? null, kind, text, words }];
+		const entry = { item: run.item ?? null, kind, choice, text, words };
+		run.decisions = [...(run.decisions ?? []), entry];
 	}
+	if (kind === 'preflight') run.dirtyWords = words;
 	if (kind === 'environment' && choice === 'continue' && config.checks?.sandbox === undefined) {
 		run.sandboxOff = true;
 	}
