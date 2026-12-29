@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { runChecks } from './check.mjs';
 import { renderIndex } from './items.mjs';
-import { addSignal, lessonsFor } from './lessons.mjs';
+import { addSignal } from './lessons.mjs';
 import {
 	addLine,
 	ask,
@@ -12,6 +12,7 @@ import {
 	implementerName,
 	inItems,
 	itemRecord,
+	lessonLines,
 	promptBase,
 	repoLines,
 	resetShown,
@@ -25,7 +26,13 @@ import {
 	WC,
 } from './next-actions.mjs';
 import { answerLessons, answerSpec, startLearn, startSpec, toReport } from './next-close.mjs';
-import { findingLines, lastFindings, startLostReviewers, startReview } from './next-review.mjs';
+import {
+	findingLines,
+	openFindings,
+	sentToFix,
+	startLostReviewers,
+	startReview,
+} from './next-review.mjs';
 import {
 	alsoCheck,
 	criteria,
@@ -37,8 +44,7 @@ import {
 } from './plan.mjs';
 import { branchTicket, preflight } from './preflight.mjs';
 import { fill } from './prompts.mjs';
-import { redHolds, renderRed, runRed } from './red.mjs';
-import { snapshotTree } from './replay.mjs';
+import { holdsNow, redHolds, renderRed, runRed } from './red.mjs';
 import { reportFile } from './report.mjs';
 import {
 	addEvent,
@@ -53,7 +59,7 @@ import {
 	readPlan,
 	readRun,
 	recordReview,
-	snapshotRef,
+	snapshotRepos,
 	startItem,
 	writeRun,
 } from './runstate.mjs';
@@ -65,6 +71,9 @@ const SENT_TAGS = ['caused', 'unsure'];
 
 // The tags of failures that make the checks run again after the next change.
 const OPEN_TAGS = [...SENT_TAGS, 'environment'];
+
+// The questions whose answers the later review passes get.
+const DECIDED_ASKS = ['item', 'finding', 'review', 'round'];
 
 // The questions whose answers are signals: the user corrects the work of the agents.
 const USER_ASKS = ['plan', 'test', 'finding', 'cause', 'review', 'round'];
@@ -96,7 +105,7 @@ function criteriaHold(c, run) {
 	const tested = listed.filter(
 		x => (x.expect || x.holds) && (!item || item.criteria.includes(x.id))
 	);
-	return tested.length > 0 && tested.every(x => x.holds);
+	return tested.length > 0 && tested.every(x => holdsNow(x, run));
 }
 
 // The checks run outside the sandbox: the config says so, or the user chose it at an environment ask.
@@ -126,12 +135,6 @@ const sandboxNotes = (config, run) =>
 				: `\n\nThe tests of \`${unit}\` cannot load in the sandbox (${reason}). Run \`red\` and the tests of \`${unit}\` with the sandbox off.`
 		)
 		.join('');
-
-// The lessons of the unit of the item (of the Tests first unit, or the first unit without items).
-function lessonLines(c, item) {
-	const unit = item?.unit ?? testsFirst(c.plan)?.unit ?? Object.keys(c.model.units)[0];
-	return lessonsFor(c.model.root, unit).join(' ') || 'none';
-}
 
 function implementerPrompt(c, run) {
 	const item = currentItem(c, run);
@@ -301,7 +304,8 @@ const redQuestion = red =>
 
 // Runs `red` in a tests-first run. Returns the action of an ask or a fix round, or null when the tests
 // are as they must be. In the stage `tests`, a red with only `free` problems goes back to the same
-// implementer with no round, two times for each item.
+// implementer with no round, two times for each item. A red with only failing (holds) tests goes back one
+// time, then asks the user.
 async function redGate(c, why, stage, testsPassed = []) {
 	const red = await runRed(c.model, c.dir, c.plan, {
 		item: currentItem(c, readRun(c.dir)),
@@ -316,8 +320,8 @@ async function redGate(c, why, stage, testsPassed = []) {
 		return ask(c, current, 'red', redQuestion(red), 'the red check needs a decision of the user');
 	}
 	if (red.next !== 'fix') return null;
-	const free = red.criteria.filter(x => !x.ok).every(x => x.free);
-	if (stage === 'tests' && free && (current.freeTries ?? 0) < 2) {
+	const failed = red.criteria.filter(x => !x.ok && !x.free);
+	if (stage === 'tests' && !failed.length && (current.freeTries ?? 0) < 2) {
 		current.freeTries = (current.freeTries ?? 0) + 1;
 		return sendMessage(c, current, {
 			name: implementerName(current.item),
@@ -325,6 +329,26 @@ async function redGate(c, why, stage, testsPassed = []) {
 			why: 'no test ran or a test does not load: the implementer fixes the tests, with no round',
 			text: renderRed(red),
 		});
+	}
+	if (stage === 'tests' && failed.length && failed.every(x => x.holds)) {
+		if (!current.holdsTried) {
+			current.holdsTried = true;
+			return sendMessage(c, current, {
+				name: implementerName(current.item),
+				stage,
+				why: 'a (holds) test fails: the implementer checks its setup, with no round',
+				text: `${renderRed(red)}\n\nA (holds) test fails. If its setup is wrong, fix the test. If the setup is right, do not change the test: report it.`,
+			});
+		}
+		const ids = failed.map(x => x.id);
+		return ask(
+			c,
+			current,
+			'holds',
+			`These (holds) tests fail before the code: ${ids.join(', ')}. Is the (holds) mark wrong or right, or stop?\n${renderRed(red)}`,
+			'the plan says that the behavior exists, and its test fails: the user decides',
+			{ ids }
+		);
 	}
 	return round(c, current, renderRed(red), why, stage);
 }
@@ -352,8 +376,9 @@ async function afterTests(c, run) {
 		const gate = await redGate(c, 'the tests do not fail for the right reason', 'tests');
 		if (gate !== null) return gate;
 	}
-	const holds = criteriaHold(c, run);
-	return sendMessage(c, readRun(c.dir), {
+	const current = readRun(c.dir);
+	const holds = criteriaHold(c, current);
+	return sendMessage(c, current, {
 		name,
 		stage: 'task',
 		why: holds
@@ -452,12 +477,15 @@ function itemDone(c, run) {
 	}
 	const item = itemRecord(run);
 	const [following] = open;
-	const found = lastFindings(run);
-	if (!found.length) {
-		addEvent(run, 'item', `${item.id} clean: go on`);
+	const found = openFindings(run);
+	// The fix of the findings is offered one time for each item.
+	if (!found.length || item.offered) {
+		const state = found.length ? `has ${found.length} open finding(s) for the report` : 'clean';
+		addEvent(run, 'item', `${item.id} ${state}: go on`);
 		writeRun(c.dir, run);
 		return proceed(c, readRun(c.dir));
 	}
+	item.offered = true;
 	return ask(
 		c,
 		run,
@@ -476,15 +504,20 @@ function afterReview(c, run) {
 	const found = run.reviewers.flatMap(name =>
 		run.results[name].findings.map(f => ({ ...f, reviewer: name, id: `${name} ${f.id}` }))
 	);
+	// A duplicate that the user skipped does not block again. Its key has no line number: a line can move.
+	const skipped = (run.findings ?? []).filter(f => f.skipped).map(f => f.key);
 	found.push(
-		...(run.facts?.duplicates ?? []).map((d, n) => ({
-			reviewer: 'script',
-			id: `script D${n + 1}`,
-			severity: 'blocking',
-			category: 'reuse',
-			path: d.path,
-			summary: `${d.name} (line ${d.line}) has the same body as ${d.other}; use that code`,
-		}))
+		...(run.facts?.duplicates ?? [])
+			.map((d, n) => ({
+				reviewer: 'script',
+				id: `script D${n + 1}`,
+				severity: 'blocking',
+				category: 'reuse',
+				path: d.path,
+				summary: `${d.name} (line ${d.line}) has the same body as ${d.other}; use that code`,
+				key: `${d.path} ${d.name} ${d.other.replace(/:\d+$/, '')}`,
+			}))
+			.filter(d => !skipped.includes(d.key))
 	);
 	const result = recordReview(c.dir, found, roundLimit(c, run));
 	const current = readRun(c.dir);
@@ -533,12 +566,7 @@ async function runPreflight(c) {
 	advancePhase(c.dir, 'implement');
 	const current = readRun(c.dir);
 	current.dirty = Object.values(result.repos).flatMap(repo => repo.dirty);
-	current.reference = Object.fromEntries(
-		Object.entries(c.model.repos).map(([key, repo]) => [
-			key,
-			snapshotTree(repo.path, snapshotRef(current, 'preflight')),
-		])
-	);
+	current.reference = snapshotRepos(c.model, current, 'preflight');
 	const noTicket = Object.entries(result.repos).filter(([, r]) => r.ticketChecked && !r.ticket);
 	const problems = [
 		...(current.dirty.length ? [`There are dirty files: ${current.dirty.join(', ')}.`] : []),
@@ -586,6 +614,8 @@ async function startFirst(c, run) {
 // `ITEM:` block. `item --set` ends the stage.
 function startReplan(c, run) {
 	const item = itemRecord(run);
+	// `red` compares with the work tree before the replan: the done steps of the item are in it.
+	if (!run.replan.started) item.replanStart = snapshotRepos(c.model, run, 'replan');
 	run.replan.started = true;
 	return sendAgent(c, run, {
 		agent: 'planner',
@@ -707,6 +737,25 @@ export async function next(model, config, { fresh = false } = {}) {
 	return proceed(context(model, config, dir), run, fresh);
 }
 
+// What the user decided on: the lines of the findings, and for a `finding` question also the reason.
+// "continue" at a `finding` question skips the named findings: they are no longer at the fix.
+function decideFindings(run, kind, choice, question, resume) {
+	if (kind === 'item') return findingLines(openFindings(run));
+	if (kind !== 'finding') return resume.text;
+	const reason = question.split('\n').slice(1).join('\n');
+	// The IDs start again in each pass, so a pass number after the ID must match.
+	const named = sentToFix(run).filter(f =>
+		new RegExp(`(?<![\\w-])${f.id}\\b(?! \\(pass (?!${f.pass}\\)))`).test(reason)
+	);
+	if (choice === 'continue') {
+		for (const finding of named) {
+			finding.skipped = true;
+			delete finding.sent;
+		}
+	}
+	return `${reason}\n${findingLines(named)}`;
+}
+
 // The user answers the open question. Every choice leaves a note with the words of the user.
 export async function decide(model, config, choice, words) {
 	resetShown();
@@ -729,6 +778,12 @@ export async function decide(model, config, choice, words) {
 	const c = context(model, config, dir);
 	const { kind, resume, question } = run.ask;
 	delete run.ask;
+	if (DECIDED_ASKS.includes(kind)) {
+		const text = decideFindings(run, kind, choice, question, resume);
+		const entry = { item: run.item ?? null, kind, choice, text, words };
+		run.decisions = [...(run.decisions ?? []), entry];
+	}
+	if (kind === 'preflight') run.dirtyWords = words;
 	if (kind === 'environment' && choice === 'continue' && config.checks?.sandbox === undefined) {
 		run.sandboxOff = true;
 	}
@@ -750,12 +805,27 @@ export async function decide(model, config, choice, words) {
 		item.state = 'current';
 		run.extraRounds = (run.extraRounds ?? 0) + 1;
 		run.phase = 'review';
+		const found = openFindings(run);
+		for (const finding of found) finding.sent = true;
 		writeRun(dir, run);
-		const text = `${findingLines(lastFindings(run))}\n\nUser decision: ${words}`;
+		const text = `${findingLines(found)}\n\nUser decision: ${words}`;
 		return round(c, run, text, 'the user chose to fix the findings of the item', 'fix');
 	}
 	if (kind === 'spec') return answerSpec(c, run, words);
 	if (kind === 'lessons') return answerLessons(c, run, words);
+	if (kind === 'holds') {
+		if (choice === 'continue') {
+			run.notHolds = [...(run.notHolds ?? []), ...resume.ids];
+			writeRun(dir, run);
+			return proceed(c, run);
+		}
+		return sendMessage(c, run, {
+			name: implementerName(run.item),
+			stage: run.stage,
+			why: 'the user keeps the (holds) mark: the implementer fixes the test or the code of its setup',
+			text: `User decision: the (holds) mark is right. ${words}`,
+		});
+	}
 	if (resume) {
 		run.extraRounds = (run.extraRounds ?? 0) + 1;
 		writeRun(dir, run);

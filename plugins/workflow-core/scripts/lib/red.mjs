@@ -46,6 +46,18 @@ function failureText(output, id) {
 
 export const pathOf = entry => entry.slice(entry.indexOf(' ') + 1);
 
+// The repo-relative paths of the test entries that are in the repo.
+const repoFiles = (model, repo, entries) =>
+	[...new Set(entries.map(e => relative(repo.path, join(model.root, pathOf(e)))))].filter(
+		f => !f.startsWith('..')
+	);
+
+// Whether a criterion is true before the code: its (holds) mark, unless the user said that the mark is
+// wrong, or an earlier step of the run (`earlier`: the IDs that the red call recorded).
+export const holdsNow = (criterion, run, earlier = run.red?.holds) =>
+	(criterion.holds && !run.notHolds?.includes(criterion.id)) ||
+	Boolean(earlier?.includes(criterion.id));
+
 // The touched test files as `<sha> <path>` entries, and the paths of the other touched files.
 function snapshot(model) {
 	const tests = [];
@@ -96,6 +108,7 @@ function asker(dir, run) {
 	};
 }
 
+const EARLIER = 'holds: an earlier step of this run made it true';
 const NO_TEST = 'no test ran: the filter of the command matches no test';
 const noTest = result => (result.count === 0 ? NO_TEST : null);
 
@@ -181,6 +194,27 @@ async function runCopy(model, unit, commit, files, items, batch) {
 	}
 }
 
+// The IDs of the tests that pass before the code because an earlier step of this run made them true. Each
+// passes on the start of the item (on the snapshot before the replan, for a replanned item) and fails on
+// the start of the run. Both copies have the current test files.
+async function earlierWork(model, unit, run, tests, items, batch) {
+	const record = run.items?.find(i => i.id === run.item);
+	const commits = [(record?.replanStart ?? record?.start)?.[unit.repo], run.reference?.[unit.repo]];
+	if (!items.length || !commits.every(Boolean)) return [];
+	const files = repoFiles(model, model.repos[unit.repo], tests);
+	const copies = [];
+	for (const commit of commits) {
+		copies.push(await runCopy(model, unit, commit, files, items, batch));
+	}
+	if (copies.some(copy => !copy.results || copy.results.environment)) return [];
+	return items
+		.filter((_, n) => {
+			const [before, start] = copies.map(copy => copy.results[n]);
+			return before.passed && !noTest(before) && !start.passed;
+		})
+		.map(item => item.id);
+}
+
 // The green check of a red state (`state`: the kept hashes and snapshot commit of the red call). The
 // tests of `items` run in a copy of the red state first: each must still fail there, with its Expect
 // text, and each (holds) test must pass. The copy runs only when a test file differs from the red
@@ -194,11 +228,7 @@ async function replayCheck(model, unit, state, items, nowTests, ask, batch, test
 	// `changed` has the test files that changed or are gone; `added` has the new ones.
 	const added = nowTests.some(entry => !state.files.includes(entry));
 	const differs = changed.length > 0 || added;
-	const files = [
-		...new Set(
-			[...state.files, ...nowTests].map(e => relative(repo.path, join(model.root, pathOf(e))))
-		),
-	].filter(f => !f.startsWith('..'));
+	const files = repoFiles(model, repo, [...state.files, ...nowTests]);
 	const stop = reason => {
 		state.changed = changed.length ? changed : state.files.map(pathOf);
 		const diff =
@@ -281,7 +311,7 @@ function redProblem(criterion, result) {
 	if (criterion.holds) return result.passed ? null : 'a (holds) test fails before the code';
 	if (result.passed) return 'the test passes before the code: it must fail';
 	if (result.loadError)
-		return 'the test fails with a load error: it does not reach the code under test';
+		return 'the test fails with a load error: it does not reach the code under test: add a stub with the real exports, or import an existing entry point';
 	if (!result.expectMet && result.count === null) {
 		return `the output does not contain the Expect text: ${criterion.expect}`;
 	}
@@ -292,9 +322,11 @@ function redProblem(criterion, result) {
 const redNote = (item, result) =>
 	item.holds
 		? 'holds'
-		: result.expectMet
-			? 'fails with the Expect text'
-			: `fails (warning: the failure does not contain the Expect text: ${item.expect})`;
+		: !item.expect
+			? 'fails'
+			: result.expectMet
+				? 'fails with the Expect text'
+				: `fails (warning: the failure does not contain the Expect text: ${item.expect})`;
 
 // Runs the Tests first command once for each criterion of the plan, or of `item` (`{ criteria, unit,
 // command }` of an item; its unit and command replace those of the Tests first part). The first call
@@ -329,16 +361,17 @@ export async function runRed(
 		runner && files.length
 			? { runner, template: command, files, outFile: join(dir, 'red-batch.json') }
 			: null;
+	const replay = Boolean(run.red) && run.stage !== 'tests';
 	const items = listed
 		.filter(c => (c.expect || c.holds) && (!item || item.criteria.includes(c.id)))
 		.map(c => ({
 			id: c.id,
 			command: withSpecs(command.replaceAll('{id}', c.id), files),
 			expect: c.expect,
-			holds: c.holds,
+			holds: holdsNow(c, run, replay ? run.red.holds : []),
 		}));
 
-	if (run.red && run.stage !== 'tests') {
+	if (replay) {
 		const check = await replayCheck(
 			model,
 			unit,
@@ -374,15 +407,23 @@ export async function runRed(
 	if (results.environment) {
 		return ask('environment', results.environment, { output: results.output, unit: unit.name });
 	}
+	const early =
+		run.stage === 'tests'
+			? items.filter((item, n) => !item.holds && results[n].passed && !noTest(results[n]))
+			: [];
+	const holds = await earlierWork(model, unit, run, now.tests, early, batch);
 	const criteria = items.map((item, n) => {
-		const problem = redProblem(item, results[n]);
-		const note = problem ?? redNote(item, results[n]);
+		const earlier = holds.includes(item.id);
+		const problem = earlier ? null : redProblem(item, results[n]);
+		const note = earlier ? EARLIER : (problem ?? redNote(item, results[n]));
 		const free = Boolean(problem) && (problem === NO_TEST || results[n].loadError);
-		return { id: item.id, ok: !problem, note, output: problem ? results[n].output : '', free };
+		const output = problem ? results[n].output : '';
+		return { id: item.id, ok: !problem, note, output, free, holds: item.holds };
 	});
 	if (!criteria.every(c => c.ok)) {
-		const failed = criteria.filter(c => !c.ok).map(c => `${c.id}: ${c.note}`);
-		addSignal(run, 'test', `red: ${failed.join('; ')}`);
+		// A free problem is not a mistake that a lesson can prevent.
+		const failed = criteria.filter(c => !c.ok && !c.free).map(c => `${c.id}: ${c.note}`);
+		if (failed.length) addSignal(run, 'test', `red: ${failed.join('; ')}`);
 		writeRun(dir, run);
 		return { status: 'not-red', next: 'fix', ok: false, criteria, other: now.other };
 	}
@@ -394,6 +435,7 @@ export async function runRed(
 		commit: snapshotTree(model.repos[unit.repo].path, snapshotRef(run, 'red')),
 		other: now.other,
 		criteria: criteria.map(({ id, note }) => ({ id, note })),
+		...(holds.length && { holds }),
 	};
 	addEvent(run, 'red', 'red');
 	writeRun(dir, run);

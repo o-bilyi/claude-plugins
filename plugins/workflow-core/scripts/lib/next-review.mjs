@@ -1,14 +1,24 @@
+import { join, relative } from 'node:path';
 import { agentModel } from './config.mjs';
 import { coverageReport } from './coverage.mjs';
 import { duplicates, unusedExports } from './duplicates.mjs';
-import { currentItem, itemRecord, promptLine, showAgents, WC } from './next-actions.mjs';
+import {
+	currentItem,
+	itemRecord,
+	lessonLines,
+	promptLine,
+	showAgents,
+	WC,
+} from './next-actions.mjs';
 import { fill } from './prompts.mjs';
+import { changedSince } from './replay.mjs';
 import {
 	addEvent,
 	itemFile,
 	outerName,
 	planPath,
 	readRun,
+	snapshotRepos,
 	switchMode,
 	writeRun,
 } from './runstate.mjs';
@@ -42,22 +52,102 @@ function renderFacts({ duplicates: dups, unusedExports: unused, testFolders = []
 	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export and each new test folder.\n${lines.join('\n')}`;
 }
 
-// What the reviewer reads first: the plan, or in an item run the item file and the diff since the start
-// of the item.
-function reviewRead(c, run) {
-	const item = itemRecord(run);
-	if (!item) {
-		return `The plan file is \`${planPath(c.dir)}\`. Read it first: it is the plan of the run.`;
-	}
-	const diffs = Object.entries(item.start ?? {})
-		.filter(([, sha]) => sha)
-		.map(([key, sha]) => `- \`git -C ${c.model.repos[key].path} diff ${sha}\``);
+// The diff from the preflight snapshot does not show what was dirty before the run. The snapshot has
+// these changes, and its parent is the `HEAD` of that time.
+function dirtyLines(c, run) {
+	if (!run.dirty?.length) return [];
 	return [
-		`The item file is \`${itemFile(c.dir, item)}\`. Read it first: it is the item that you review.`,
+		`These files were dirty before the run: ${run.dirty.join(', ')}. The diff above does not have their earlier changes.`,
+		`The words of the user on these files: ${run.dirtyWords || 'none'}`,
+		'Review these changes too, unless the words of the user exclude them:',
+		...Object.entries(c.model.repos)
+			.filter(([key]) => run.reference?.[key])
+			.map(([key, repo]) => `- \`git -C ${repo.path} show ${run.reference[key]}\``),
+	];
+}
+
+// What the reviewer reads first: the plan or the item file, and the diff from the commits `from` to the
+// commits `to`. A later pass has only the diff of the fix. Without the commits, the plan is all, or in an
+// item run the diff since the start of the item. The first pass of a run with no items also gets the files
+// that were dirty before the run.
+function reviewRead(c, run, { from, to, later, complete }) {
+	const item = itemRecord(run);
+	const head = item
+		? `The item file is \`${itemFile(c.dir, item)}\`. Read it first: it is the item that you review.`
+		: `The plan file is \`${planPath(c.dir)}\`. Read it first: it is the plan of the run.`;
+	const diff = (key, range) => `- \`git -C ${c.model.repos[key].path} diff ${range}\``;
+	if (complete) {
+		const scopeLine = item ? 'Review the change of this item only. Its diff:' : 'The diff:';
+		return [
+			head,
+			later
+				? 'This is a later pass: review only the fix and what it affects. The diff of the fix:'
+				: scopeLine,
+			...Object.keys(c.model.repos).map(key => diff(key, `${from[key]} ${to[key]}`)),
+			...(item || later ? [] : dirtyLines(c, run)),
+		].join('\n');
+	}
+	if (!item) return [head, ...(later ? [] : dirtyLines(c, run))].join('\n');
+	return [
+		head,
 		'Review the change of this item only: the diff since the start of the item. A new file is not in that diff: find it with `git status --short`.',
-		...diffs,
+		...Object.entries(item.start ?? {})
+			.filter(([, sha]) => sha)
+			.map(([key, sha]) => diff(key, sha)),
 	].join('\n');
 }
+
+// The commits of this pass, and the ones that it starts from: the last pass of the item, else the start
+// of the item (of the run, in a run with no items). `fix` lists the files of a later pass, and `first`
+// has the commits of a first pass.
+function reviewCommits(c, run) {
+	const to = snapshotRepos(c.model, run, 'review');
+	const later = Boolean(run.reviewed) && run.reviewed.item === run.item;
+	const start = itemRecord(run)?.start ?? run.reference;
+	const from = later ? run.reviewed.commits : start;
+	const completeFrom = commits =>
+		Object.keys(c.model.repos).every(key => commits?.[key] && to[key]);
+	const complete = completeFrom(from);
+	const fix =
+		later && complete
+			? Object.entries(c.model.repos).flatMap(([key, repo]) =>
+					changedSince(repo.path, from[key]).map(f => relative(c.model.root, join(repo.path, f)))
+				)
+			: null;
+	const first = { from: start, to, later: false, complete: completeFrom(start) };
+	return { from, to, later, complete, fix, first };
+}
+
+// The findings of the last pass of the item that went to the fix, without the ones that the user skipped.
+export const sentToFix = run =>
+	(run.findings ?? []).filter(
+		f =>
+			f.item === (run.item ?? null) &&
+			!f.replaced &&
+			!f.skipped &&
+			(f.severity === 'blocking' || f.sent)
+	);
+
+// The should-fix findings of the item that are still open.
+export const openFindings = run =>
+	(run.findings ?? []).filter(
+		f => f.item === (run.item ?? null) && f.severity === 'should-fix' && !f.replaced
+	);
+
+export const findingLines = found =>
+	found.map(f => `- ${f.id} [${f.category}] ${f.path} — ${f.summary} (pass ${f.pass})`).join('\n');
+
+const decisionLines = run =>
+	(run.decisions ?? [])
+		.filter(d => d.item === (run.item ?? null))
+		.map(d => {
+			const skipped = d.choice === 'continue' && ['finding', 'item'].includes(d.kind);
+			const fate = skipped
+				? 'The user skipped these findings.'
+				: 'The user sent these findings to the fix. Report each one again when the fix did not solve it.';
+			return `${fate}\nThe words of the user: ${d.words || 'none'}\n${d.text}`;
+		})
+		.join('\n');
 
 // The reviewers of the pass: `reviewer`, and in full mode each matched reviewer of the config. A name
 // that repeats gets a number, so that `result` can tell the agents apart.
@@ -66,10 +156,9 @@ function reviewerBlocks(c, run) {
 	const found = scope(c.model, changed, c.plan, { mode: run.mode });
 	if (found.quickExceeded) switchMode(c.dir, 'full');
 	const current = readRun(c.dir);
-	const agents = [
-		'workflow-core:reviewer',
-		...(current.mode === 'full' ? matchedReviewers(c.model, c.config).map(r => r.agent) : []),
-	];
+	const matched = files =>
+		current.mode === 'full' ? matchedReviewers(c.model, c.config, files).map(r => r.agent) : [];
+	const agents = ['workflow-core:reviewer', ...matched(changed.files)];
 	const names = [];
 	for (const agent of agents) {
 		const base = agent.slice(agent.lastIndexOf(':') + 1);
@@ -77,27 +166,45 @@ function reviewerBlocks(c, run) {
 		for (let n = 2; names.includes(name); n++) name = `${base}-${n}`;
 		names.push(name);
 	}
+	const commits = reviewCommits(c, current);
+	const sent = sentToFix(current);
+	// In the pass that changes the mode, each project reviewer reads the change for the first time.
+	const switched = found.quickExceeded && commits.later;
+	// A later pass keeps the general reviewer, and the reviewers that the fix concerns.
+	const fixed = !switched && commits.fix && matched(commits.fix);
+	const kept = agents
+		.map((agent, n) => ({ agent, name: names[n] }))
+		.filter(
+			({ agent, name }, n) =>
+				!fixed || n === 0 || fixed.includes(agent) || sent.some(f => f.reviewer === name)
+		);
 	const preExisting = preExistingLines(current);
 	const facts = {
 		duplicates: duplicates(c.model, changed),
 		unusedExports: unusedExports(c.model, changed),
 		testFolders: newTestFolders(c.model, changed, 'HEAD'),
 	};
-	const blocks = agents.map((agent, n) => ({
-		name: names[n],
+	const read = reviewRead(c, current, commits);
+	const projectRead = switched ? reviewRead(c, current, commits.first) : read;
+	const blocks = kept.map(({ agent, name }) => ({
+		name,
 		text: [
 			`AGENT: ${agent}`,
-			`NAME: ${outerName(current, names[n], 1)}`,
+			`NAME: ${outerName(current, name, 1)}`,
 			...(agentModel(c.config, agent) ? [`MODEL: ${agentModel(c.config, agent)}`] : []),
 			'PROMPT:',
 			promptLine(
 				c,
 				current,
-				names[n],
+				name,
 				fill('reviewer', {
-					name: outerName(current, names[n], 1),
+					name: outerName(current, name, 1),
 					wc: WC,
-					read: reviewRead(c, current),
+					read: agent === agents[0] ? read : projectRead,
+					sent: findingLines(sent) || 'none',
+					open: findingLines(openFindings(current).filter(f => !f.sent)) || 'none',
+					decisions: decisionLines(current) || 'none',
+					lessons: lessonLines(c, currentItem(c, current)),
 					scopeReport: renderScope(found),
 					coverageReport: coverageReport(
 						c.model,
@@ -108,17 +215,24 @@ function reviewerBlocks(c, run) {
 					facts: renderFacts(facts),
 					preExisting: preExisting.length ? preExisting.join('\n') : 'none',
 				}),
-				outerName(current, names[n], 1)
+				outerName(current, name, 1)
 			),
 		].join('\n'),
 	}));
-	return { current, names, blocks, facts };
+	return {
+		current,
+		names: kept.map(k => k.name),
+		blocks,
+		facts,
+		reviewed: { item: current.item, commits: commits.to },
+	};
 }
 
 export function startReview(c, run) {
-	const { current, names, blocks, facts } = reviewerBlocks(c, run);
+	const { current, names, blocks, facts, reviewed } = reviewerBlocks(c, run);
 	Object.assign(current, {
 		facts,
+		reviewed,
 		stage: 'review',
 		awaiting: names,
 		reviewers: names,
@@ -138,8 +252,3 @@ export function startLostReviewers(c, run) {
 	writeRun(c.dir, run);
 	return showAgents(lost, 'an agent is lost: a new agent gets its start prompt');
 }
-
-export const lastFindings = run => (run.findings ?? []).filter(f => f.pass === run.pass);
-
-export const findingLines = found =>
-	found.map(f => `- ${f.id} [${f.category}] ${f.path} — ${f.summary}`).join('\n');

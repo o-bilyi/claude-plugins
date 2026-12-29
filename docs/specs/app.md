@@ -109,31 +109,37 @@ Run: 00fd3f28, 2026-12-18
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A3: the template has all plan parts"
 Run: 00fd3f28, 2026-12-18
+From: "On the second pass of the item, `<from>` is the `<to>` of the first pass. The prompt says to review only the fix, and lists the findings that went to the fix with their pass number. The first pass of the next item starts from its item start."
 
 ### S23 A config with `"checks": { "sandbox": false }` loads, and `get checks.sandbox` prints `false`. `"checks": { "sandbox": "no" }` exits 2 with `checks.sandbox must be a boolean`.
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A4: checks.sandbox must be a boolean"
 Run: 00fd3f28, 2026-12-18
+From: "The config has the reviewer `acme:style` with the path `a.ts`. A fix that changes only `b.ts` starts only `reviewer`. A fix that changes `a.ts` starts both. If `acme:style` had a finding that went to the fix, both start."
 
 ### S24 With `checks.sandbox: false`, the first `next` output of a run has a `SANDBOX:` line, and the second output has none. The implementer prompt after an environment failure of `red` has no "with the sandbox off".
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A5: the first next output has a SANDBOX line, and the second has none"
 Run: 00fd3f28, 2026-12-18
+From: "The user answers `fix` at the item ask, and the second pass gives a new should-fix finding. `next` starts I2 with no ask, and the events name the finding count."
 
 ### S25 With no key, the user answers "continue" to an `environment` ask. `run.sandboxOff` is true, and the next output has `"checks": { "sandbox": false }` and the word "agrees".
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A6: continue sets sandboxOff and offers the config line"
 Run: 00fd3f28, 2026-12-18
+From: "The report lists a should-fix finding that the user skipped, and one that a later pass left open. It does not list a finding that went to the fix and did not come back."
 
 ### S26 With no key and an `env` signal in the last metrics line, `doctor` prints `no checks.sandbox key`. With the key set, it prints no such line. `commands/init.md` has the sandbox question and its reason.
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A7: doctor prints no checks.sandbox key, init has the question"
 Run: 00fd3f28, 2026-12-18
+From: "The prompt of `reviewer` and the prompt of `acme:style` both have the rule with "lost data" and "never should-fix"."
 
 ### S27 A plan line ``Files: `src/missing.js`, `db/20261217-create-x.js` `` with no file on disk gives the problem `` `src/missing.js` does not exist ``. A line with "(new)" outside the backticks still marks its paths as new.
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A8: a missing path on a line with create in a file name does not exist"
 Run: 00fd3f28, 2026-12-18
+From: "The user skips the finding `script D1`. The next pass with the same duplicate has no blocking finding."
 
 ### S28 An item with a step file `src/gone.js` that does not exist and is not in the diff gives `ACTION: ask` with the `plan` kind. The question names `src/gone.js`, and the round of the item does not change.
 
@@ -159,38 +165,115 @@ Run: 00fd3f28, 2026-12-18
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A13: the Size estimate part needs a line count"
 Run: 00fd3f28, 2026-12-18
+From: "A replanned item has a done step that makes a criterion true. `red` accepts it with the same note."
 
 ### S33 A tester result with 397 pre-existing failures in the check `lint` of the unit `ui` gives a `Tests:` point with `397 pre-existing (ui lint: 397)`.
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A14: the Tests point names the checks of the pre-existing failures"
 Run: 00fd3f28, 2026-12-18
+From: "A test that also passes on the code from the run start gives `not-red`. A test that passes only because of code from the stage `tests` also gives `not-red`."
 
 ### S34 The tester gives 300 environment failures of one unit, check and reason. The `environment` ask has one grouped line with `300 specs`, and the output has fewer than 5000 characters.
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A15: the environment ask has one grouped line"
 Run: 00fd3f28, 2026-12-18
+From: "A `(holds)` test fails with an assertion. The first time, `next` sends a message, and the round does not change. The second time, `next` asks with the kind `holds`, and the question names the criterion."
 
 ### S35 An item whose criteria are all `(holds)` gives a message to write the code without "fail as they must". The `why` says that the criteria hold before the change.
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A16: the message does not say that the tests fail"
 Run: 00fd3f28, 2026-12-18
+From: "At that ask, `continue` makes `red` accept the failing test, and the implementer gets the message to write the code. `keep` sends the words of the user to the implementer."
 
 ### S36 A changed test file is in a folder with no tracked test file at the reference. Its unit has tests in another folder. The facts have a line with the file and that folder. A test file beside the existing tests gives no line.
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A17: the facts name the new test folder"
 Run: 00fd3f28, 2026-12-18
+From: "The load error text of `red` has "add a stub with the real exports". `planner.md` and `implementer.md` have the rules of S10."
 
 ### S37 The spec ask and `README.md` have the sentence that the spec file lists the behaviors that the tests of past runs prove. The STE prose check passes for the README part.
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A18: the spec ask explains the spec file"
 Run: 00fd3f28, 2026-12-18
+From: "For the unit `web` in `apps/web`, the plan check fails on `pnpm --dir apps/web test {id}` and on the path `apps/web/tests/a.test.ts` in a command. The path `tests/a.test.ts` passes."
 
 ### S38 `skills/feature-workflow/SKILL.md` has the `state request` rule for a change while an agent runs, the rule against invented Interview lines, and the `SANDBOX:` rule. The STE prose check passes.
 
 Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A19: the skill has the request rule"
 Run: 00fd3f28, 2026-12-18
+From: "The bare name `_layout.tsx` on a `Files:` line fails when the tracked file is `app/_layout.tsx`. A bare name at the project root passes, and a bare name marked "(new)" passes."
 
-### S39 `plugin.json`, `marketplace.json` and the first changelog heading have the version 0.39.0.
+### S40 The implementer ends with `Stop: wrong finding — reviewer B1 — …`, and the user answers "continue" with "skip it, by design". The next reviewer prompt has the line of B1, the words "skip it, by design" and the words "new evidence".
 
-Test: plugins/workflow-core/tests/v0390-fixes.test.mjs › "A20: 0.39.0"
-Run: 00fd3f28, 2026-12-18
+Test: plugins/workflow-core/tests/close-report.test.mjs › "test('A1 one fails', () => {});"
+Run: 288658b3, 2026-12-29
+
+### S41 On the first pass of an item, the prompt has `git -C <repo> diff <from> <to>` with two commits. That diff shows a new untracked file as added. A file that was untracked before the item is not shown as deleted.
+
+Test: plugins/workflow-core/tests/close-report.test.mjs › "test('A2 bang fails', () => {});"
+Run: 288658b3, 2026-12-29
+
+### S42 The lessons file has lines for `[all]`, `[app]` and `[web]`. The reviewer prompt of a run in the unit `app` has the first two, and not the third.
+
+Test: plugins/workflow-core/tests/close-report.test.mjs › "A9 the report shows the spec and the lessons, and the scope counts them as planned"
+Run: 288658b3, 2026-12-29
+
+### S43 The `curator-learn` prompt has the text of each lesson, and the list of what the plugin handles.
+
+Test: plugins/workflow-core/tests/close-report.test.mjs › "A10 the implementer prompt has the lessons of its unit and of all"
+Run: 288658b3, 2026-12-29
+
+### S44 A `red` call with only load errors or "no test ran" adds no signal. A call with a test that passes early, and that no earlier step explains, adds one `test` signal.
+
+Test: plugins/workflow-core/tests/close-report.test.mjs › "A11 the planner and the learn skill read the specs and the lessons"
+Run: 288658b3, 2026-12-29
+
+### S45 I1 makes a criterion of I2 true. `red` of I2 accepts it with the note "an earlier step", and the final `red` is green.
+
+Test: plugins/workflow-core/tests/close-report.test.mjs › "A12 the plugin version, the marketplace entry and the first changelog heading are equal"
+Run: 288658b3, 2026-12-29
+
+### S46 A transcript has a `queued_command` attachment with an old time after the first prompt. `agentUsage` gives the active seconds of the two turns, and not a negative number.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A21: a queued command does not change the active time"
+Run: 288658b3, 2026-12-29
+
+### S47 The Interview has "After the size estimate grew to 1,400 lines, the user split 3b" and the next line has "3b". With a Size estimate part of "About 1,165 handwritten lines", `estimateOf` gives 1165.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A22: the estimate comes from the Size estimate part"
+Run: 288658b3, 2026-12-29
+
+### S48 `writeSpec` writes a blank line after each `### S1` heading. `parseSpec` reads the same entries again, also from a file with no blank line.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A23: a blank line follows each spec heading"
+Run: 288658b3, 2026-12-29
+
+### S49 The hook gets a prompt with `permission_mode: "plan"`. It prints a context with `workflow-core:feature-workflow`. The second prompt of the same session, another mode, no mode and a project with no config give no output.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A24: the hook names the skill in plan mode, one time for each session"
+Run: 288658b3, 2026-12-29
+
+### S50 `plugin.json`, `marketplace.json` and the first changelog heading have the version 0.40.0. The changelog names the URL path rule.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A25: 0.40.0"
+Run: 288658b3, 2026-12-29
+
+### S51 The run has no items. The file `old.txt` is new before the run, and the user answers the preflight question with "yes, part of the task". The first `reviewer` prompt names `old.txt` and has these words. The `git show` command of the prompt lists `old.txt`. In a run with no dirty files, the prompt has no such block.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A26: the first pass names the dirty files of the task"
+Run: 03c60a95, 2026-12-29
+
+### S52 The user answers "continue" at a `finding` question. The next `reviewer` prompt has "The user skipped these findings". In a second run, the user answers "continue" with "go on" at a `review` question. The next `reviewer` prompt has "The user sent these findings to the fix", and not the skip text.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A27: the prompt tells a skip from a fix"
+Run: 03c60a95, 2026-12-29
+
+### S53 In a unit with `dir: '.'`, the plan check accepts `pnpm -C tools/x test {id}`. In the unit `web` in `apps/web`, it accepts `pnpm -C ../shared test {id}`. It refuses `pnpm --dir apps/web test {id}`, `pnpm --dir=apps/web test {id}` and `pnpm -C ./apps/web test {id}`.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A28: the plan check refuses only the unit folder"
+Run: 03c60a95, 2026-12-29
+
+### S54 A quick run has the reviewer `acme:style` with the path `a.ts`. The first pass changes `a.ts` and starts only `reviewer`. The fix changes only `b.ts` and `c.ts`, so the run has four files and changes to full mode. The second pass starts `reviewer` and `style`. The diff of `style` starts from `run.reference`. The diff of `reviewer` starts from the last commit of the first pass.
+
+Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A29: the pass that changes the mode starts each matched reviewer"
+Run: 03c60a95, 2026-12-29

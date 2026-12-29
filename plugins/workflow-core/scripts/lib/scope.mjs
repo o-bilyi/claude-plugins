@@ -214,9 +214,8 @@ function blobStat(repo, file, from) {
 	};
 }
 
-// The reviewers of the config that have a touched file in their paths.
-export function matchedReviewers(model, config) {
-	const { files } = touched(model, {});
+// The reviewers of the config that have one of the files (relative to the project root) in their paths.
+export function matchedReviewers(model, config, files) {
 	return config.reviewers.filter(
 		r =>
 			r.agent !== 'workflow-core:simplifier' &&

@@ -4,6 +4,30 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.40.0 - 2026-12-29
+
+### Added
+
+- The first review pass gets the diff between two snapshot commits. In a run with no items, the first pass also gets the files that were dirty before the run. A later pass gets only the diff of the fix. It also gets the findings that went to the fix, the open should-fix findings and the decisions of the user. Each decision has a mark: skip or fix. Only the reviewers that the fix concerns run again. In the pass that changes a quick run to full mode, each matched reviewer runs. Each project reviewer then gets the diff of the first pass.
+- The reviewer prompt has the lessons of the unit and the severity rule. A wrong result that a user can reach, lost data or a security hole is blocking.
+- The run offers the fix of should-fix findings one time for each item. The open ones stay in the report, with their pass number.
+- `red` accepts a test that passes early when an earlier step of the run made it true.
+- A failing `(holds)` test gets one free try, then the ask `holds`.
+- The plan check reads the `Command:` lines with their unit: `pnpm --dir` and `pnpm -C` fail only when they name the unit folder. A path that starts with the unit folder, and does not exist from inside the unit, fails too. The check also reports a bare file name on a `Files:` line.
+- A `UserPromptSubmit` hook names the workflow skill and the plan template in plan mode.
+- The planner has rules for `Files:`, `Command:` and `(holds)`. The implementer makes a stub for each new module before `red`.
+- After a replan, the report action tells the main session to correct the plan file.
+- The `curator-learn` prompt has the text of the lessons and the list of what the plugin handles.
+
+### Fixed
+
+- A URL path such as `/favicon.ico` in a plan is not a missing file, except on a `Files:` line.
+- A free `red` problem (a load error or no test ran) adds no `test` signal. The load error text says to add a stub.
+- A script duplicate that the user skipped does not block again.
+- `queued_command` entries of a transcript do not change the active time of an agent.
+- `estimateOf` reads only the Size estimate part.
+- A spec file has a blank line after each `### S` heading.
+
 ## 0.39.0 - 2026-12-18
 
 ### Added

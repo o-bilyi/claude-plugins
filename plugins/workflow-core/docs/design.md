@@ -196,7 +196,7 @@ and `next` reads it from `run.json`.
 
    The implementer ends its report with an `**Item summary**` (new exports, paths, changes against the plan). In a tests-first run, `red` checks only the criteria of the item. Then come the checks and the review of the diff since the item start ref.
 
-   After that, `next` asks the user (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. A clean item goes on with no ask. With should-fix findings the run waits for `fix`, `continue` or `stop`. `stop` ends the run as `STOPPED (<done> of <all> items done)`, not FAIL.
+   After that, `next` asks the user (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. A clean item goes on with no ask. With should-fix findings the run waits for `fix`, `continue` or `stop`, one time for each item. `stop` ends the run as `STOPPED (<done> of <all> items done)`, not FAIL.
 
    After the last item, `next` runs the checks of all units and the scope check against the item files, and prints the report. It starts no review.
 
@@ -227,12 +227,15 @@ and `next` reads it from `run.json`.
 6. **Scope.** After the last item or task passes, `next` runs the checks, `red` (tests-first), `coverage` and
    `scope` against the plan of the run.
 7. **Review.** `next` prints one `ACTION: agents` for all reviewers, so that they run in parallel. These are the
-   generic `reviewer` and each agent in `reviewers[]` whose paths match. Each reviewer gets the plan and
-   the scope report. The reply ends with `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.
+   generic `reviewer` and each agent in `reviewers[]` whose paths match. Each reviewer gets the plan, the
+   scope report, the lessons of the unit and the diff command. A later pass gets only the diff of the fix
+   and the decisions of the user. Only the reviewers that the fix concerns run again. In the pass that
+   changes a quick run to full mode, each matched reviewer runs. Each project reviewer then gets the diff of the first pass. The reply ends with `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.
 8. **Findings.** Each blocking finding has an ID, `B1`, `B2` and so on. A "should fix" finding has an ID
    `F1`, `F2` and so on. Each one also has a category. `result` records the findings with the name of the
    reviewer, for example `reviewer B1`. When all results are in, `next` records the pass.
-   "Should fix" findings go in the report and never start a round. A fresh `implementer-fix` gets the
+   "Should fix" findings go in the report and never start a round without the user.
+   A wrong result that a user can reach, lost data or a security hole is blocking, never "should fix". A fresh `implementer-fix` gets the
    blocking findings. Later review rounds start a new implementer.
 9. **Loop.** `caused` or `unsure` failures go to the implementer, then the checks run again. A
    `BLOCKING` review goes to the implementer, then the checks and the reviewers run again. `next` counts
@@ -241,9 +244,9 @@ and `next` reads it from `run.json`.
    - the implementer refutes the hypothesis of a bug plan;
    - the implementer reports that the correct fix changes the plan, that a test is wrong, or that a
      review finding is wrong (`Stop: wrong finding — <id> — <evidence>`);
-   - `red` asks.
+   - `red` asks, also when a `(holds)` test still fails after one free try (kind `holds`).
 
-   The user answers with `next decide <continue|accept|stop> -`. `next` records the words of the user as a
+   The user answers with `next decide <continue|accept|stop> -`. A `holds` question takes `continue`, `keep` or `stop`. `next` records the words of the user as a
    note. `continue` gives the task one more round.
 
 10. **Report.** The report gives the files per repo and the dependency and lockfile changes. It gives
@@ -298,7 +301,8 @@ ops (`keep`, `reword`, `drop`, `replace`). A drop goes to the user as an ask of 
 give a fallback: new entries are added, and doubtful entries get a `Doubt:` line. The learn stage runs
 when the run has signals (`test`, `stop`, `user`, `env`, `review`, `size`). The curator proposes lessons,
 and only the lessons that the user approves are written to `.claude/workflow-lessons.md`
-(30 lessons, 8000 characters) or to `.claude/rules/`. The planner and the implementer read them.
+(30 lessons, 8000 characters) or to `.claude/rules/`. The planner, the implementer and the reviewers read
+them. The curator gets the text of the lessons, and proposes nothing for what the plugin handles alone.
 
 Only the user can start `commit`, `pr` and `learn` (`disable-model-invocation`). These skills change git
 history or project rules, so the model must not start them by itself.
@@ -346,6 +350,7 @@ Each criterion must run one or more tests. The script reads the count from the J
 of vitest, jest and `node --test`. Zero tests prints `NEXT: fix`. For another runner, the script prints a
 warning. For a runner with a count, the Expect text is a hint. A failure without it is red, with the
 warning "the failure does not contain the Expect text". A runner without a count still needs the text.
+A test that passes early is accepted when two copies show that an earlier step of the run made it true.
 
 A load error in a spec file of the run prints `NEXT: fix`. A load error in another file, or a run with no
 readable JSON, prints `RED: environment` and `NEXT: ask`. It writes no red state and uses no round.
@@ -418,6 +423,7 @@ missing.
 | Pre/PostToolUse(Failure) `Bash` | track-bash    | snapshot of the changed files before the command; after it, format each changed file; records nothing; never blocks |
 | PreToolUse `SubagentHandback`   | agent-hook    | auto mode: record the report with `recordResult`; deny a bad report; give a short summary                           |
 | SubagentStop                    | agent-hook    | record tokens and duration; outside auto mode, also record and check the report                                     |
+| UserPromptSubmit                | prompt-hook   | in plan mode, one time for each session: name the workflow skill and the plan template                              |
 | SessionStart                    | session-start | one line per repo: `branch=… changed=N`; one line for an open workflow run                                          |
 
 - Changes through Bash (`sed -i`, `git mv`, codemods, `prettier --write`) get the format too. `track-bash` keeps
@@ -469,11 +475,12 @@ items/index.md                     the items of the run with their state (`[ ]`,
 items/I<n>-<slug>.md               the file of one item: Goal, Files, Uses, Criteria (with Expect), Out of scope
 plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
+plan-hint                          the ID of the last session that got the plan mode context
 ```
 
 The plugin writes nothing to the work tree or to `.claude/`.
 
-`run.json`, `plan.md` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
+`run.json`, `plan.md`, `plan-hint` and `metrics.jsonl` belong to the project, not to one repo. They go in the state
 dir of the root repo. In a workspace, they go in the state dir of the first repo, by name. The run state
 is per worktree, because each worktree has its own run. `metrics.jsonl` is in the git dir that all
 worktrees share (`--git-common-dir`). With Claude Code worktrees, a session works in a worktree that goes

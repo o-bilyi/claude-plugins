@@ -26,13 +26,13 @@ To declare the plugin in a project, add `extraKnownMarketplaces` and `enabledPlu
 
 ## What the core provides
 
-- **Plan mode:** a `PreToolUse` hook on `ExitPlanMode` runs the plan check. The hook denies a plan that misses parts one time, with the problems and the template `templates/plan.md`.
+- **Plan mode:** a `PreToolUse` hook on `ExitPlanMode` runs the plan check. The hook denies a plan that misses parts one time, with the problems and the template `templates/plan.md`. A `UserPromptSubmit` hook names the workflow skill and the plan template one time for each session in plan mode.
 - **Sandbox:** with `"checks": { "sandbox": false }` in the config, the main session runs each `next` outside the sandbox, and no run asks about it.
 - **Agents:** `planner` (opus, read-only), `implementer` (sonnet), `reviewer`
   (sonnet), `documenter` (sonnet) and `curator` (sonnet, read-only). `next` runs the checks itself, and a script finds duplicate bodies and unused exports for the reviewer.
 - **Close stages:** `next` writes the spec of a PASS run with red to `docs/specs/<unit>.md`. The spec file of a unit lists the behaviors that the tests of past runs prove, one entry for each criterion.
   It also asks you to approve lessons from the run signals. Lessons go to
-  `.claude/workflow-lessons.md` or `.claude/rules/`. The planner and the implementer read them.
+  `.claude/workflow-lessons.md` or `.claude/rules/`. The planner, the implementer and the reviewers read them.
 - **Skills:**
   - `feature-workflow`: the full loop, with a quick mode for small changes.
   - `quick`: the quick mode, as a command.
@@ -96,9 +96,10 @@ only. See [docs/extras.md](docs/extras.md).
    - a test passes without the code, or no test runs for a criterion, after `red`;
    - the replay cannot run and a test file changed;
    - the test run fails in the environment (`RED: environment`);
-   - an implementer says that a test is wrong.
+   - an implementer says that a test is wrong;
+   - a `(holds)` test still fails after one free try.
 
-   You answer with `next decide <continue|accept|stop>`, and the main session sends your words.
+   You answer with `next decide <continue|accept|stop>` (at a `(holds)` question also `keep`), and the main session sends your words.
 
 4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
    and `REVIEW:` lines, and the open questions.

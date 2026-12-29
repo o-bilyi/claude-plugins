@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { coverageReport } from './coverage.mjs';
+import { parts } from './plan.mjs';
 import { agentTotals, recordMetrics, metricsFile } from './runstate.mjs';
 import { say } from './say.mjs';
 import { parseSpec } from './spec.mjs';
@@ -19,7 +20,7 @@ export function saveDetails(dir, details) {
 
 // The number before "lines" in the Size estimate part of the plan, else the first number.
 export function estimateOf(plan) {
-	const part = plan.match(/size estimate[^\n]*\n([\s\S]*?)(?=\n#{1,6}\s|$)/i)?.[1];
+	const part = parts(plan).find(p => /\bsize estimate\b/i.test(p.title))?.body;
 	const n = part?.match(/(\d[\d,]*)\s+(?:\w+\s+)?lines\b/i)?.[1] ?? part?.match(/\d[\d,]*/)?.[0];
 	return n ? Number(n.replace(/,/g, '')) : undefined;
 }
@@ -99,7 +100,9 @@ export function buildReport(c, run, result) {
 		section('Checks', [redLine, coverageReport(c.model, c.plan, run.red), review].join('\n')),
 		section(
 			'Should fix',
-			bullets(shouldFix.map(f => `${f.id} [${f.category}] ${f.path} — ${f.summary}`))
+			bullets(
+				shouldFix.map(f => `${f.id} [${f.category}] ${f.path} — ${f.summary} (pass ${f.pass})`)
+			)
 		),
 		section(
 			'Pre-existing failures',

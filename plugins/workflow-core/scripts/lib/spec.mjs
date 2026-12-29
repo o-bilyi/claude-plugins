@@ -49,6 +49,7 @@ function renderSpec(unit, entries) {
 	const blocks = entries.map(e =>
 		[
 			`### ${e.sid} ${e.title}`,
+			'',
 			`Test: ${e.file} › "${e.test}"`,
 			`Run: ${e.run}, ${e.date}`,
 			...(e.doubt ? [`Doubt: ${e.doubt}`] : []),

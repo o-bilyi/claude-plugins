@@ -38,6 +38,8 @@ export function agentUsage(file) {
 	};
 	const rows = readEntries(file);
 	for (const { entry } of rows) {
+		// Claude Code writes a queued command again, with its old time.
+		if (entry.attachment?.type === 'queued_command') continue;
 		const at = Date.parse(entry.timestamp);
 		if (!Number.isNaN(at)) {
 			if (isPrompt(entry)) {

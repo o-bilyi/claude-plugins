@@ -24,7 +24,7 @@ export const planPath = dir => join(dir, PLAN_FILE);
 const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
-const SNAPSHOT_REFS = ['red', 'preflight'];
+const SNAPSHOT_REFS = ['red', 'preflight', 'review', 'replan'];
 const ITEMS_DIR = 'items';
 const PLANNER_USAGE_FILE = 'planner-usage.json';
 
@@ -48,6 +48,15 @@ export const innerName = (run, name) => {
 };
 
 export const snapshotRef = (run, name) => `refs/workflow-core/${run.id}/${name}`;
+
+// A snapshot commit of each repo, kept by the ref `name` of the run: repo key -> sha, or null.
+export const snapshotRepos = (model, run, name) =>
+	Object.fromEntries(
+		Object.entries(model.repos).map(([key, repo]) => [
+			key,
+			snapshotTree(repo.path, snapshotRef(run, name)),
+		])
+	);
 
 // The metrics file: `metrics.jsonl` in the state directory that all worktrees of the project's repo
 // share, so the runs of a worktree stay when the worktree goes away.
@@ -321,18 +330,17 @@ export function startItem(dir, model, id) {
 		run.round = 0;
 		run.extraRounds = 0;
 		run.freeTries = 0;
+		if (item) {
+			delete run.holdsTried;
+			delete run.notHolds;
+		}
 		const last = (run.items ?? []).find(i => i.id === run.item);
 		if (item && last && run.red) {
 			last.red = run.red;
 			delete run.red;
 		}
 		if (item) {
-			item.start = Object.fromEntries(
-				Object.entries(model.repos).map(([key, repo]) => [
-					key,
-					snapshotTree(repo.path, snapshotRef(run, `${ITEMS_DIR}/${id}`)),
-				])
-			);
+			item.start = snapshotRepos(model, run, `${ITEMS_DIR}/${id}`);
 		}
 	}
 	if (item) item.state = 'current';
@@ -388,6 +396,8 @@ export function setItem(dir, id, text) {
 	item.replanned = true;
 	delete run.stage;
 	delete run.replan;
+	delete run.holdsTried;
+	delete run.notHolds;
 	if (!keepRed) delete run.red;
 	addEvent(run, 'item', `${id} replanned${keepRed ? ': the red result stays' : ''}`);
 	return writeRun(dir, run);
@@ -509,7 +519,10 @@ export function recordReview(dir, findings, maxRounds) {
 	const pass = (run.pass ?? 0) + 1;
 	const round = run.round ?? 0;
 	const item = run.item ?? null;
-	const older = (run.findings ?? []).map(f => (f.item === item ? { ...f, replaced: true } : f));
+	// A should-fix finding that did not go to the fix stays open.
+	const older = (run.findings ?? []).map(f =>
+		f.item === item && (f.severity === 'blocking' || f.sent) ? { ...f, replaced: true } : f
+	);
 	const all = [...older, ...findings.map(f => ({ ...f, pass, round, item }))];
 	const blocking = findings.filter(f => f.severity === 'blocking');
 	let next;

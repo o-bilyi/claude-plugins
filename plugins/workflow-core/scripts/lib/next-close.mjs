@@ -167,6 +167,7 @@ export function startLearn(c, run) {
 		writeRun(c.dir, run);
 		return showReport(c, run);
 	}
+	const lessons = readLessons(c.model.root);
 	return sendAgent(c, run, {
 		agent: 'curator',
 		name: 'curator-learn',
@@ -176,7 +177,8 @@ export function startLearn(c, run) {
 			fill('curator-learn', {
 				name: outerName(r, 'curator-learn'),
 				signals: signals.map(s => `- [${s.kind}] ${s.text}`).join('\n'),
-				count: readLessons(c.model.root).length,
+				count: lessons.length,
+				lessons: lessons.join('\n') || 'none',
 				cap: MAX_LESSONS,
 				maxOps: MAX_OPS,
 				units: Object.keys(c.model.units).join(', '),
@@ -216,14 +218,18 @@ function afterLearn(c, run) {
 function showReport(c, run) {
 	const { result } = run;
 	const requests = requestsOf(run);
-	const todo = requests.length
+	const replanned = (run.items ?? []).filter(i => i.replanned).map(i => i.id);
+	const userWork = requests.length
 		? `\n\nUser requests (do each one now, after you show the report):\n${requests.map(r => `- ${r}`).join('\n')}`
+		: '';
+	const planWork = replanned.length
+		? `\n\nCorrect the plan file for these items: ${replanned.join(', ')}. Include their known limits and counts.`
 		: '';
 	return show(
 		'report',
 		{ RESULT: result },
 		'the run is finished',
-		`${buildReport(c, run, result)}\n\nShow this report to the user as it is, with the path of the details. Do not commit, push or open PRs. Tell the user about /workflow-core:commit, /workflow-core:pr and /workflow-core:docs.${todo}`
+		`${buildReport(c, run, result)}\n\nShow this report to the user as it is, with the path of the details. Do not commit, push or open PRs. Tell the user about /workflow-core:commit, /workflow-core:pr and /workflow-core:docs.${userWork}${planWork}`
 	);
 }
 
