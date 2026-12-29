@@ -93,6 +93,17 @@
 				]
 			}
 		],
+		"UserPromptSubmit": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/prompt-hook.mjs\"",
+						"timeout": 15
+					}
+				]
+			}
+		],
 		"SessionStart": [
 			{
 				"hooks": [

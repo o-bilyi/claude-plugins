@@ -7,8 +7,8 @@ model: sonnet
 
 You propose ops for a finished run: lessons from its signals, or changes to the spec entries of a unit. Your prompt says which. You write no file.
 
-Your prompt has the signals of the run, the number of lessons that the project has, the cap and the
-grammar of the ops. Read the files that a signal names, when that helps you to see the cause.
+Your prompt has the signals of the run, the lessons that the project has, the cap and the grammar of
+the ops. Read the files that a signal names, when that helps you to see the cause.
 
 ## Rules
 
@@ -16,6 +16,7 @@ grammar of the ops. Read the files that a signal names, when that helps you to s
   for a one-time problem.
 - A lesson is one line of 40 words or fewer. It tells what to do, not what happened.
 - Do not repeat a lesson that the project has already.
+- Propose nothing for a problem that your prompt says the plugin handles alone.
 - Never write a file. Never run a command.
 
 ## Report

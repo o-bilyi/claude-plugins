@@ -252,6 +252,29 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 	const owned = items.flatMap(i => i.criteria);
 	for (const id of duplicates(owned)) add(`the criterion ${id} belongs to two items`);
 
+	const first = testsFirst(text);
+	const unitNames = Object.keys(model.units);
+	const commands = [
+		first,
+		...items.map(i => ({ unit: i.unit ?? first?.unit, command: i.command })),
+	];
+	for (const { unit, command } of commands.filter(c => c?.command)) {
+		const own = model.units[unit ?? (unitNames.length === 1 ? unitNames[0] : '')];
+		if (!own) continue;
+		if (/\bpnpm\s+(--dir|-C)\b/.test(command)) {
+			add(`\`${command}\` runs in the unit folder: do not use \`pnpm --dir\` or \`pnpm -C\``);
+		}
+		if (own.dir === '.') continue;
+		for (const token of command.split(/[\s'"=]+/)) {
+			const path = token.replace(/^\.\//, '');
+			if (path.startsWith(`${own.dir}/`) && !existsSync(join(own.path, path))) {
+				add(
+					`\`${path}\` in a command: the command runs in \`${own.dir}\`, so write the path from there`
+				);
+			}
+		}
+	}
+
 	const talk = interview(text);
 	if (!talk) add('no Interview part: talk to the user before the plan');
 	else {
@@ -283,7 +306,6 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 
 	const automatic = criteria(text).filter(c => !c.manual);
 	if (automatic.length && needsTestsFirst(config, chosenMode, chosenKind)) {
-		const first = testsFirst(text);
 		if (!first) add('a tests-first plan needs a `## Tests first` part');
 		else {
 			if (!first.command?.includes('{id}')) {
@@ -320,7 +342,12 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 	const lines = list
 		.filter(p => p !== outOfScope && !behaviour.test(p.title))
 		.flatMap(p => p.body.split('\n'));
-	const pathsOn = line => [...line.matchAll(/`([^`\s]+)`/g)].map(m => asPath(m[1])).filter(Boolean);
+	// A token that starts with "/" is a URL path of the app (`/favicon.ico`), not a file, except on a
+	// `Files:` line.
+	const pathsOn = line =>
+		[...line.matchAll(/`([^`\s]+)`/g)]
+			.map(m => asPath(m[1]))
+			.filter(path => path && (!path.startsWith('/') || /\bFiles\s*:/i.test(line)));
 	const unquoted = l => l.replace(/`[^`]*`/g, '');
 	const marked = new Set(
 		lines.filter(l => /\b(new|create[sd]?)\b/i.test(unquoted(l))).flatMap(pathsOn)
@@ -329,6 +356,15 @@ export function checkPlan(model, text, { mode, kind, config } = {}) {
 		if (!marked.has(path) && !pathExists(model, path)) {
 			add(`\`${path}\` does not exist: write "(new)" on a line that names a new file`);
 		}
+	}
+	const repoPaths = Object.values(model.repos).map(r => r.path);
+	const tracked = repoPaths.flatMap(repo => gitList(repo, ['ls-files']));
+	for (const name of lines.flatMap(l => pathsOn(l.match(/\bFiles\s*:.*$/i)?.[0] ?? ''))) {
+		if (name.includes('/') || marked.has(name)) continue;
+		if ([model.root, ...repoPaths].some(base => existsSync(join(base, name)))) continue;
+		const full = tracked.find(file => file.endsWith(`/${name}`));
+		if (full)
+			add(`\`${name}\` on a \`Files:\` line is a bare name: write the full path \`${full}\``);
 	}
 	return {
 		ok: problems.length === 0,

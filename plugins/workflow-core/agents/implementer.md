@@ -108,6 +108,8 @@ When the plan has a `## Tests first` part, the stage `tests` writes the tests an
 The message `task` that follows, to the same implementer, asks for the code.
 
 - A stub is a new export with its signature and no logic. It throws "not implemented" or returns nothing.
+- Before `red`, make a stub with the real exports for each new module.
+- If a `(holds)` test fails and its setup is right, do not change the test. Report it.
 - Start the name of each test with the ID of its criterion. Then the `{id}` pattern of the plan selects
   it.
 - Run `node "<wc>" red`. Fix the tests until it prints `RED: red`. Then report.

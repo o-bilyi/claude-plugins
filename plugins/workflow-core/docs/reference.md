@@ -73,6 +73,7 @@ All hooks exit 0 without a config. Only the guards can block (exit 2). The agent
 | PreToolUse `ExitPlanMode`                 | `plan-hook.mjs`     | With a config, runs the plan check on the plan. A plan that fails is denied one time for each plan text, with the problems, the skill `workflow-core:feature-workflow` and the template `templates/plan.md`. The second call with the same plan passes.                                                                                                                                                                                                                    |
 | PreToolUse `SubagentHandback`             | `agent-hook.mjs`    | Auto mode: checks the report of an awaited agent with `recordResult` and records it. Prints `permissionDecision: "deny"` with the error on a bad report. On a good report it prints `permissionDecision: "allow"` and `updatedInput`, with a short `message` (the verdict, the counts and `Full report: <path>`). On a good report it prints `permissionDecision: "allow"` and `updatedInput`, with a short `message` (the verdict, the counts and `Full report: <path>`). |
 | SubagentStop                              | `agent-hook.mjs`    | Records the tokens, the output tokens and the duration of each agent that stops while a run is open, from its transcript (key: the meta name, else the awaited name, else `<type>-<agent_id>`). Outside auto mode, it also records `last_assistant_message` when the transcript has no `SubagentHandback` call, and blocks a bad report, but not when `stop_hook_active` is true.                                                                                          |
+| UserPromptSubmit                          | `prompt-hook.mjs`   | With a config, in plan mode, adds one time for each session a context that names the skill `workflow-core:feature-workflow` and the plan template.                                                                                                                                                                                                                                                                                                                         |
 | SessionStart                              | `session-start.mjs` | One line per repo: `<repo>: branch=<b> changed=<N>`. One more line when a workflow run is open.                                                                                                                                                                                                                                                                                                                                                                            |
 
 **Guards.** A guard prints `Blocked: <message>` and exits 2. A missing config, or a config that is not
@@ -163,7 +164,7 @@ with no metrics.
 The scripts make the decisions of the loop, and the workflow does what they print:
 
 - `state start` first checks the parts of the plan (`plan check`). A plan must have steps (`S1`…), acceptance criteria (`A1`…), a reuse map, an out-of-scope part and an `## Execution` part with `Mode:`. In full mode, it also needs a size estimate. A plan without these parts does not start a run. A path that does not exist needs "(new)" on its
-  line. A path with a slash exists when a tracked file ends with it. The script does not check a name without a slash. A plan also needs an `## Interview` part: a full plan has `Why:`, `Approach:` and one or more `Q: … — A: …` lines, and a quick plan has `Why:`. A bug plan (`Kind: bug`) also needs a `## Tests first` part and a `## Root cause` part. A plan with `Files:` paths in two or more units needs an `## Items` part. Each item (`### I1 — <name>`) has `Goal:`, `Files:` and `Criteria:` with known IDs, and may have `Uses:`, `Unit:`, `Command:` and `Out of scope:`. Each criterion belongs to one item. A bug plan with only "(manual)" criteria needs no Tests first part.
+  line. A path with a slash exists when a tracked file ends with it. On a `Files:` line, a name without a slash fails when a tracked file in a folder has that name. A name with "(new)" passes. A file at the project root or a repo root passes too. Elsewhere, the script does not check a name without a slash. A `Command:` fails with `pnpm --dir` or `pnpm -C`, or with a path that starts with the unit folder and does not exist from inside the unit. A plan also needs an `## Interview` part: a full plan has `Why:`, `Approach:` and one or more `Q: … — A: …` lines, and a quick plan has `Why:`. A bug plan (`Kind: bug`) also needs a `## Tests first` part and a `## Root cause` part. A plan with `Files:` paths in two or more units needs an `## Items` part. Each item (`### I1 — <name>`) has `Goal:`, `Files:` and `Criteria:` with known IDs, and may have `Uses:`, `Unit:`, `Command:` and `Out of scope:`. Each criterion belongs to one item. A bug plan with only "(manual)" criteria needs no Tests first part.
 - `state start` keeps the mode, the kind, a copy of the plan, the branch of each repo, the items and `engine: 4`. With items, it also writes `items/` in the state dir.
   SessionStart tells you when the open run belongs to another branch.
 - `next` decides each step from `run.json`. It prints one action with a `WHY:` line (see the CLI table).
@@ -175,10 +176,14 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   broken format. `result tester` exits 1: the script records the tester result, and no agent reports it.
   Without a run, `result` exits 0 and records nothing. When `next` waits for exactly one agent of a type, the type is a valid
   name.
-- In an item run, `next` asks after each item (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. `fix` fixes the should-fix findings in the item (one more round), `continue` starts the next item. A clean item goes on with no ask. `ACTION: clear` comes first, before the preflight: the user runs /clear and types "continue". `next` retries an API error of an agent 3 times; the result of another agent keeps the count. `stop` ends the run with the result `STOPPED (<done> of <all> items done)`, not FAIL. The question stays in `run.json`, so a new session shows it again.
+- In an item run, `next` asks after each item (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. `fix` fixes the open should-fix findings in the item (one more round), `continue` starts the next item. A clean item goes on with no ask. The question comes one time for each item: findings that stay open after it go to the report. `ACTION: clear` comes first, before the preflight: the user runs /clear and types "continue". `next` retries an API error of an agent 3 times; the result of another agent keeps the count. `stop` ends the run with the result `STOPPED (<done> of <all> items done)`, not FAIL. The question stays in `run.json`, so a new session shows it again.
 - A review pass asks when the run has no round left. An implementer `Stop:` line (`plan change`,
   `wrong test`, `wrong finding`) makes `next` ask with `continue` or `stop`. The checks
   run again after each fix round. The `maxRounds` limit alone ends a loop.
+- The first review pass of an item gets the diff between two snapshot commits
+  (`refs/workflow-core/<runId>/review`). A later pass gets only the diff of the fix. It also gets the findings that went to the fix, the open should-fix findings and the decisions of the user. It keeps the general
+  reviewer, each reviewer whose paths match a file of the fix, and each one whose finding went to the fix.
+  A script duplicate that the user skipped does not block again.
 - A bug plan with `Hypothesis:` has `Root cause:` in the report of the implementer. `refuted` makes `next` ask, and
   `confirmed` goes on. A `## Root cause` part has `Cause:` with `Evidence: <path>:<line>`, or
   `Hypothesis:`. `plan check` needs the part in a bug plan.
@@ -191,12 +196,17 @@ The scripts make the decisions of the loop, and the workflow does what they prin
 - `state request -` saves a request of the user that the plan does not cover (for example "write manual
   test cases after"), with the text on stdin. `ACTION: clear` tells the main session to save them first,
   so /clear does not lose them. The report action lists them under "User requests", and the main session
-  does each one after it shows the report.
+  does each one after it shows the report. After a replan, the report action also tells the main session
+  to correct the plan file.
 - The scope check also reads the touched `package.json`, `go.mod` and `requirements.txt`. It lists each
   dependency change that the plan does not name in backticks (`date-fns`), or that its out-of-scope
   part names. It changes a quick run to full mode when it touches more than one unit or three files, or
   changes a dependency.
-- `red` runs the `Command:` of the `## Tests first` part for each criterion. For jest and vitest, it
+- `red` runs the `Command:` of the `## Tests first` part for each criterion. In the stage `tests`, an `Expect:` test can pass before the code when an earlier
+  step of the run made it true. Such a test passes on the item start and fails on the run start. For a
+  replanned item, the first copy is the snapshot before the replan. When only `(holds)` tests fail, `next`
+  sends one message with no round. Then it asks (kind `holds`): `continue` (the mark is wrong), `keep`
+  (the mark is right) or `stop`. For jest and vitest, it
   makes one batched run on the touched spec files, without the name filter of the command. The script
   matches each criterion by its ID as a word anywhere in the full test name. The run uses `--json`
   (vitest: `--reporter=json`), and the script reads the JSON. A `node --test` or pytest command with no test file gets the spec files.

@@ -154,7 +154,8 @@ describe('v0.35.0 fixes', () => {
 			path: 'a.ts:1',
 			summary,
 		});
-		recordReview(dir, [finding('the old problem')], 3);
+		// A finding that went to the fix is replaced by the next pass.
+		recordReview(dir, [{ ...finding('the old problem'), sent: true }], 3);
 		recordReview(dir, [finding('the new problem')], 3);
 		buildReport({ model, plan: ITEM_PLAN, config: loadConfig(p.root), dir }, readRun(dir), 'PASS');
 		const details = readFileSync(join(dir, 'report.md'), 'utf8');

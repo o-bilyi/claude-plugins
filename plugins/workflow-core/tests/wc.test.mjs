@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
 import { matchedReviewers } from '../scripts/lib/scope.mjs';
+import { touched } from '../scripts/lib/touched.mjs';
 import {
 	cleanup,
 	createProject,
@@ -146,7 +147,7 @@ describe('wc.mjs subcommands', () => {
 		assert.deepEqual(t.units, ['backend']);
 		const model = modelOf(p);
 		assert.deepEqual(
-			matchedReviewers(model, model.config).map(r => r.agent),
+			matchedReviewers(model, model.config, touched(model).files).map(r => r.agent),
 			['api-reviewer']
 		);
 	});

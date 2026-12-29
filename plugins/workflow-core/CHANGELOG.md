@@ -4,6 +4,29 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.40.0 - 2026-12-29
+
+### Added
+
+- The first review pass gets the diff between two snapshot commits. A later pass gets only the diff of the fix, the findings that went to the fix, the open should-fix findings and the decisions of the user. Only the reviewers that the fix concerns run again.
+- The reviewer prompt has the lessons of the unit and the severity rule: a wrong result that a user can reach, lost data or a security hole is blocking.
+- The fix of should-fix findings is offered one time for each item. The open ones stay in the report, with their pass number.
+- `red` accepts a test that passes early when an earlier step of the run made it true.
+- A failing `(holds)` test gets one free try, then the ask `holds`.
+- The plan check reads the `Command:` lines with their unit, and reports a bare file name on a `Files:` line.
+- A `UserPromptSubmit` hook names the workflow skill and the plan template in plan mode.
+- After a replan, the report action tells the main session to correct the plan file.
+- The `curator-learn` prompt has the text of the lessons and the list of what the plugin handles.
+
+### Fixed
+
+- A URL path such as `/favicon.ico` in a plan is not a missing file, except on a `Files:` line.
+- A free `red` problem (a load error or no test ran) adds no `test` signal. The load error text says to add a stub.
+- A script duplicate that the user skipped does not block again.
+- `queued_command` entries of a transcript do not change the active time of an agent.
+- `estimateOf` reads only the Size estimate part.
+- A spec file has a blank line after each `### S` heading.
+
 ## 0.39.0 - 2026-12-18
 
 ### Added

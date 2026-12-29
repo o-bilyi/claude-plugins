@@ -212,6 +212,16 @@ describe('v0.39.0 plan check', () => {
 		assert.ok(!r.stdout.includes('src/other.js'), 'a (new) outside the backticks still marks');
 	});
 
+	test('a URL path is not a file, except on a Files: line', () => {
+		const p = begin();
+		const step = '- S2 edit `a.ts`';
+		const url = check(p, plan().replace(step, `${step}, and \`/favicon.ico\` gives 404`));
+		assert.equal(url.status, 0, url.stdout + url.stderr);
+		const file = check(p, plan().replace(step, `${step}\n  Files: \`/src/missing.js\``));
+		assert.equal(file.status, 1, file.stdout + file.stderr);
+		assert.ok(file.stdout.includes('`/src/missing.js` does not exist'), file.stdout);
+	});
+
 	test('A13: the Size estimate part needs a line count', () => {
 		const p = begin();
 		const short = check(p, plan().replace('2 lines', '4'));
@@ -442,14 +452,6 @@ describe('v0.39.0 text', () => {
 	});
 
 	test('A20: 0.39.0', () => {
-		const version = JSON.parse(read('.claude-plugin/plugin.json')).version;
-		assert.equal(version, '0.39.0', 'plugin.json');
-		const market = JSON.parse(
-			readFileSync(join(PLUGIN, '..', '..', '.claude-plugin', 'marketplace.json'), 'utf8')
-		);
-		assert.equal(market.plugins.find(x => x.name === 'workflow-core').version, '0.39.0');
 		assert.match(read('CHANGELOG.md'), /^## 0\.39\.0 - 2026-12-18$/m, 'changelog heading');
-		const first = read('CHANGELOG.md').match(/^## .*$/m)?.[0];
-		assert.ok(first?.startsWith('## 0.39.0'), `the first heading is ${first}`);
 	});
 });

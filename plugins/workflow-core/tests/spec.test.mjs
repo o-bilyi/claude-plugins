@@ -30,7 +30,7 @@ const ok = (r, cond, expect) => assert.ok(cond, `Expect: ${expect}\n${text(r)}`)
 const PLAN = plan()
 	.replace('- A3 three\n', '')
 	.replace('- A3 (holds)\n', '')
-	.replace('2 lines', '10 lines');
+	.replace('2 lines', '15 lines');
 const TESTS = [
 	'the tests',
 	"test('A1 one fails', () => {});",

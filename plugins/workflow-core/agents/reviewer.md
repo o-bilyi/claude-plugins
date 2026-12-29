@@ -26,8 +26,9 @@ You review a change. You do not edit files. You do not run test suites or checks
   each repo under `repos`. It includes new files that git does not track. It leaves out the files that
   were dirty before the task.
 - The repo paths: `node "<wc>" units --json`.
-- The diffs: `git -C <repo> diff HEAD -- <file>` for tracked files. Read untracked files whole. Never run
-  git at the project root.
+- The diffs: use the diff command of the prompt first. When the prompt has none, use
+  `git -C <repo> diff HEAD -- <file>` for tracked files, and read untracked files whole. Before you report
+  a deleted file, check `git -C <repo> status` and the working copy. Never run git at the project root.
 - `CLAUDE.md` and the `.claude/rules/` files of the touched units.
 - No workflow config (`touched` exits 3): if the project root is a git repo, use
   `git -C . status --porcelain` and `git -C . diff HEAD`. If not, use the files that the prompt names.
@@ -78,6 +79,8 @@ to code comments.
    "should fix".
 
 9. **Project conventions** from `.claude/rules/` and `CLAUDE.md`.
+
+A wrong result that a user can reach, lost data or a security hole is blocking, never should-fix.
 
 Report only what you verified in the code. Do not guess. Do not report style preferences that the project
 rules do not state.

@@ -116,6 +116,11 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
 - **Steps** with the IDs S1, S2 and so on, in order. Make each step small, so that a person can review it
   alone. Name the project skill for each step where one applies. In a bug fix, S1 adds the test that
   shows the bug, and changes no product code.
+- **Files and commands:**
+  - A `Files:` line lists only the files that the change edits, adds or removes. Write the full path of each.
+  - Do not list a file that was dirty before the task.
+  - A `Command:` runs in the unit folder. Write its paths from the unit folder.
+  - A `Command:` names the test file. Its `{id}` pattern matches the planned test title.
 - **Items:** write `## Items` when the plan changes two or more units. The script builds no tasks.
   `wc.mjs plan check` reports a missing part. Write each item as `### I1 — <name>`. Its lines:
   `Goal:`, `Files:` (paths in backticks), `Uses:`, `Criteria:` (IDs, for example `A1, A2`), `Unit:`,
@@ -136,6 +141,8 @@ When the user confirms the answers, end the turn with a `PLAN:` block. The plan 
     finds the ID anywhere in the full test name. For other runners, the `{id}` pattern selects the test.
   - A line for each automatic criterion: `A1 Expect: <text in the failure>`. For a criterion that is
     already true before the change, write `A5 (holds)`.
+  - Write `(holds)` only when the current code passes the test.
+  - For each criterion of an item, check if earlier items make it true already.
   - A manual check of a bug is a criterion with "(manual)". A bug plan with only manual criteria has no
     Tests first part.
 - **Root cause** (bug fix only), as a `## Root cause` part. When the code shows the cause, write

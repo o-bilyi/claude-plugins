@@ -2,6 +2,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentModel } from './config.mjs';
+import { lessonsFor } from './lessons.mjs';
+import { testsFirst } from './plan.mjs';
 import { addEvent, outerName, planPath, runItem, writeRun } from './runstate.mjs';
 
 export const WC = fileURLToPath(new URL('../wc.mjs', import.meta.url));
@@ -21,6 +23,11 @@ const MEANS = {
 
 // The meaning of a choice that is different at one kind of question.
 const MEANS_OF = {
+	holds: {
+		continue:
+			'continue: the (holds) mark is wrong: the test must fail before the code, and the code makes it pass',
+		keep: 'keep: the (holds) mark is right; your words go to the implementer',
+	},
 	spec: {
 		continue:
 			'continue: apply the drops whose S-IDs are in your words (for example "S1 S3"); "none" keeps every entry',
@@ -48,6 +55,7 @@ export const VALID = {
 	red: ANSWERS,
 	round: ANSWERS,
 	review: ANSWERS,
+	holds: ['continue', 'keep', 'stop'],
 	lessons: ['continue'],
 	spec: ['continue'],
 	api: ['continue', 'stop'],
@@ -201,3 +209,9 @@ export const summaries = run =>
 		.filter(i => i.state === 'done' && i.summary)
 		.map(i => `- ${i.id}: ${i.summary}`)
 		.join('\n') || 'none';
+
+// The lessons of the unit of the item (of the Tests first unit, or the first unit without items).
+export function lessonLines(c, item) {
+	const unit = item?.unit ?? testsFirst(c.plan)?.unit ?? Object.keys(c.model.units)[0];
+	return lessonsFor(c.model.root, unit).join(' ') || 'none';
+}
