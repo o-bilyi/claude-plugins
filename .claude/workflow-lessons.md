@@ -4,3 +4,6 @@
 - [app] When you change a finding's state, check every reader across all passes: the sent-to-fix list, the next reviewer prompt, the decision text and the report. (288658b3)
 - [app] Read changes made during a run only through `diffSince` (snapshot index). Do not run `git diff <reference>` against the real index: files untracked at run start appear as removed. (654f6c80)
 - [app] When code depends on what a run changed, test files that were committed, uncommitted, or new at run start, plus files left unchanged or with only removed lines. (654f6c80)
+- [app] Before reusing a helper in a new check, read what it returns for edge inputs. `pathExists` returns true for any name without `/`, so it does not prove that a root file exists. (d7de5cc7)
+- [app] When parsing a marker such as `Expect:` from plan text, ignore occurrences inside backtick spans. Test the marker unquoted, quoted alone, and quoted after a space. (d7de5cc7)
+- [app] When behavior or a file format changes, search both `docs/reference.md` and `docs/design.md` of the plugin for the old description, and update every match. (d7de5cc7)

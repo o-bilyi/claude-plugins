@@ -1,7 +1,7 @@
 // The items of a plan: read the `## Items` part, write the files of the `items/` folder.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkOf, parts, stepLines, testsFirst, valueOf } from './plan.mjs';
+import { checkOf, criteria, parts, stepLines, testsFirst, valueOf } from './plan.mjs';
 import { asPath } from './scope.mjs';
 
 const ITEM_TITLE = /^(I\d+)\s*[—–-]\s*(.+)$/;
@@ -44,13 +44,19 @@ export function itemsOf(text) {
 	});
 }
 
-// The file of an item: its lines, each criterion with its `Expect:` text from the Tests first part.
+// The file of an item: its lines, each criterion with its `Expect:` text from the Tests first part and
+// its own text from the plan, and the nested lines of criteria and steps.
 function itemText(item, planText) {
 	const lines = testsFirst(planText)?.criteria ?? [];
+	const own = criteria(planText);
 	const criterion = id => {
 		const line = lines.find(c => c.id === id);
 		const note = line?.expect ? ` Expect: ${line.expect}` : line?.holds ? ' (holds)' : '';
-		return `- ${id}${note}`;
+		const full = own.find(c => c.id === id);
+		return [
+			`- ${id}${note}`,
+			...(full ? [`  Criterion: ${full.text}${full.manual ? ' (manual)' : ''}`, ...full.more] : []),
+		];
 	};
 	return [
 		`# ${item.id} — ${item.name}`,
@@ -60,8 +66,10 @@ function itemText(item, planText) {
 		...(item.unit ? [`Unit: ${item.unit}`] : []),
 		...(item.command ? [`Command: ${item.command}`] : []),
 		'Criteria:',
-		...item.criteria.map(criterion),
-		...(item.steps.length ? ['Steps:', ...item.steps.map(s => `- ${s.id}${s.text}`)] : []),
+		...item.criteria.flatMap(criterion),
+		...(item.steps.length
+			? ['Steps:', ...item.steps.flatMap(s => [`- ${s.id}${s.text}`, ...s.more])]
+			: []),
 		`Out of scope: ${item.outOfScope ?? 'none'}`,
 		'',
 	].join('\n');

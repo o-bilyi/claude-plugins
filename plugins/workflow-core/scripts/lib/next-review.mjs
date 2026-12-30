@@ -35,7 +35,7 @@ function preExistingLines(run) {
 	return (last?.failures ?? []).filter(f => f.tag === 'pre-existing').map(f => f.line);
 }
 
-function renderFacts({ duplicates: dups, unusedExports: unused, testFolders = [] }) {
+function renderFacts({ duplicates: dups, unusedExports: unused, testFolders = [], noChange = [] }) {
 	const lines = [
 		...dups.map(
 			d => `- duplicate: ${d.name} (${d.path}:${d.line}) has the same body as ${d.other}`
@@ -47,9 +47,13 @@ function renderFacts({ duplicates: dups, unusedExports: unused, testFolders = []
 			t =>
 				`- new test folder: ${t.file} is in the folder ${t.folder}, which has no tracked test file; the unit has tests in ${t.unitFolders.join(', ') || 'no folder'}`
 		),
+		...noChange.map(
+			e =>
+				`- no change: ${e.path} is a file of the item with no change. ${e.kept ? 'The user keeps it' : 'The reason of the implementer'}: ${e.reason}`
+		),
 	];
 	if (!lines.length) return 'The script found no duplicate function bodies and no unused exports.';
-	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export and each new test folder.\n${lines.join('\n')}`;
+	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export, each new test folder and each file with no change.\n${lines.join('\n')}`;
 }
 
 // The diff from the preflight snapshot does not show what was dirty before the run. The snapshot has
@@ -183,6 +187,7 @@ function reviewerBlocks(c, run) {
 		duplicates: duplicates(c.model, changed),
 		unusedExports: unusedExports(c.model, changed),
 		testFolders: newTestFolders(c.model, changed, 'HEAD'),
+		noChange: itemRecord(current)?.noChange,
 	};
 	const read = reviewRead(c, current, commits);
 	const projectRead = switched ? reviewRead(c, current, commits.first) : read;

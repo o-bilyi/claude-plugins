@@ -2,12 +2,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { batchCommand, batchRunner, readBatch } from './batch.mjs';
 import { isTestFile } from './coverage.mjs';
+import { sandboxError } from './failures.mjs';
 import { addSignal } from './lessons.mjs';
 import { LOAD_ERRORS } from './load-errors.mjs';
 import { criteria as planCriteria, testsFirst } from './plan.mjs';
-import { diffSince, snapshotTree, withCopy } from './replay.mjs';
+import { diffSince, saveBuilds, snapshotTree, withCopy } from './replay.mjs';
 import { excerpt, runCommand } from './run.mjs';
-import { addEvent, readRun, snapshotRef, writeRun } from './runstate.mjs';
+import { addEvent, buildsDir, ITEMS_DIR, readRun, snapshotRef, writeRun } from './runstate.mjs';
 import { shellQuote } from './shell.mjs';
 import { touched, touchedKey } from './touched.mjs';
 
@@ -88,6 +89,7 @@ async function runTest(command, unit, expect, id) {
 		expectMet: !expect || searched.toLowerCase().includes(expect.toLowerCase()),
 		count,
 		output: excerpt(result.output, 'tail'),
+		failure: result.output,
 	};
 }
 
@@ -128,11 +130,21 @@ async function runAll(items, unit) {
 // Whether the Expect text is in the failure text; a test with no Expect text always meets it.
 const meets = (expect, text) => !expect || text.toLowerCase().includes(expect.toLowerCase());
 
+// The results, or `{ environment, output }` when the sandbox stopped a failed test: such a test did not
+// run. `shared` is the output of a batched run.
+function sandboxStop(results, shared = '') {
+	for (const result of results.filter(r => !r.passed)) {
+		const environment = sandboxError(`${result.failure}\n${shared}`);
+		if (environment) return { environment, output: result.output };
+	}
+	return results;
+}
+
 // Runs the items in a unit. `batch` (`{ runner, template, files, outFile }`) is one jest or vitest run
 // for all items, read from its JSON file; without it each item has its own command. Returns the results,
 // or `{ environment, output }` when the batched run cannot be judged.
 async function runItems(items, unit, batch) {
-	if (!batch) return runAll(items, unit);
+	if (!batch) return sandboxStop(await runAll(items, unit));
 	const { runner, template, files, outFile } = batch;
 	mkdirSync(dirname(outFile), { recursive: true });
 	rmSync(outFile, { force: true });
@@ -145,10 +157,11 @@ async function runItems(items, unit, batch) {
 			output: excerpt(run.output, 'tail'),
 		};
 	}
-	return read.map((result, n) => ({
+	const results = read.map((result, n) => ({
 		...result,
 		expectMet: meets(items[n].expect, result.failure),
 	}));
+	return sandboxStop(results, run.output);
 }
 
 // The touched test files that exist in the unit dir, relative to it.
@@ -181,12 +194,17 @@ function copyProblem(item, result) {
 		: `${item.id} fails on the red code without the Expect text`;
 }
 
-// Runs the items in a copy of the red state, with the current test files. `{ results }` or `{ error }`.
-async function runCopy(model, unit, commit, files, items, batch) {
+// Runs the items in a copy of `commit` with its saved builds and the current test files. `{ results }`
+// or `{ error }`.
+async function runCopy(model, unit, commit, builds, files, items, batch) {
 	const repo = model.repos[unit.repo];
 	try {
-		const results = await withCopy(repo.path, commit, files, dir =>
-			runItems(items, { ...unit, path: join(dir, relative(repo.path, unit.path)) }, batch)
+		const results = await withCopy(
+			repo.path,
+			commit,
+			files,
+			dir => runItems(items, { ...unit, path: join(dir, relative(repo.path, unit.path)) }, batch),
+			builds
 		);
 		return { results };
 	} catch (error) {
@@ -197,14 +215,16 @@ async function runCopy(model, unit, commit, files, items, batch) {
 // The IDs of the tests that pass before the code because an earlier step of this run made them true. Each
 // passes on the start of the item (on the snapshot before the replan, for a replanned item) and fails on
 // the start of the run. Both copies have the current test files.
-async function earlierWork(model, unit, run, tests, items, batch) {
+async function earlierWork(model, dir, unit, run, tests, items, batch) {
 	const record = run.items?.find(i => i.id === run.item);
 	const commits = [(record?.replanStart ?? record?.start)?.[unit.repo], run.reference?.[unit.repo]];
 	if (!items.length || !commits.every(Boolean)) return [];
 	const files = repoFiles(model, model.repos[unit.repo], tests);
 	const copies = [];
-	for (const commit of commits) {
-		copies.push(await runCopy(model, unit, commit, files, items, batch));
+	const names = [record.replanStart ? 'replan' : `${ITEMS_DIR}/${record.id}`, 'preflight'];
+	for (const [n, commit] of commits.entries()) {
+		const builds = buildsDir(dir, names[n], unit.repo);
+		copies.push(await runCopy(model, unit, commit, builds, files, items, batch));
 	}
 	if (copies.some(copy => !copy.results || copy.results.environment)) return [];
 	return items
@@ -222,28 +242,28 @@ async function earlierWork(model, unit, run, tests, items, batch) {
 // file asks, else the real tree decides. After `--accept` only the hashes decide. Each test must run
 // one or more tests. A unit in `testsPassed` has passed its test check: its real-tree run is skipped and
 // each item counts as passed. Returns `{ asked }` for a call that needs the user, else `{ results, warning }`.
-async function replayCheck(model, unit, state, items, nowTests, ask, batch, testsPassed) {
+async function replayCheck(model, unit, state, builds, items, nowTests, ask, batch, testsPassed) {
 	const repo = model.repos[unit.repo];
 	const changed = changedFiles(state.files, nowTests);
 	// `changed` has the test files that changed or are gone; `added` has the new ones.
 	const added = nowTests.some(entry => !state.files.includes(entry));
 	const differs = changed.length > 0 || added;
 	const files = repoFiles(model, repo, [...state.files, ...nowTests]);
-	const stop = reason => {
+	const stop = (reason, extra) => {
 		state.changed = changed.length ? changed : state.files.map(pathOf);
 		const diff =
 			state.commit && files.length
 				? excerpt(diffSince(repo.path, state.commit, files), 'head')
 				: '';
 		const why = changed.length ? `${reason}; changed test files: ${changed.join(', ')}` : reason;
-		return { asked: ask('test-changed', why, { diff }) };
+		return { asked: ask('test-changed', why, { diff, ...extra }) };
 	};
 
 	let cannot = null;
 	let inCopy = null;
 	if (!state.accepted && differs) {
 		const copy = state.commit
-			? await runCopy(model, unit, state.commit, files, items, batch)
+			? await runCopy(model, unit, state.commit, builds, files, items, batch)
 			: { error: 'there is no snapshot of the red state' };
 		if (copy.error) cannot = copy.error;
 		else if (copy.results.environment) cannot = copy.results.environment;
@@ -257,9 +277,9 @@ async function replayCheck(model, unit, state, items, nowTests, ask, batch, test
 			if (problem) return stop(problem);
 		}
 	} else if (changed.length) {
-		return stop(
-			cannot ? `cannot run the copy (${cannot})` : 'the test files changed after you accepted'
-		);
+		return cannot
+			? stop(`cannot run the copy (${cannot})`, { unchecked: true })
+			: stop('the test files changed after you accepted');
 	}
 
 	if (testsPassed.includes(unit.name)) {
@@ -376,6 +396,7 @@ export async function runRed(
 			model,
 			unit,
 			run.red,
+			buildsDir(dir, 'red', unit.repo),
 			items,
 			now.tests,
 			ask,
@@ -411,7 +432,7 @@ export async function runRed(
 		run.stage === 'tests'
 			? items.filter((item, n) => !item.holds && results[n].passed && !noTest(results[n]))
 			: [];
-	const holds = await earlierWork(model, unit, run, now.tests, early, batch);
+	const holds = await earlierWork(model, dir, unit, run, now.tests, early, batch);
 	const criteria = items.map((item, n) => {
 		const earlier = holds.includes(item.id);
 		const problem = earlier ? null : redProblem(item, results[n]);
@@ -427,6 +448,7 @@ export async function runRed(
 		writeRun(dir, run);
 		return { status: 'not-red', next: 'fix', ok: false, criteria, other: now.other };
 	}
+	saveBuilds(model.repos[unit.repo].path, buildsDir(dir, 'red', unit.repo));
 	run.red = {
 		status: 'red',
 		at: new Date().toISOString(),

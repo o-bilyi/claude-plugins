@@ -33,11 +33,17 @@ export function parts(text) {
 
 const findPart = (list, re) => list.find(p => re.test(p.title));
 
-export const valueOf = (body, name) =>
-	body
-		.match(new RegExp(`^\\W*${name}\\W*:[ \\t]*(.+)$`, 'im'))?.[1]
-		.replace(/^`|`$/g, '')
-		.trim() ?? null;
+// Removes the backticks only when one pair holds the whole value.
+const unquote = value =>
+	value
+		.trim()
+		.replace(/^`([^`]*)`$/, '$1')
+		.trim();
+
+export const valueOf = (body, name) => {
+	const value = body.match(new RegExp(`^\\W*${name}\\W*:[ \\t]*(.+)$`, 'im'))?.[1];
+	return value === undefined ? null : unquote(value);
+};
 
 // `Kind: bug` in the plan, else feature.
 export function planKind(text) {
@@ -85,39 +91,53 @@ function stepPart(text) {
 // The step IDs of a plan (S1, S2 and so on), in the order of the plan.
 export const stepIds = text => ids(stepPart(text), 'S');
 
-// The steps of a plan in order, each with the text after its ID: `[{ id, text }]`. An indented `Files:`
-// line under a step belongs to that step.
+// Each line that matches `re`, with its nested lines: the indented lines up to the next line with no
+// indent.
+function withNested(lines, re) {
+	const found = [];
+	let open = false;
+	for (const line of lines) {
+		const match = line.match(re);
+		if (match) {
+			found.push({ match, more: [] });
+			open = true;
+		} else if (/^\S/.test(line)) open = false;
+		else if (open && line.trim()) found.at(-1).more.push(line);
+	}
+	return found;
+}
+
+// The steps of a plan in order, each with the text after its ID and its nested lines:
+// `[{ id, text, more }]`. An indented `Files:` line under a step belongs to its text.
 export function stepLines(text) {
 	const re = new RegExp(String.raw`${ITEM_PREFIX}(S\d+)\b(.*)$`);
-	const steps = [];
-	for (const line of stepPart(text).split('\n')) {
-		const m = line.match(re);
-		if (m) steps.push({ id: m[1], text: m[2] });
-		else if (steps.length && /^\s+Files:/.test(line)) steps.at(-1).text += `. ${line.trim()}`;
-	}
-	return steps;
+	const isFiles = line => /^\s+Files:/.test(line);
+	return withNested(stepPart(text).split('\n'), re).map(({ match, more }) => ({
+		id: match[1],
+		text: [match[2], ...more.filter(isFiles).map(line => line.trim())].join('. '),
+		more: more.filter(line => !isFiles(line)),
+	}));
 }
 
 const TESTS_FIRST = /\btests first\b/i;
 const CRITERIA_PART = /\bacceptance criteria\b/i;
 
 // The acceptance criteria of a plan. A criterion with the word "(manual)" on its line needs no test; a
-// quoted "(manual)" in the text of the criterion does not count. The lines of the `Tests first` part are
-// not criteria.
+// quoted "(manual)" or `Expect:` in the text of the criterion does not count. The lines of the
+// `Tests first` part are not criteria.
 export function criteria(text) {
 	const list = parts(text ?? '');
 	const own = findPart(list, CRITERIA_PART);
 	return (own ? [own] : list.filter(p => !TESTS_FIRST.test(p.title)))
-		.flatMap(p => p.body.split('\n'))
-		.flatMap(line => {
-			const m = line.match(CRITERION_LINE);
-			if (!m) return [];
-			const text = m[2]
-				.replace(/\bExpect\s*:.*$/i, '')
-				.replace(/(?:^|\s)\(manual\)/gi, ' ')
+		.flatMap(p => withNested(p.body.split('\n'), CRITERION_LINE))
+		.map(({ match: m, more }) => {
+			const masked = m[2].replace(/`[^`]*`/g, quoted => 'x'.repeat(quoted.length));
+			const end = masked.search(/(?:^|\s)Expect\s*:/i);
+			const text = (end < 0 ? m[2] : m[2].slice(0, end))
+				.replace(/(`[^`]*`)|(?:^|\s)\(manual\)/gi, (_, quoted) => quoted ?? ' ')
 				.replace(/^\s*[:—–-]?\s*/, '')
 				.trim();
-			return [{ id: m[1], manual: /(?:^|\s)\(manual\)/i.test(m[2]), text }];
+			return { id: m[1], manual: /(?:^|\s)\(manual\)/i.test(masked), text, more };
 		});
 }
 
@@ -135,11 +155,8 @@ export function alsoCheck(text) {
 export function checkOf(line) {
 	const m = line.match(CRITERION_LINE);
 	if (!m) return null;
-	const expect =
-		m[2]
-			.match(/\bExpect\s*:\s*(.+)$/i)?.[1]
-			.replace(/^`|`$/g, '')
-			.trim() ?? null;
+	const quoted = m[2].match(/\bExpect\s*:\s*(.+)$/i)?.[1];
+	const expect = quoted === undefined ? null : unquote(quoted);
 	const steps = m[2].split(/\bExpect\b/i)[0].match(/\bS\d+\b/g) ?? [];
 	return { id: m[1], steps, expect, holds: /\(holds\)/i.test(m[2]) };
 }
@@ -169,16 +186,18 @@ function duplicates(list) {
 	return [...new Set(list.filter((id, i) => list.indexOf(id) !== i))];
 }
 
-// A plan path with a slash exists when it is relative to the project root, to a repo or to a unit, or
-// when a tracked file of a repo ends with it. A bare name is not checked.
-export function pathExists(model, path) {
-	if (!path.includes('/')) return true;
+// A plan path exists when it is relative to the project root, to a repo or to a unit, or when a tracked
+// file of a repo ends with it.
+export function fileExists(model, path) {
 	const repos = Object.values(model.repos).map(r => r.path);
 	const states = Object.values(model.repos).flatMap(r => r.state ?? []);
 	const bases = [model.root, ...repos, ...states, ...Object.values(model.units).map(u => u.path)];
 	if (bases.some(base => existsSync(join(base, path)))) return true;
 	return repos.some(repo => gitList(repo, ['ls-files']).some(file => file.endsWith(`/${path}`)));
 }
+
+// `fileExists` for a path with a slash. A bare name is not checked.
+export const pathExists = (model, path) => !path.includes('/') || fileExists(model, path);
 
 // The units that the paths after `Files:` in the plan belong to. A path is relative to the project root
 // or to a repo. Of nested units, the deepest one counts.

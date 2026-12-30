@@ -125,7 +125,7 @@ describe('v0.34.1 fixes', () => {
 		stubOutput(p, 't', HIDDEN, 1);
 		const r = toReview(p);
 		expect(r, 'ACTION: ask');
-		expect(r, 'Some checks did not run: a dependency cannot load.');
+		expect(r, 'Some checks did not run: the environment stopped them.');
 		expect(r, 'next decide accept -');
 		assert.equal(runOf(p).round ?? 0, 0, 'no round');
 		assert.ok(!runOf(p).events.some(e => e.type === 'round'), 'no round event');

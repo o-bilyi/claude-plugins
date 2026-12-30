@@ -4,6 +4,31 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.41.0 - 2026-12-30
+
+### Added
+
+- The line `No change: <path> — <reason>` in the report of the implementer of an item. It counts only for a planned file that exists. Then `next` asks no question and starts no round. The reviewer checks the reason, and the report lists these files.
+- `red` and the snapshots of a run keep the saved builds of the linked workspace packages. The copy of `red` uses them.
+- The metrics have the questions of each run. `metrics` shows them by kind, and the number of repeated questions.
+
+### Changed
+
+- After `keep` at the question about files that do not exist, the run goes on with no agent. The words of the user go to the reviewer.
+- The environment question starts with "Some checks did not run: the environment stopped them."
+- The item file has the full text of each criterion and the nested lines of criteria and steps.
+
+### Fixed
+
+- A moved file gives no question about its old path.
+- A rebuilt workspace package no longer gives a false `passes without the code`.
+- A sandbox failure (`EMFILE: too many open files`, `connect EPERM`) gets the tag `environment`. It starts no round, and `red` does not count it as a good red result.
+- When `git worktree add` fails, the copy still gets the files of the commit. When the copy cannot run, the question has the error of git.
+- A run counts only its own planner tokens and seconds.
+- In a run with no items, you can answer a question from the last check. Before, `next` stopped with
+  "implementer-fix has no result".
+- A value in the plan keeps its backticks, unless one pair holds the whole value.
+
 ## 0.40.1 - 2026-12-29
 
 ### Fixed

@@ -20,6 +20,7 @@ import { diffSince } from './replay.mjs';
 import { buildReport } from './report.mjs';
 import {
 	addEvent,
+	clearBuilds,
 	metricsFile,
 	outerName,
 	readMetrics,
@@ -259,6 +260,7 @@ function afterLearn(c, run) {
 }
 
 function showReport(c, run) {
+	clearBuilds(c.dir);
 	const { result } = run;
 	const requests = requestsOf(run);
 	const replanned = (run.items ?? []).filter(i => i.replanned).map(i => i.id);

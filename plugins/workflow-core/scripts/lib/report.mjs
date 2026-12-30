@@ -94,6 +94,10 @@ export function buildReport(c, run, result) {
 			`+${size.added} -${size.deleted}, estimate ${estimate ?? 'none'}${estimate ? ` (${Math.round(((size.added + size.deleted) / estimate) * 100)}%)` : ''}`
 		),
 		section('Scope', renderScope(found)),
+		section(
+			'Files with no change',
+			bullets((run.items ?? []).flatMap(i => i.noChange ?? []).map(e => `${e.path} — ${e.reason}`))
+		),
 		section('Spec', specText(c, run)),
 		section('Lessons', lessonsText(run)),
 		section('Tests', tester ? `${tester.table}\n\nRESULT: ${tester.result}` : 'No tester result.'),

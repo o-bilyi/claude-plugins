@@ -2,19 +2,25 @@ import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-export function git(cwd, args, { input, env } = {}) {
+// `{ out }` with the output of git, or `{ error }` with its error text on one line.
+export function gitTry(cwd, args, { input, env } = {}) {
 	try {
-		return execFileSync('git', args, {
+		const out = execFileSync('git', args, {
 			cwd,
 			input,
 			env: env && { ...process.env, ...env },
 			encoding: 'utf8',
 			maxBuffer: 256 * 1024 * 1024,
-			stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'],
+			stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
 		});
-	} catch {
-		return null;
+		return { out };
+	} catch (error) {
+		return { error: error.stderr?.trim().replace(/\s*\n\s*/g, ' ') || error.message };
 	}
+}
+
+export function git(cwd, args, options) {
+	return gitTry(cwd, args, options).out ?? null;
 }
 
 export function gitList(cwd, args) {

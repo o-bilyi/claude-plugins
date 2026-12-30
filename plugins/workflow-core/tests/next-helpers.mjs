@@ -71,10 +71,10 @@ export const CLEAN = review('none', 'REVIEW: CLEAN');
 const B1 = '- B1 [correctness] a.ts:1 — it breaks — a call fails — fix it';
 export const BLOCKING = review(B1, 'REVIEW: BLOCKING (1)');
 
-export function begin({ plan: planText = plan(), config = CONFIG, clear = true } = {}) {
+export function begin({ plan: planText = plan(), config = CONFIG, clear = true, files } = {}) {
 	const p = createProject({
 		config,
-		files: { 'a.ts': '', 'runner.sh': RUNNER, 'check.sh': CHECK_SH },
+		files: { 'a.ts': '', 'runner.sh': RUNNER, 'check.sh': CHECK_SH, ...files },
 	});
 	wc(p, ['state', 'start', '--plan', '-'], planText);
 	if (clear) wc(p, ['next'], '');

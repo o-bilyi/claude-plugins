@@ -118,7 +118,10 @@ tsbuildinfo/<unit>/<check>      incremental tsc state
 run.json                        the open workflow run (project-wide; see below)
 progress.md                     the progress ledger of the open run: steps, items, open findings, events
 items/index.md                  the items of an item run, with `[ ]`, `[~]` and `[x]` drawn by the script from `run.json`
-items/I<n>-<slug>.md            the file of one item: Goal, Files, Uses, Criteria (with Expect), Out of scope
+items/I<n>-<slug>.md            the file of one item: Goal, Files, Uses, Criteria (with Expect and the full text), Steps, Out of scope
+builds/<name>/<repo key>/       the saved builds of a snapshot of the open run (`root` for the key `.`)
+planner-usage.json              the new usage of the planner before a run starts (project-wide)
+planner-counted.json            transcript of a planner -> the usage that a run already counted (project-wide)
 plan.md                         a copy of the plan of the open run, for `scope`
 reports/<name>-<n>.md         the full report of an agent, saved when `result` records it
 metrics.jsonl                   one line per finished run (project-wide)
@@ -147,14 +150,19 @@ tsc prints a union of string literals in an order that changes between runs. The
 A long union that tsc cuts (`"a" | ... 3 more ... | "z"`) becomes `<union of 5 literals>`. The reference
 cache has format 3, so older cache files run again.
 
-**Environment failures.** Sometimes a package in `node_modules` cannot load a file of its own. The output
+**Environment failures.** The sandbox limits file watchers and blocks connections. A test spec, or a check
+without a parser, with `EMFILE: too many open files` or `connect EPERM <address>` gets the tag `environment`.
+In `red`, a failed test with one of these lines gives `RED: environment`.
+
+Sometimes a package in `node_modules` cannot load a file of its own. The output
 then shows `Cannot find module` with a `node_modules` require stack, or vitest
 `Failed to load url ... in .../node_modules/...`. The script tags such a test spec, or such a check without
 a parser, `environment`, also when the spec is touched. A sandbox rule that hides the file (for example
 `**/*secret*` and `prop-types/lib/ReactPropTypesSecret.js`) or a broken install causes it.
 
 Such a check did not run, so the result is FAIL with `, N environment`. `next` starts no round: it asks the
-user to fix the environment and continue (the checks run again), accept, or stop.
+user to fix the environment and continue (the checks run again), accept, or stop. When the config has no
+`checks.sandbox` key, `continue` also turns the sandbox off for the run.
 
 **Run state and metrics.** `run.json`, `plan.md`, `plan-hint` and `metrics.jsonl` belong to the project, not to one
 repo. They go in the state dir of the root repo. In a workspace, they go in the state dir of the first
@@ -188,6 +196,10 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   reviewer, each reviewer whose paths match a file of the fix, and each one whose finding went to the fix.
   The pass that changes a quick run to full mode keeps each matched reviewer, and each project reviewer gets the diff of the first pass.
   A script duplicate that the user skipped does not block again.
+- In an item run, a planned file that needs no change has the line `No change: <path> — <reason>` in the report of the implementer.
+  The line counts only for a file that exists. Then `next` does not ask about the file and starts no round.
+  The reviewer checks each reason, and the report lists the files. For a planned file that does not exist,
+  `next` asks. `keep` keeps the plan: no agent starts, and the words of the user go to the reviewer as the reason.
 - A bug plan with `Hypothesis:` has `Root cause:` in the report of the implementer. `refuted` makes `next` ask, and
   `confirmed` goes on. A `## Root cause` part has `Cause:` with `Evidence: <path>:<line>`, or
   `Hypothesis:`. `plan check` needs the part in a bug plan.
@@ -237,14 +249,19 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   Each criterion must run one or more tests. The script reads the count from the summary of vitest,
   jest and `node --test`. At the first run, 0 tests prints `NEXT: fix`. Later, 0 tests prints
   `NEXT: ask`. For another runner, the script has no count and prints a warning.
-  When the copy cannot run (a load error of a criterion, no snapshot or a worktree failure), the
+  When `git worktree add` fails, the script writes the files of the commit to the folder of the copy.
+  When the copy cannot run (a load error of a criterion, no snapshot or a git failure), the
   script uses the hashes. With no changed test file but a new one, it prints the warning "cannot run the copy", and
-  the real tree decides. With a changed test file, it prints `NEXT: ask` with the diff.
-  The copy has no build. A test that imports a package from `dist` cannot load in the copy, so the
-  script uses the hashes for it. The script always removes the worktree.
-  Limits of the replay: the dependency dirs in the copy are links to the real ones. A test that imports
-  a sibling workspace package thus runs against the current code of that package. This can give a
-  false `passes without the code` ask. The replay does not see a weaker config, setup or fixture file
+  the real tree decides. With a changed test file, it prints `NEXT: ask` with the diff. The question
+  then says that the script could not check the changed tests. The script always removes the copy.
+  With each snapshot except the review one, the script keeps the saved builds. These are the ignored
+  folders of the workspace packages that a `node_modules` folder links to, without `node_modules`. The
+  copy links these packages to its own folders with the saved builds. The report and `state clear`
+  delete them.
+  Limits of the replay: the other dependencies in the copy are links to the real ones. The script does
+  not build in the copy, and it saves no single ignored file. A test that imports a build that the script
+  did not save cannot load there. The copies for the reference of a check link the real packages.
+  The replay does not see a weaker config, setup or fixture file
   that is not a test file. An example is a vitest or jest config with `passWithNoTests` or an
   `exclude`. The reviewer sees these files in the list of other touched files. The replay also does
   not see a weaker test that still fails in the copy with its Expect text. An example is one assertion
@@ -257,7 +274,9 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
   listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user. In a tests-first run, the line is `COVERAGE: the red step proved the criteria (RED: <status>)`, with the notes of `red`, in place of the ID match.
 - At the report, `next` adds what the run knows to the metrics. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the red state and the findings. `next` records them once. `metrics`
-  shows the means and the median size against the estimate.
+  shows the means and the median size against the estimate. It also shows the number of questions by
+  kind, and the number of questions that repeat in one run. A question repeats when its kind and first line
+  are the same.
 
 **Flaky tests.** `check --retry` runs a failed test check one more time and puts the result in `retry`.
 The script calls an `unsure` failure that passed on the second run flaky (`summary.flaky`). A `caused` failure stays
