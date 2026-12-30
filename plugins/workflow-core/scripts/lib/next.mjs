@@ -36,6 +36,7 @@ import {
 import {
 	alsoCheck,
 	criteria,
+	fileExists,
 	needsTestsFirst,
 	pathExists,
 	rootCause,
@@ -48,6 +49,7 @@ import { holdsNow, redHolds, renderRed, runRed } from './red.mjs';
 import { reportFile } from './report.mjs';
 import {
 	addEvent,
+	addNoChange,
 	addNote,
 	advancePhase,
 	itemFile,
@@ -297,10 +299,16 @@ function askStop(c, run, name) {
 	);
 }
 
+const redProblemLine = red => {
+	if (red.unchecked) return `The script could not check the changed tests: ${red.reason}.`;
+	const reason = red.status === 'test-changed' ? `: ${red.reason}` : '';
+	return `The new tests do not fail as the plan expects${reason}.`;
+};
+
 const redQuestion = red =>
 	red.status === 'environment'
 		? `The test run failed in the environment, so the new tests did not run. Fix the environment and continue, or stop?\n${renderRed(red)}`
-		: `The new tests do not fail as the plan expects. Fix them, accept them, or stop?\n${renderRed(red)}`;
+		: `${redProblemLine(red)} Fix them, accept them, or stop?\n${renderRed(red)}`;
 
 // Runs `red` in a tests-first run. Returns the action of an ask or a fix round, or null when the tests
 // are as they must be. In the stage `tests`, a red with only `free` problems goes back to the same
@@ -317,7 +325,8 @@ async function redGate(c, why, stage, testsPassed = []) {
 		current.environment = { ...current.environment, [red.unit]: red.reason };
 	}
 	if (red.next === 'ask') {
-		return ask(c, current, 'red', redQuestion(red), 'the red check needs a decision of the user');
+		const kind = red.status === 'environment' ? 'environment' : 'red';
+		return ask(c, current, kind, redQuestion(red), 'the red check needs a decision of the user');
 	}
 	if (red.next !== 'fix') return null;
 	const failed = red.criteria.filter(x => !x.ok && !x.free);
@@ -404,7 +413,7 @@ async function afterTester(c, run) {
 			c,
 			run,
 			'environment',
-			`Some checks did not run: a dependency cannot load. Fix the environment and continue, accept, or stop?\n${failureLines({ failures: environment.map(f => f.item) }).join('\n')}\nTo fix: allow the file in the sandbox (/sandbox), run \`next\` outside the sandbox, or install the dependencies again. "continue" runs the checks again.`,
+			`Some checks did not run: the environment stopped them. Fix the environment and continue, accept, or stop?\n${failureLines({ failures: environment.map(f => f.item) }).join('\n')}\nTo fix: allow the file in the sandbox (/sandbox), run \`next\` outside the sandbox, or install the dependencies again. "continue" runs the checks again.`,
 			'no code round can fix the environment: the user decides'
 		);
 	}
@@ -421,9 +430,22 @@ async function afterTester(c, run) {
 	}
 	if (run.item === 'final' && inItems(run)) return toReport(c, run, 'PASS');
 	const item = run.item === 'final' ? null : currentItem(c, run);
-	const missing = item ? missingStepFiles(c.model, item, itemRecord(run).start) : [];
-	const gone = missing.filter(path => !pathExists(c.model, path));
+	const record = itemRecord(run);
+	let missing = item ? missingStepFiles(c.model, item, record.start) : [];
+	let unmade = [];
+	if (record?.noChange) {
+		// An entry stays while its file is not in the diff. An entry of the implementer needs the file, also
+		// for a bare name.
+		unmade = record.noChange.filter(e => !e.kept && !fileExists(c.model, e.path)).map(e => e.path);
+		record.noChange = record.noChange.filter(
+			e => missing.includes(e.path) && !unmade.includes(e.path)
+		);
+		missing = missing.filter(path => !record.noChange.some(e => e.path === path));
+		writeRun(c.dir, run);
+	}
+	const gone = missing.filter(path => unmade.includes(path) || !pathExists(c.model, path));
 	if (gone.length) {
+		run.goneFiles = gone;
 		return ask(
 			c,
 			run,
@@ -436,7 +458,7 @@ async function afterTester(c, run) {
 		return round(
 			c,
 			run,
-			`Steps not done: these files of the item are not in its diff: ${missing.join(', ')}`,
+			`Steps not done: these files of the item are not in its diff: ${missing.join(', ')}\nFor a file that needs no change, add the line \`No change: <path> — <reason>\` to your report.`,
 			'the diff of the item misses a file of its steps',
 			stage
 		);
@@ -702,6 +724,8 @@ function proceed(c, run, fresh) {
 			`Do nothing. The planner ends with \`node "${WC}" --root "${c.model.root}" item ${run.item} --set -\`. If the planner finished and did not run it, run that command yourself, with the new item file on stdin. Then run \`next\` again. If the planner is lost, run \`node "${WC}" next --fresh\`.`
 		);
 	}
+	// A run with no items is at the last check with the stage `task`: its question came from that check.
+	if (run.stage === 'task' && run.item === 'final') return finalCheck(c, run);
 	const name = implementerName(run.item);
 	const expected = { tests: [name], task: [name], fix: [name], review: run.reviewers }[run.stage];
 	const missing = expected.find(name => !run.results?.[name]);
@@ -778,6 +802,8 @@ export async function decide(model, config, choice, words) {
 	const c = context(model, config, dir);
 	const { kind, resume, question } = run.ask;
 	delete run.ask;
+	const gone = run.goneFiles;
+	delete run.goneFiles;
 	if (DECIDED_ASKS.includes(kind)) {
 		const text = decideFindings(run, kind, choice, question, resume);
 		const entry = { item: run.item ?? null, kind, choice, text, words };
@@ -810,6 +836,15 @@ export async function decide(model, config, choice, words) {
 		writeRun(dir, run);
 		const text = `${findingLines(found)}\n\nUser decision: ${words}`;
 		return round(c, run, text, 'the user chose to fix the findings of the item', 'fix');
+	}
+	if (gone && choice === 'keep') {
+		const reason = words.trim() || 'none';
+		addNoChange(
+			itemRecord(run),
+			gone.map(path => ({ path, reason, kept: true }))
+		);
+		writeRun(dir, run);
+		return proceed(c, run);
 	}
 	if (kind === 'spec') return answerSpec(c, run, words);
 	if (kind === 'lessons') return answerLessons(c, run, words);

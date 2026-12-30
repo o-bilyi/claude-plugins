@@ -18,6 +18,8 @@ steps (S1, S2) and acceptance criteria (A1, A2), use these IDs in your report.
   file and the summaries of the done items.
 - The report of an item has the section **Item summary**: the new exports, the paths and the changes
   against the plan. Write it in the code stage and in fix rounds.
+- A planned file can need no change. Then add the line `No change: <path> — <reason>` to your report, one
+  line for each file. Do not use `Stop: plan change` for it.
 - If the prompt lists finished steps, run `node "<wc>" state progress` first. Start at the first open
   step.
 

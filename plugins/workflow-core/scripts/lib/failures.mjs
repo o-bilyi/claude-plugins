@@ -39,6 +39,15 @@ const DEPENDENCY = [
 	/Failed to load url (\S+)[^\n]*? in (\S*\/node_modules\/\S+)/,
 ];
 
+// A failure of the sandbox: it limits the file watchers and blocks connections.
+const SANDBOX = /\bEMFILE: too many open files\b|\bconnect EPERM \S+/;
+
+// The reason that the sandbox stopped a run, or null.
+export function sandboxError(text) {
+	const match = text.match(SANDBOX);
+	return match ? `environment: the sandbox stopped it (${match[0]})` : null;
+}
+
 // The package of a path in node_modules: `prop-types` or `@scope/name`.
 function packageOf(path) {
 	const parts = path
@@ -48,8 +57,10 @@ function packageOf(path) {
 	return parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0];
 }
 
-// The reason of a dependency that cannot load, or null.
+// The reason of a sandbox failure or of a dependency that cannot load, or null.
 export function dependencyError(text) {
+	const sandbox = sandboxError(text);
+	if (sandbox) return sandbox;
 	for (const re of DEPENDENCY) {
 		const match = text.match(re);
 		if (match)
@@ -183,10 +194,10 @@ function touchedRead(spec, cwd, touched) {
 	return null;
 }
 
-// Tags the failing specs of a test run: `[{ spec, tag, reason, lines }]`. A spec that fails because a
-// dependency cannot load is `environment`, also when the change touched it. `output` is the full output,
-// `cwd` the unit directory, `paths` the touched paths relative to it, `project` the absolute touched
-// paths of the whole project.
+// Tags the failing specs of a test run: `[{ spec, tag, reason, lines }]`. A spec that fails because of
+// the sandbox or because a dependency cannot load is `environment`, also when the change touched it.
+// `output` is the full output, `cwd` the unit directory, `paths` the touched paths relative to it,
+// `project` the absolute touched paths of the whole project.
 export function tagFailures(output, cwd, paths, dependent, project = []) {
 	const touched = new Set([...paths.map(p => resolve(cwd, p)), ...project]);
 	const specs = failingSpecs(output, cwd);

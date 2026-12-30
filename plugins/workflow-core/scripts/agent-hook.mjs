@@ -4,6 +4,8 @@ import { findRoot, loadConfig, UnsupportedVersionError } from './lib/config.mjs'
 import { buildModel } from './lib/model.mjs';
 import { recordResult } from './lib/result.mjs';
 import {
+	addPlannerUsage,
+	innerName,
 	outerName,
 	projectState,
 	readRun,
@@ -14,8 +16,14 @@ import {
 import { agentUsage } from './lib/usage.mjs';
 import { readStdin } from './lib/stdin.mjs';
 
+function isPlanner(run, payload) {
+	const meta = metaName(payload);
+	return meta ? innerName(run, meta) === 'planner' : payload.agent_type === 'workflow-core:planner';
+}
+
 // Writes the tokens and the seconds of each subagent that stops while the run is open. The key is the
-// meta name, else the outer name of the awaited agent, else the agent type and ID.
+// meta name, else the outer name of the awaited agent, else the agent type and ID. A planner has the one
+// entry `planner`, which gets only its new work.
 function recordUsage(dir, run, payload) {
 	const meta = metaName(payload);
 	const started = (run.events ?? []).filter(e => e.type === 'agent').map(e => e.text);
@@ -24,20 +32,22 @@ function recordUsage(dir, run, payload) {
 	if (!usage) return;
 	withRunLock(dir, () => {
 		const fresh = readRun(dir);
-		const key =
-			meta ?? (name ? outerName(fresh, name) : `${payload.agent_type}-${payload.agent_id}`);
-		fresh.agents = { ...fresh.agents, [key]: usage };
+		if (isPlanner(fresh, payload)) {
+			addPlannerUsage(dir, fresh, payload.agent_transcript_path, usage);
+		} else {
+			const key =
+				meta ?? (name ? outerName(fresh, name) : `${payload.agent_type}-${payload.agent_id}`);
+			fresh.agents = { ...fresh.agents, [key]: usage };
+		}
 		writeRun(dir, fresh);
 	});
 }
 
 // The planner ends before `state start`: its usage waits in a file until the run starts.
-function keepPlannerUsage(dir, payload) {
-	const meta = metaName(payload);
-	const planner = meta ? meta === 'planner' : payload.agent_type === 'workflow-core:planner';
-	const usage =
-		planner && payload.agent_transcript_path && agentUsage(payload.agent_transcript_path);
-	if (usage) savePlannerUsage(dir, usage);
+function keepPlannerUsage(dir, run, payload) {
+	const file = payload.agent_transcript_path;
+	const usage = isPlanner(run, payload) && file && agentUsage(file);
+	if (usage) savePlannerUsage(dir, file, usage);
 }
 
 // Records the report of an awaited agent in the run. PreToolUse on SubagentHandback checks the report
@@ -59,7 +69,7 @@ async function main() {
 	const dir = projectState(buildModel(root, config));
 	const run = readRun(dir);
 	if (!run.phase || run.phase === 'done') {
-		if (!handback) keepPlannerUsage(dir, payload);
+		if (!handback) keepPlannerUsage(dir, run, payload);
 		return;
 	}
 	if (!handback) recordUsage(dir, run, payload);

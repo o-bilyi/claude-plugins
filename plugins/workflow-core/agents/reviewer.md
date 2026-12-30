@@ -22,6 +22,9 @@ You review a change. You do not edit files. You do not run test suites or checks
 - The facts of the script, when the prompt includes them: duplicate function bodies and unused exports.
   The script already reports each duplicate as a blocking finding: do not list it again. Judge each
   unused export: report it when nothing needs it.
+  The facts can also name files of the item with no change, each with a reason. Check each reason. If
+  the implementer did not do the step, report a blocking `plan` finding. An entry that the user keeps is
+  a decision of the user.
 - The touched files: `node "<wc>" touched --json`. It gives project-relative `files`, and the files of
   each repo under `repos`. It includes new files that git does not track. It leaves out the files that
   were dirty before the task.

@@ -4,6 +4,7 @@ import { addSignal } from './lessons.mjs';
 import { rootCause } from './plan.mjs';
 import {
 	addEvent,
+	addNoChange,
 	innerName,
 	outerName,
 	readPlan,
@@ -32,7 +33,7 @@ const TAILS = {
 	curator: 'The report has a `## Ops` part, with one op on each line, or `none`.',
 	reviewer:
 		'Each finding is `- B1 [<category>] <path:line> — <problem> — <scenario> — <fix>` (`F1` under "## Should fix"). The last line is `REVIEW: CLEAN` or `REVIEW: BLOCKING (<n>)`.',
-	implementer: `The report has the sections ${REQUIRED_SECTIONS.map(s => `**${s}**`).join(', ')}. An optional \`Stop: plan change — <reason>\`, \`Stop: wrong test — <reason>\` or \`Stop: wrong finding — <id> — <evidence>\` line makes the user decide. The report of an item implementer also has the section **Item summary** (new exports, paths, changes against the plan). The first report of a bug run with a hypothesis also has \`Root cause: confirmed|refuted — <path>:<line> — <evidence>\`.`,
+	implementer: `The report has the sections ${REQUIRED_SECTIONS.map(s => `**${s}**`).join(', ')}. An optional \`Stop: plan change — <reason>\`, \`Stop: wrong test — <reason>\` or \`Stop: wrong finding — <id> — <evidence>\` line makes the user decide. The report of an item implementer also has the section **Item summary** (new exports, paths, changes against the plan). A planned file that needs no change has the line \`No change: <path> — <reason>\`. The first report of a bug run with a hypothesis also has \`Root cause: confirmed|refuted — <path>:<line> — <evidence>\`.`,
 };
 
 const STOP_KINDS = { 'plan change': 'plan', 'wrong test': 'test', 'wrong finding': 'finding' };
@@ -137,6 +138,9 @@ function parseImplementer(text, { needsCause, needsSummary }) {
 	const stop = text.match(
 		/^\W*Stop\W*:\s*(plan change|wrong test|wrong finding)\s*[—-]+\s*(.+)$/im
 	);
+	const noChange = [
+		...text.matchAll(/^\W*No change\W*:[\s*]*`?(?:\.\/)?([^\s`]+)`?\s+[—-]+\s*(.+)$/gim),
+	].map(m => ({ path: m[1], reason: m[2].trim() }));
 	const body = key => (found[key] ?? []).join('\n');
 	return {
 		steps: body('Steps'),
@@ -150,6 +154,7 @@ function parseImplementer(text, { needsCause, needsSummary }) {
 				reason: stop[2].trim(),
 			},
 		}),
+		...(noChange.length && { noChange }),
 		...(cause && { rootCause: { status: cause[1].toLowerCase(), evidence: cause[2].trim() } }),
 	};
 }
@@ -163,7 +168,9 @@ function parseCurator(text) {
 const count = (text, one, many) => {
 	const n = text
 		.split('\n')
-		.filter(l => l.trim() && l.trim() !== 'none' && !/^\W*(Stop|Root cause)\W*:/i.test(l)).length;
+		.filter(
+			l => l.trim() && l.trim() !== 'none' && !/^\W*(Stop|Root cause|No change)\W*:/i.test(l)
+		).length;
 	return `${n} ${n === 1 ? one : many}`;
 };
 
@@ -228,6 +235,7 @@ export function recordResult(dir, name, text) {
 			};
 			const item = run.items?.find(i => i.id === resolved.match(ITEM_AGENT)?.[1]);
 			if (item && parsed.itemSummary) item.summary = parsed.itemSummary;
+			if (item && parsed.noChange && run.stage !== 'tests') addNoChange(item, parsed.noChange);
 			run.awaiting = (run.awaiting ?? []).filter(n => n !== resolved);
 			// The error and the tries of another awaited agent stay.
 			if (run.apiError?.name === resolved) delete run.apiError;

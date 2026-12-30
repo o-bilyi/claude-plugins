@@ -341,3 +341,93 @@ Run: 288658b3, 2026-12-29
 
 Test: plugins/workflow-core/tests/v0400-fixes.test.mjs › "A20: the report asks to correct the plan text of a replanned item"
 Run: 288658b3, 2026-12-29
+
+### S69 A step names `old.ts` and `new.ts`, and the implementer moves the file with the same content. `next` starts the reviewers, with no question and no round.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A1: a moved file gives no question and no round"
+Run: d7de5cc7, 2026-12-30
+
+### S70 A step names a file that does not exist, and the user answers `keep`. `next` starts the reviewers, and no implementer starts. After a fix round of the review, the question does not come back.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A2: after keep, a missing file starts no implementer and is not asked again"
+Run: d7de5cc7, 2026-12-30
+
+### S71 The report has `No change: src/keep.js — the generator gives the same file`, and the file exists. `next` starts the reviewers with no question and no round. The reviewer prompt and the final report have the path and the reason. This stays true after a fix round whose report has no such line.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A3: a file with a No change line goes to the reviewer and to the report"
+Run: d7de5cc7, 2026-12-30
+
+### S72 A `No change:` line for a file that does not exist does not stop the question. An existing file with no line gets the "Steps not done" round, and its text names `No change:`.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A4: only a No change line for a file that exists stops the round"
+Run: d7de5cc7, 2026-12-30
+
+### S73 `dist` of the linked package gives 1 when `saveBuilds` runs, and 2 later. A test in the copy with these builds reads 1. A third-party package still loads there. Without builds, the copy links as today.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A5: a test in the copy reads the saved builds"
+Run: d7de5cc7, 2026-12-30
+
+### S74 After `red`, the implementer changes a test file and rebuilds the contract package. The test depends only on that package. `red` prints `RED: green`, with no question.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A6: a rebuilt package does not change the red copy"
+Run: d7de5cc7, 2026-12-30
+
+### S75 I1 rebuilds the package, and this makes a criterion of I2 true. `red` of I2 accepts it with the note "an earlier step".
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A7: red accepts a criterion that the rebuilt package of an earlier item made true"
+Run: d7de5cc7, 2026-12-30
+
+### S76 The builds have no `.env` file and no `node_modules`. After the report action and after `state clear`, the state dir has no builds.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A8: the saved builds have only build folders, and they go at the end of the run"
+Run: d7de5cc7, 2026-12-30
+
+### S77 A touched spec that fails with `connect EPERM 127.0.0.1:5433`, and a lint check that fails with `EMFILE: too many open files, watch`, get the tag `environment`. `next` asks, and the round does not change. `ECONNREFUSED` keeps its tag of today.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A9: a sandbox failure of a touched spec and of a lint check is environment"
+Run: d7de5cc7, 2026-12-30
+
+### S78 In the stage `tests`, each new test fails with `connect EPERM`. `red` prints `RED: environment` and saves no red state. The question has the kind `environment`, and "continue" prints the `SANDBOX:` line.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A10: red reports tests that fail in the sandbox as environment, and continue turns it off"
+Run: d7de5cc7, 2026-12-30
+
+### S79 `git worktree add` fails. The copy still has the files of the commit, and a changed test that is good gives `RED: green`.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A11: when git cannot add a worktree, the copy has the files of the commit"
+Run: d7de5cc7, 2026-12-30
+
+### S80 `git worktree add` and `git checkout-index` both fail, and a test file changed. The question has the error text of git and "could not check the changed tests". It does not say that the tests do not fail as the plan expects. `accept` accepts the changed tests, and the run goes on.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A12: when the copy cannot run, the question has the error of git"
+Run: d7de5cc7, 2026-12-30
+
+### S81 One planner makes two plans in one session. The second run has only the tokens and the seconds after the start of the first run.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A13: two plans of one planner count only their own work"
+Run: d7de5cc7, 2026-12-30
+
+### S82 The same planner works again while the run is open. The run then has its first part plus the new part, and the next run does not count that part again.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A14: a planner that works in an open run adds only its new work"
+Run: d7de5cc7, 2026-12-30
+
+### S83 The item file has the full text of each criterion, the nested lines of a step and the whole line "Uses: `a`, `b`". `itemsOf` reads the same checks, steps and command from that file.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A15: the item file has the whole text of its criteria and steps"
+Run: d7de5cc7, 2026-12-30
+
+### S84 A run with a `plan` question two times and one `red` question has three entries in `asks`. `metrics` shows `plan: 2`, `red: 1` and one repeated question.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A16: the metrics count the questions of each kind and the repeated ones"
+Run: d7de5cc7, 2026-12-30
+
+### S85 `reference.md` names the saved builds, `EMFILE`, `No change:` and `planner-counted.json`. It has no text that the copy sees the current code of a sibling package.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A17: the reference has the saved builds and no limit on sibling packages"
+Run: d7de5cc7, 2026-12-30
+
+### S86 The changelog has the heading `0.41.0 - 2026-12-30`, and its entry names the saved builds.
+
+Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A18: the changelog has version 0.41.0 and names the saved builds"
+Run: d7de5cc7, 2026-12-30

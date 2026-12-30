@@ -200,6 +200,10 @@ and `next` reads it from `run.json`.
 
    After the last item, `next` runs the checks of all units and the scope check against the item files, and prints the report. It starts no review.
 
+   The implementer reports a planned file that needs no change with `No change: <path> — <reason>`. The line
+   counts only for a file that exists, and the reviewer checks the reason. For a planned file that was never
+   made, `next` asks. `keep` goes on with no agent.
+
    A `Stop: plan change` in an item makes `next` start the planner with the reason and the item file (stage `replan`). The planner ends with an `ITEM:` block. After the approval of the user, `wc.mjs item <In> --set -` writes the new item file, and `next` starts a new implementer for that item.
 
 5. **Test.** `next` runs `wc.mjs check --retry` for the touched units, with a Bash timeout of 600000 ms, and records the `tester` result itself. No agent runs the checks. The script tags each failure and writes the report (`summary.report`):
@@ -246,7 +250,7 @@ and `next` reads it from `run.json`.
      review finding is wrong (`Stop: wrong finding — <id> — <evidence>`);
    - `red` asks, also when a `(holds)` test still fails after one free try (kind `holds`).
 
-   The user answers with `next decide <continue|accept|stop> -`. A `holds` question takes `continue`, `keep` or `stop`. `next` records the words of the user as a
+   The user answers with `next decide <continue|accept|stop> -`. A `holds` question takes `continue`, `keep` or `stop`, and so does a `plan` question. `next` records the words of the user as a
    note. `continue` gives the task one more round.
 
 10. **Report.** The report gives the files per repo and the dependency and lockfile changes. It gives
@@ -380,15 +384,24 @@ and the diff of the test files. A criterion with no test after the first call pr
 The implementer reports the evidence, the user decides, and `red --accept` keeps the current hashes.
 After that, the script skips the replay, and only the hashes guard the test files.
 
-The copy has no build. A test that imports a package from `dist` fails to load in the copy. Then the
-copy cannot run, and the script uses the hashes. With no changed test file, it prints a warning
-("cannot run the copy"), and the real tree decides. With a changed test file, it prints `NEXT: ask`
-with the diff. The same fall back applies when there is no snapshot or the worktree fails. The script
-always removes the worktree, also after a failed command. `clearRun` removes the snapshot refs.
+The script does not build in the copy. With each snapshot except the review one, it keeps the saved
+builds: the ignored folders of the linked workspace packages. The copy links these packages to its own
+folders with these builds. Thus the tests see what they saw at that moment, also when a build was old.
+The report and `clearRun` delete the builds.
 
-The replay has limits. The linked dependency dirs point to the real ones. A test that imports a
-sibling workspace package thus runs against the current code of that package, which can give a false
-`passes without the code` ask. The replay does not see a weaker config, setup or fixture file that is
+When `git worktree add` fails, the script writes the files of the commit to the folder of the copy.
+In the copy, a test that imports a build that the script did not save fails to load. Then the copy cannot run,
+and the script uses the hashes. With no changed test file, it prints a warning
+("cannot run the copy"), and the real tree decides. With a changed test file, it prints `NEXT: ask`
+and says that it could not check the changed tests. The same fall back applies when there is no snapshot
+or git cannot write the files. The script always removes the copy, also after a failed command.
+`clearRun` removes the snapshot refs.
+
+A failed test with `EMFILE: too many open files` or `connect EPERM` did not run: the sandbox stopped it.
+`red` then prints `RED: environment`. Test specs, and checks without a parser, get the tag `environment`.
+
+The replay has limits. The other linked dependencies point to the real ones, and the copies for the
+reference of a check link the real packages. The replay does not see a weaker config, setup or fixture file that is
 not a test file. An example is a vitest or jest config with `passWithNoTests` or an `exclude`. The
 reviewer sees these files in the list of other touched files. The replay does not see a weaker test
 that still fails in the copy with its Expect text. An example is one assertion removed of two.
@@ -474,9 +487,12 @@ tsbuildinfo/<unit>/<check>         incremental tsc state
 run.json                           the open workflow run: mode, kind, engine, phase, stage, round, roundsTotal, items, item, steps, events, pass, plan, branches, findings, results, phase times, red
 progress.md                        the progress ledger of the open run
 items/index.md                     the items of the run with their state (`[ ]`, `[~]`, `[x]`), drawn by the script from run.json
-items/I<n>-<slug>.md               the file of one item: Goal, Files, Uses, Criteria (with Expect), Out of scope
+items/I<n>-<slug>.md               the file of one item: Goal, Files, Uses, Criteria (with Expect and the full text), Steps, Out of scope
 plan.md                            a copy of the plan of the open run
 metrics.jsonl                      one line per finished run
+builds/<name>/<repo key>/          the saved builds of a snapshot of the open run
+planner-usage.json                 the new usage of the planner before a run starts
+planner-counted.json               transcript of a planner -> the usage that a run already counted
 plan-hint                          the ID of the last session that got the plan mode context
 ```
 
@@ -507,6 +523,8 @@ for several clones, but nobody used more clones, so we removed it.
 - **Phase times.** Each write of the run state that changes the phase adds the time of the last phase to
   its total. Thus the run knows the time of each phase without help from the skill.
 - **Metrics.** `next` records one line for the run at the report. The script adds the mode, the kind, the rounds, the passes and the diffstat. It also adds the size against the estimate, the time of each phase, the stops to ask, the red state and the findings. `metrics` shows the number of runs per kind, the mean rounds and the stops to ask. It also shows the median size against the estimate, the mean time per phase, the blocking findings per reviewer and the categories. `/workflow-core:learn` reads them.
+  The line also has `asks`: the kind and the first line of each question. `metrics` shows the questions by
+  kind and the repeated ones.
 
 ## 8. Agents
 

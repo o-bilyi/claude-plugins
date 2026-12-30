@@ -99,7 +99,7 @@ only. See [docs/extras.md](docs/extras.md).
    - an implementer says that a test is wrong;
    - a `(holds)` test still fails after one free try.
 
-   You answer with `next decide <continue|accept|stop>` (at a `(holds)` question also `keep`), and the main session sends your words.
+   You answer with `next decide <continue|accept|stop>` (at a `(holds)` or plan question also `keep`), and the main session sends your words.
 
 4. Read the report. It has the changed files, the size against the estimate, the `RESULT:`, `COVERAGE:`
    and `REVIEW:` lines, and the open questions.
@@ -114,7 +114,7 @@ JS/TS is first-class. The other languages are best-effort: the plugin works, but
 
 - **Error parsers:** `tsc`, `eslint-json` and `oxlint`. Other tools use the exit code, so the plugin does not tell the errors from before the change from the new ones.
 - **Test count of `red`:** it reads the count from vitest, jest and `node --test`. For another runner, it prints a warning, and it does not see a deleted or renamed test.
-- **Replay copy:** it links `node_modules`, `.venv` and `venv`. It does not link other build caches, so the copy can be slow.
+- **Replay copy:** it links `node_modules`, `.venv` and `venv`. It copies the saved builds of the linked workspace packages. It does not link other build caches, so the copy can be slow.
 - **`scope` dependency files:** only `package.json`, `go.mod` and `requirements.txt`.
 - **Expect match:** for jest, vitest and `node --test`, the Expect text is a hint: a mismatch is a warning. For another runner, the match is on the whole output, and it must hold.
 

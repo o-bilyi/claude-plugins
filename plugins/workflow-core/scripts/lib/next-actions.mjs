@@ -16,7 +16,7 @@ const MEANS = {
 	fix: 'fix: at an item question, fix the findings of the item in the same item',
 	continue:
 		'continue: go on; your words go to the agent, with one more round when the rounds are used',
-	keep: 'keep: at a plan question, keep the plan as it is; your words go to the implementer',
+	keep: 'keep: at a plan question, keep the plan as it is; your words go to the implementer (for a missing file, to the reviewer, and no agent starts)',
 	accept: 'accept: end the run as ACCEPTED (at a red question: accept the changed tests)',
 	stop: 'stop: end the run as FAIL (at an item question: as STOPPED, with the items that are done)',
 };

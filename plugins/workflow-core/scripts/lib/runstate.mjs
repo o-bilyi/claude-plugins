@@ -15,7 +15,7 @@ import { commonGitPath, git } from './git.mjs';
 import { itemsOf, renderIndex, writeItems } from './items.mjs';
 import { buildModel } from './model.mjs';
 import { stepIds } from './plan.mjs';
-import { snapshotTree } from './replay.mjs';
+import { saveBuilds, snapshotTree } from './replay.mjs';
 
 const RUN_FILE = 'run.json';
 const PLAN_FILE = 'plan.md';
@@ -25,8 +25,11 @@ const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
 const SNAPSHOT_REFS = ['red', 'preflight', 'review', 'replan'];
-const ITEMS_DIR = 'items';
+export const ITEMS_DIR = 'items';
+const BUILDS_DIR = 'builds';
 const PLANNER_USAGE_FILE = 'planner-usage.json';
+// Transcript path of a planner -> the totals that a run already counted.
+const PLANNER_COUNTED_FILE = 'planner-counted.json';
 
 // The ref of a snapshot of the run. Each run has its own refs: the worktrees of a repo share them.
 // The name of an agent outside the run state: the name with a tag of the run, so that the agents of two
@@ -49,13 +52,22 @@ export const innerName = (run, name) => {
 
 export const snapshotRef = (run, name) => `refs/workflow-core/${run.id}/${name}`;
 
-// A snapshot commit of each repo, kept by the ref `name` of the run: repo key -> sha, or null.
+// The folder of the saved builds of a repo at the snapshot `name`, in the state dir `dir`.
+export const buildsDir = (dir, name, key) =>
+	join(dir, BUILDS_DIR, name, key === '.' ? 'root' : key);
+
+export const clearBuilds = dir => rmSync(join(dir, BUILDS_DIR), { recursive: true, force: true });
+
+// A snapshot commit of each repo, kept by the ref `name` of the run: repo key -> sha, or null. It also
+// saves the builds of each repo, except at `review`: no test copy uses that snapshot.
 export const snapshotRepos = (model, run, name) =>
 	Object.fromEntries(
-		Object.entries(model.repos).map(([key, repo]) => [
-			key,
-			snapshotTree(repo.path, snapshotRef(run, name)),
-		])
+		Object.entries(model.repos).map(([key, repo]) => {
+			if (name !== 'review') {
+				saveBuilds(repo.path, buildsDir(projectState(model), name, key));
+			}
+			return [key, snapshotTree(repo.path, snapshotRef(run, name))];
+		})
 	);
 
 // The metrics file: `metrics.jsonl` in the state directory that all worktrees of the project's repo
@@ -202,6 +214,7 @@ export function clearRun(dir) {
 	rmSync(join(dir, PLAN_FILE), { force: true });
 	rmSync(join(dir, PROGRESS_FILE), { force: true });
 	rmSync(join(dir, ITEMS_DIR), { recursive: true, force: true });
+	clearBuilds(dir);
 	// git finds the repo from inside its git dir; a missing ref or no git changes nothing
 	if (run.id) {
 		const refs = [...SNAPSHOT_REFS, ...(run.items ?? []).map(i => `${ITEMS_DIR}/${i.id}`)];
@@ -238,6 +251,36 @@ function takePlannerUsage(dir) {
 	return usage;
 }
 
+function readCounted(dir) {
+	try {
+		const counted = JSON.parse(readFileSync(join(dir, PLANNER_COUNTED_FILE), 'utf8'));
+		return isObject(counted) ? counted : {};
+	} catch {
+		return {};
+	}
+}
+
+function setCounted(dir, file, total) {
+	const counted = { ...readCounted(dir), [file]: total };
+	writeFileSync(join(dir, PLANNER_COUNTED_FILE), JSON.stringify(counted));
+}
+
+// The usage with `sign` times the usage `other` added to each of its values.
+const addUsage = (usage, other, sign = 1) =>
+	Object.fromEntries(
+		Object.entries(usage).map(([key, value]) => [key, value + sign * (other?.[key] ?? 0)])
+	);
+
+// The part of the total of a planner transcript that no run counted yet.
+const uncounted = (dir, file, total) => addUsage(total, readCounted(dir)[file], -1);
+
+// Adds the new usage of a planner that works in an open run. The caller writes the run.
+export function addPlannerUsage(dir, run, file, total) {
+	const planner = addUsage(uncounted(dir, file, total), run.agents?.planner);
+	run.agents = { ...run.agents, planner };
+	setCounted(dir, file, total);
+}
+
 // Starts a new run after the plan is approved. It keeps a copy of the plan for `scope`.
 export function startRun(dir, model, { mode, plan, planText, kind = 'feature', items = [] }) {
 	const chosen = mode ?? planMode(planText) ?? 'full';
@@ -263,7 +306,11 @@ export function startRun(dir, model, { mode, plan, planText, kind = 'feature', i
 		findings: [],
 		startedAt: new Date().toISOString(),
 	};
-	if (planner) run.agents = { planner };
+	if (planner) {
+		const { file, total, ...usage } = planner;
+		run.agents = { planner: usage };
+		setCounted(dir, file, total);
+	}
 	addEvent(run, 'start', `mode=${chosen}, kind=${kind}`);
 	return writeRun(dir, run);
 }
@@ -372,6 +419,15 @@ const testsOf = item =>
 		command: item.command,
 	});
 
+// Adds files with no change to an item, by path. An entry that the user kept stays as it is.
+export function addNoChange(item, entries) {
+	const byPath = new Map((item.noChange ?? []).map(e => [e.path, e]));
+	for (const entry of entries) {
+		if (!byPath.get(entry.path)?.kept) byPath.set(entry.path, entry);
+	}
+	item.noChange = [...byPath.values()];
+}
+
 // `item <In> --set -`: the new item file after a replan. The replan stage ends, and the next implementer
 // of the item starts again from the new file. A good red result stays when the new item has the same
 // criteria, Expect texts, unit and command: then the implementer writes the code, not the tests again.
@@ -394,6 +450,7 @@ export function setItem(dir, id, text) {
 	const keepRed = run.red?.status === 'red' && testsOf(old) === testsOf(fresh);
 	writeFileSync(file, text.endsWith('\n') ? text : `${text}\n`);
 	item.replanned = true;
+	delete item.noChange;
 	delete run.stage;
 	delete run.replan;
 	delete run.holdsTried;
@@ -598,6 +655,8 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 		cause: run.cause ? { status: run.cause.status, evidence: run.cause.evidence } : null,
 		findings: run.findings ?? [],
 		signals: run.signals ?? [],
+		// `<kind>: <first line of the question>`
+		asks: (run.events ?? []).filter(e => e.type === 'ask').map(e => e.text),
 	};
 	mkdirSync(dirname(file), { recursive: true });
 	appendFileSync(file, `${JSON.stringify(entry)}\n`);
@@ -637,7 +696,15 @@ export function summarizeMetrics(entries) {
 	const num = v => (typeof v === 'number' ? v : 0);
 	const blocking = {};
 	const categories = {};
+	const askKinds = {};
+	let repeatedAsks = 0;
 	for (const e of entries) {
+		const asks = Array.isArray(e.asks) ? e.asks : [];
+		for (const ask of asks) {
+			const kind = ask.split(':')[0];
+			askKinds[kind] = (askKinds[kind] ?? 0) + 1;
+		}
+		repeatedAsks += asks.length - new Set(asks).size;
 		for (const f of Array.isArray(e.findings) ? e.findings : []) {
 			const reviewer = f.reviewer ?? 'unknown';
 			if (f.severity === 'blocking') blocking[reviewer] = (blocking[reviewer] ?? 0) + 1;
@@ -666,6 +733,8 @@ export function summarizeMetrics(entries) {
 		meanPhaseSeconds: phases,
 		blockingByReviewer: blocking,
 		categories,
+		askKinds,
+		repeatedAsks,
 	};
 }
 
@@ -699,11 +768,16 @@ export function renderMetrics(summary) {
 	if (Object.keys(summary.categories).length) {
 		lines.push('findings by category:', ...pairs(summary.categories));
 	}
+	if (Object.keys(summary.askKinds).length) {
+		lines.push('questions by kind:', ...pairs(summary.askKinds));
+		lines.push(`repeated questions: ${summary.repeatedAsks}`);
+	}
 	return lines.join('\n');
 }
 
 // Keeps the usage of the planner, which ends before a run starts, for `startRun`.
-export function savePlannerUsage(dir, usage) {
+export function savePlannerUsage(dir, file, total) {
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, PLANNER_USAGE_FILE), JSON.stringify(usage));
+	const saved = { ...uncounted(dir, file, total), file, total };
+	writeFileSync(join(dir, PLANNER_USAGE_FILE), JSON.stringify(saved));
 }
