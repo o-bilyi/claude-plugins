@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { coverageReport } from './coverage.mjs';
+import { readLessons, WAITING_FILE } from './lessons.mjs';
 import { parts } from './plan.mjs';
 import { agentTotals, recordMetrics, metricsFile } from './runstate.mjs';
 import { say } from './say.mjs';
@@ -60,10 +61,15 @@ function specText(c, run) {
 		.join('\n');
 }
 
-// The lessons and rules that the user approved, or the reason that there are none.
-function lessonsText(run) {
-	if (run.closed?.lessons?.length) return bullets(run.closed.lessons);
-	return run.results?.['curator-learn'] ? 'none written' : 'no signals';
+// The lessons and rules that the user approved, or the reason that there are none. Then the new lessons
+// that wait, and the number of lines in the waiting file.
+function lessonsText(run, count) {
+	const none = run.results?.['curator-learn'] ? 'none written' : 'no signals';
+	const written = run.closed?.lessons?.length ? bullets(run.closed.lessons) : none;
+	if (!count) return written;
+	const added = run.closed?.waiting;
+	const fresh = added ? `\nNew lessons that wait:\n${bullets(added)}` : '';
+	return `${written}${fresh}\nLessons in \`${WAITING_FILE}\`: ${count} in total. Run /workflow-core:learn.`;
 }
 
 // Builds the report, records the metrics once, and returns the text for `ACTION: report`.
@@ -86,6 +92,7 @@ export function buildReport(c, run, result) {
 	const total = agentTotals(run);
 	const redLine = `RED: ${run.red?.status ?? 'not used'}`;
 	const review = reviewLine(run);
+	const waiting = readLessons(c.model.root, WAITING_FILE).length;
 	const lines = [
 		`RESULT: ${result}`,
 		section('Files', renderDiffstat(size)),
@@ -96,10 +103,14 @@ export function buildReport(c, run, result) {
 		section('Scope', renderScope(found)),
 		section(
 			'Files with no change',
-			bullets((run.items ?? []).flatMap(i => i.noChange ?? []).map(e => `${e.path} — ${e.reason}`))
+			bullets(
+				[...(run.items ?? []), run]
+					.flatMap(i => i.noChange ?? [])
+					.map(e => `${e.path} — ${e.reason}`)
+			)
 		),
 		section('Spec', specText(c, run)),
-		section('Lessons', lessonsText(run)),
+		section('Lessons', lessonsText(run, waiting)),
 		section('Tests', tester ? `${tester.table}\n\nRESULT: ${tester.result}` : 'No tester result.'),
 		section('Checks', [redLine, coverageReport(c.model, c.plan, run.red), review].join('\n')),
 		section(
@@ -141,7 +152,7 @@ export function buildReport(c, run, result) {
 				? `Tests: ${tester.result}, ${tester.caused} caused, ${tester.unsure} unsure, ${tester.preExisting ?? 0} pre-existing${byCheck(tester)}${tester.environment ? `, ${tester.environment} environment` : ''}.`
 				: 'Tests: no tester result.',
 			`${redLine}; ${review}.`,
-			`Spec: ${specText(c, run).split('\n')[0]}; lessons: ${run.closed?.lessons?.length ?? 0}.`,
+			`Spec: ${specText(c, run).split('\n')[0]}; lessons: ${run.closed?.lessons?.length ?? 0}${waiting ? `, ${waiting} waiting: run /workflow-core:learn` : ''}.`,
 			`Should-fix items: ${shouldFix.length}.`,
 			agents.length
 				? `Agents: ${thousands(total.tokens)} tokens (${thousands(total.output)} output) in ${duration(total.seconds)}.`

@@ -100,7 +100,8 @@ correct fix changes the plan. Do not improvise.
   product code. Run the test, and report that it fails and why. Then stop.
 - The first stage of a bug plan writes only the test that shows the bug (see "Tests first"). After `red`, you can
   change a test only when it still fails without the code. The main session replays it against the code
-  of the first run. A weaker test stops the run. If the test is wrong, stop and report.
+  of the first run. A weaker test stops the run. If the setup of a test of this run is wrong, correct it and
+  report it. If an expectation or an older test is wrong, stop and report.
 - When the Root cause part of the plan has `Hypothesis:`, the first stage checks the hypothesis in the code. Report
   `Root cause: confirmed|refuted — <path>:<line> — <evidence>`.
 
@@ -122,9 +123,10 @@ The message `task` that follows, to the same implementer, asks for the code.
 - If the code writes its output to a file, the test reads that file, not stdout.
 - After red, you can change a test file only when the test still fails without the code. The main
   session replays the tests against the code of the red call. A test that passes there, or a test that
-  no longer runs, stops the run. If a test is wrong, do not change the test file: end with
-  `Stop: wrong test — <reason>` and the evidence. The user decides. After that, the main session runs
-  `red --accept`.
+  no longer runs, stops the run.
+- If the setup of a test of this run is wrong, correct it and report it. Do not stop.
+- If an expectation or an older test must change, do not change the test file. End with
+  `Stop: wrong test — <reason>` and the evidence. The user decides.
 
 ## Before you report
 
@@ -146,7 +148,8 @@ finding has an ID, for example `reviewer B2`.
 - Examine every `unsure` failure. If your change caused it, fix it. If not, report the evidence.
 - Do not fix `pre-existing` failures.
 - For a failing test, first decide if it is a bad test, a product bug or a problem in the environment.
-  Change a test only when the test is wrong.
+  Change a test only when the test is wrong. Correct the setup of a test of this run and report it. For a
+  changed expectation or an older test, end with `Stop: wrong test — <reason>`.
 - In your report, give the ID of each finding that you fixed.
 
 ## Report
@@ -160,6 +163,6 @@ End with these sections:
 - **Duplication found**: existing code that does the same work as your code or as a step, or "none".
 - **Dependency or lockfile changes**, or "none".
 - **Fixed findings** (fix mode only): the IDs of the findings that you fixed.
-- **Uncertainties**: what you guessed, what the plan must change, and open questions. When the correct fix changes the plan, or a test is wrong, add a line `Stop: plan change — <reason>`, `Stop: wrong test — <reason>` or `Stop: wrong finding — <id> — <evidence>`.
+- **Uncertainties**: what you guessed, what the plan must change, and open questions. When the correct fix changes the plan, or an expectation or an older test is wrong, add a line `Stop: plan change — <reason>`, `Stop: wrong test — <reason>` or `Stop: wrong finding — <id> — <evidence>`.
 
 Give the report as your final message. Write nothing after its last line.

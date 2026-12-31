@@ -23,6 +23,7 @@ import {
 	writeRun,
 } from './runstate.mjs';
 import { matchedReviewers, renderScope, scope } from './scope.mjs';
+import { shellQuote } from './shell.mjs';
 import { newTestFolders } from './test-folders.mjs';
 import { touched } from './touched.mjs';
 
@@ -35,7 +36,26 @@ function preExistingLines(run) {
 	return (last?.failures ?? []).filter(f => f.tag === 'pre-existing').map(f => f.line);
 }
 
-function renderFacts({ duplicates: dups, unusedExports: unused, testFolders = [], noChange = [] }) {
+// The test files that changed after the red call, with the command for their diff since then. A later
+// pass has only the ones that the fix changed.
+function changedTests(c, run, { to, later, fix }) {
+	const { repo, files = [] } = run.red?.testChanges ?? {};
+	const listed = later && fix ? files.filter(f => fix.includes(f)) : files;
+	if (!listed.length) return null;
+	const { path } = c.model.repos[repo];
+	const range = [run.red.commit, to[repo]].filter(Boolean).join(' ');
+	const paths = listed.map(f => shellQuote(relative(path, join(c.model.root, f)))).join(' ');
+	const command = `git -C ${shellQuote(path)} diff ${range} -- ${paths}`;
+	return { files: listed, command, answers: run.red.agreement?.answers };
+}
+
+function renderFacts({
+	duplicates: dups,
+	unusedExports: unused,
+	testFolders = [],
+	noChange = [],
+	testChanges,
+}) {
 	const lines = [
 		...dups.map(
 			d => `- duplicate: ${d.name} (${d.path}:${d.line}) has the same body as ${d.other}`
@@ -49,11 +69,20 @@ function renderFacts({ duplicates: dups, unusedExports: unused, testFolders = []
 		),
 		...noChange.map(
 			e =>
-				`- no change: ${e.path} is a file of the item with no change. ${e.kept ? 'The user keeps it' : 'The reason of the implementer'}: ${e.reason}`
+				`- no change: ${e.path} is a file with no change. ${e.kept ? 'The user keeps it' : 'The reason of the implementer'}: ${e.reason}`
+		),
+		...(testChanges
+			? [
+					`- changed test: ${testChanges.files.join(', ')} changed after the red step. The diff since then: \`${testChanges.command}\``,
+				]
+			: []),
+		...(testChanges?.answers ?? []).map(
+			({ reason, words }) =>
+				`- agreed test change: the user agreed to a change of a test. The reason: ${reason}. The words of the user: ${words || 'none'}`
 		),
 	];
 	if (!lines.length) return 'The script found no duplicate function bodies and no unused exports.';
-	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export, each new test folder and each file with no change.\n${lines.join('\n')}`;
+	return `The script found these facts about the change. It already reports each duplicate as a blocking finding: do not list the duplicates again. Judge each unused export, each new test folder, each file with no change and each changed test.\n${lines.join('\n')}`;
 }
 
 // The diff from the preflight snapshot does not show what was dirty before the run. The snapshot has
@@ -187,7 +216,8 @@ function reviewerBlocks(c, run) {
 		duplicates: duplicates(c.model, changed),
 		unusedExports: unusedExports(c.model, changed),
 		testFolders: newTestFolders(c.model, changed, 'HEAD'),
-		noChange: itemRecord(current)?.noChange,
+		noChange: itemRecord(current)?.noChange ?? current.noChange,
+		testChanges: changedTests(c, current, commits),
 	};
 	const read = reviewRead(c, current, commits);
 	const projectRead = switched ? reviewRead(c, current, commits.first) : read;
@@ -209,7 +239,7 @@ function reviewerBlocks(c, run) {
 					sent: findingLines(sent) || 'none',
 					open: findingLines(openFindings(current).filter(f => !f.sent)) || 'none',
 					decisions: decisionLines(current) || 'none',
-					lessons: lessonLines(c, currentItem(c, current)),
+					lessons: lessonLines(c, currentItem(c, current), 'reviewer'),
 					scopeReport: renderScope(found),
 					coverageReport: coverageReport(
 						c.model,

@@ -24,7 +24,7 @@ export const planPath = dir => join(dir, PLAN_FILE);
 const PROGRESS_FILE = 'progress.md';
 const METRICS_FILE = 'metrics.jsonl';
 const MODES = ['quick', 'full'];
-const SNAPSHOT_REFS = ['red', 'preflight', 'review', 'replan'];
+const SNAPSHOT_REFS = ['red', 'agreed', 'preflight', 'review', 'replan'];
 export const ITEMS_DIR = 'items';
 const BUILDS_DIR = 'builds';
 const PLANNER_USAGE_FILE = 'planner-usage.json';
@@ -182,8 +182,8 @@ function closePhase(run, now) {
 }
 
 // Adds one event to the run: the ledger lists them in order. The caller writes the run.
-export function addEvent(run, type, text) {
-	run.events = [...(run.events ?? []), { at: new Date().toISOString(), type, text }];
+export function addEvent(run, type, text, fields) {
+	run.events = [...(run.events ?? []), { at: new Date().toISOString(), type, text, ...fields }];
 }
 
 export function writeRun(dir, run) {
@@ -635,6 +635,8 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 	const now = Date.now();
 	closePhase(run, now);
 	const changed = size.added + size.deleted;
+	const asks = (run.events ?? []).filter(e => e.type === 'ask');
+	const askKeys = asks.map(e => e.key ?? e.text);
 	const entry = {
 		at: new Date(now).toISOString(),
 		mode: run.mode ?? null,
@@ -656,7 +658,8 @@ export function recordMetrics(dir, text, size, file = dir && join(dir, METRICS_F
 		findings: run.findings ?? [],
 		signals: run.signals ?? [],
 		// `<kind>: <first line of the question>`
-		asks: (run.events ?? []).filter(e => e.type === 'ask').map(e => e.text),
+		asks: asks.map(e => e.text),
+		repeatedAsks: askKeys.length - new Set(askKeys).size,
 	};
 	mkdirSync(dirname(file), { recursive: true });
 	appendFileSync(file, `${JSON.stringify(entry)}\n`);
@@ -704,7 +707,8 @@ export function summarizeMetrics(entries) {
 			const kind = ask.split(':')[0];
 			askKinds[kind] = (askKinds[kind] ?? 0) + 1;
 		}
-		repeatedAsks += asks.length - new Set(asks).size;
+		// An entry of an older version has no count: there, the same text is the same question.
+		repeatedAsks += e.repeatedAsks ?? asks.length - new Set(asks).size;
 		for (const f of Array.isArray(e.findings) ? e.findings : []) {
 			const reviewer = f.reviewer ?? 'unknown';
 			if (f.severity === 'blocking') blocking[reviewer] = (blocking[reviewer] ?? 0) + 1;

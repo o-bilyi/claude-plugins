@@ -235,7 +235,8 @@ export function recordResult(dir, name, text) {
 			};
 			const item = run.items?.find(i => i.id === resolved.match(ITEM_AGENT)?.[1]);
 			if (item && parsed.itemSummary) item.summary = parsed.itemSummary;
-			if (item && parsed.noChange && run.stage !== 'tests') addNoChange(item, parsed.noChange);
+			// With no current item, the run keeps the entries.
+			if (parsed.noChange && run.stage !== 'tests') addNoChange(item ?? run, parsed.noChange);
 			run.awaiting = (run.awaiting ?? []).filter(n => n !== resolved);
 			// The error and the tries of another awaited agent stay.
 			if (run.apiError?.name === resolved) delete run.apiError;

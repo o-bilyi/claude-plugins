@@ -3,6 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { batchCommand, batchRunner, readBatch } from './batch.mjs';
 import { isTestFile } from './coverage.mjs';
 import { sandboxError } from './failures.mjs';
+import { git } from './git.mjs';
 import { addSignal } from './lessons.mjs';
 import { LOAD_ERRORS } from './load-errors.mjs';
 import { criteria as planCriteria, testsFirst } from './plan.mjs';
@@ -10,6 +11,7 @@ import { diffSince, saveBuilds, snapshotTree, withCopy } from './replay.mjs';
 import { excerpt, runCommand } from './run.mjs';
 import { addEvent, buildsDir, ITEMS_DIR, readRun, snapshotRef, writeRun } from './runstate.mjs';
 import { shellQuote } from './shell.mjs';
+import { judgeTests } from './test-change.mjs';
 import { touched, touchedKey } from './touched.mjs';
 
 // The number of tests that ran, from the summary of vitest, jest or `node --test`; null for other output.
@@ -75,6 +77,42 @@ function snapshot(model) {
 // The recorded test files that are not in `now` with the same hash.
 function changedFiles(recorded, now) {
 	return recorded.filter(entry => !now.includes(entry)).map(pathOf);
+}
+
+// The entries that are only in one of the lists: the test files that changed, came or went between them.
+const editedEntries = (recorded, now) => [
+	...recorded.filter(entry => !now.includes(entry)),
+	...now.filter(entry => !recorded.includes(entry)),
+];
+
+// The entry of a test file in `now`. A file with no entry gets one that says so.
+const entryOf = (path, now) => now.find(entry => pathOf(entry) === path) ?? `none ${path}`;
+
+// Ends the wait for the change that the user agreed to: the test files that changed since the answer go to
+// `pending` with their hashes now. With no such file, the `waiting` answers were not used, and they go away.
+function settleAgreement(state, now) {
+	const { files, answers, waiting, pending } = state.agreement ?? {};
+	if (!files) return;
+	const edited = [...new Set(editedEntries(files, now).map(pathOf))];
+	const kept = pending.filter(entry => !edited.includes(pathOf(entry)));
+	state.agreement = {
+		answers: edited.length ? [...answers, ...waiting] : answers,
+		pending: [...kept, ...edited.map(path => entryOf(path, now))],
+	};
+	if (!state.agreement.answers.length) delete state.agreement;
+}
+
+// Records that the user agreed to a wrong test. The earlier agreements stay, also when no test file
+// changed since them: they wait with the new one.
+export function agree(model, state, answer) {
+	const { tests } = snapshot(model);
+	const { files, waiting } = state.agreement ?? {};
+	const unused = files && !editedEntries(files, tests).length ? waiting : [];
+	settleAgreement(state, tests);
+	const { answers = [], pending = [] } = state.agreement ?? {};
+	state.agreement = { answers, waiting: [...unused, answer], pending, files: tests };
+	// The next check must run, also when no file changes: it settles the agreement.
+	delete state.greenKey;
 }
 
 // Runs a test command in a unit. `expectMet` compares without case: the Expect text of a plan names
@@ -235,19 +273,57 @@ async function earlierWork(model, dir, unit, run, tests, items, batch) {
 		.map(item => item.id);
 }
 
+// The texts of the files (repo-relative) at `commit`, or in the work tree without one. A file that is
+// not there is not in the list.
+function textsOf(repo, files, commit) {
+	return files.flatMap(file => {
+		const path = join(repo, file);
+		const text = commit
+			? git(repo, ['show', `${commit}:${file}`])
+			: existsSync(path)
+				? readFileSync(path, 'utf8')
+				: null;
+		return text === null ? [] : [{ file, text }];
+	});
+}
+
 // The green check of a red state (`state`: the kept hashes and snapshot commit of the red call). The
 // tests of `items` run in a copy of the red state first: each must still fail there, with its Expect
 // text, and each (holds) test must pass. The copy runs only when a test file differs from the red
 // state. Then they run in the real tree. When the copy cannot run, the hashes decide: a changed test
 // file asks, else the real tree decides. After `--accept` only the hashes decide. Each test must run
 // one or more tests. A unit in `testsPassed` has passed its test check: its real-tree run is skipped and
-// each item counts as passed. Returns `{ asked }` for a call that needs the user, else `{ results, warning }`.
-async function replayCheck(model, unit, state, builds, items, nowTests, ask, batch, testsPassed) {
+// each item counts as passed. When the copy accepts the tests, a changed expectation or older test asks
+// (`judged`), and other changed test files go to `state.testChanges` for the reviewer. `start` is the
+// commit of the start of the run. After the user agreed to a change, the snapshot `state.agreed` is what
+// the judgement compares with. A file in `state.agreement.pending` is not judged while it has the hash of
+// its entry. A check with no question saves that snapshot at `agreedRef` and empties the list. Returns
+// `{ asked }` for a call that needs the user, else `{ results, warning }`.
+async function replayCheck(
+	model,
+	unit,
+	{ state, start = 'HEAD', builds, agreedRef },
+	items,
+	nowTests,
+	ask,
+	batch,
+	testsPassed
+) {
 	const repo = model.repos[unit.repo];
 	const changed = changedFiles(state.files, nowTests);
 	// `changed` has the test files that changed or are gone; `added` has the new ones.
 	const added = nowTests.some(entry => !state.files.includes(entry));
 	const differs = changed.length > 0 || added;
+	delete state.testChanges;
+	delete state.judged;
+	if (!differs) delete state.agreement;
+	settleAgreement(state, nowTests);
+	const pending = state.agreement?.pending ?? [];
+	const agreed = repoFiles(
+		model,
+		repo,
+		pending.filter(entry => entry === entryOf(pathOf(entry), nowTests))
+	);
 	const files = repoFiles(model, repo, [...state.files, ...nowTests]);
 	const stop = (reason, extra) => {
 		state.changed = changed.length ? changed : state.files.map(pathOf);
@@ -275,6 +351,27 @@ async function replayCheck(model, unit, state, builds, items, nowTests, ask, bat
 		for (const [n, result] of inCopy.entries()) {
 			const problem = copyProblem(items[n], result);
 			if (problem) return stop(problem);
+		}
+		const edited = repoFiles(model, repo, editedEntries(state.files, nowTests));
+		const judged = edited.filter(file => !agreed.includes(file));
+		const verdict = judgeTests({
+			start: textsOf(repo.path, judged, start),
+			before: textsOf(repo.path, judged, state.agreed ?? state.commit),
+			now: textsOf(repo.path, judged),
+		});
+		if (verdict) {
+			state.judged = unit.repo;
+			return stop(verdict.reason, { judged: true });
+		}
+		if (pending.length) {
+			state.agreed = snapshotTree(repo.path, agreedRef);
+			state.agreement.pending = [];
+		}
+		if (edited.length) {
+			state.testChanges = {
+				repo: unit.repo,
+				files: edited.map(file => relative(model.root, join(repo.path, file))),
+			};
 		}
 	} else if (changed.length) {
 		return cannot
@@ -310,13 +407,20 @@ function guardWarning(tests) {
 	return tests.length ? undefined : 'no touched test file to guard; the test-change check is off';
 }
 
-// Keeps the hashes of the test files now, after the user agreed to the change of a test. The replay
-// stops: the new hashes guard the files from now on.
+// Records that the user agreed to the change of a test. A judged change gets a snapshot, which the next
+// judgement compares with. Else the run keeps the hashes of the test files now, and the replay stops: the
+// new hashes guard the files from now on.
 function acceptChanges(model, dir, run, state) {
 	if (!state?.changed?.length)
 		throw new Error('red --accept needs a changed test file: none to accept');
-	state.files = snapshot(model).tests;
-	state.accepted = true;
+	if (state.judged) {
+		state.agreed = snapshotTree(model.repos[state.judged].path, snapshotRef(run, 'agreed'));
+		if (state.agreement) state.agreement.pending = [];
+		delete state.judged;
+	} else {
+		state.files = snapshot(model).tests;
+		state.accepted = true;
+	}
 	addEvent(run, 'red', `accepted: ${state.changed.join(', ')}`);
 	delete state.changed;
 	writeRun(dir, run);
@@ -395,8 +499,12 @@ export async function runRed(
 		const check = await replayCheck(
 			model,
 			unit,
-			run.red,
-			buildsDir(dir, 'red', unit.repo),
+			{
+				state: run.red,
+				start: run.reference?.[unit.repo] ?? undefined,
+				builds: buildsDir(dir, 'red', unit.repo),
+				agreedRef: snapshotRef(run, 'agreed'),
+			},
 			items,
 			now.tests,
 			ask,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -167,11 +168,23 @@ export function showAsk(run) {
 	);
 }
 
+// A duration differs between two runs of the same check.
+const DURATION = /\bduration_ms [\d.]+|\b\d+(?:\.\d+)?m?s\b/g;
+
+// The same for the same question of the same item.
+const askKey = (item, kind, text) =>
+	createHash('sha256')
+		.update(JSON.stringify([item ?? null, kind, text.replace(DURATION, '')]))
+		.digest('hex');
+
 // `resume` is the message that `decide continue` sends to the implementer, with one more round.
-export function ask(c, run, kind, question, why, resume) {
+// `same` is the text of the key: a question with raw output gives the part that no new run changes.
+export function ask(c, run, kind, question, why, resume, same = question) {
 	run.ask = { kind, question, why, ...(resume && { resume }) };
 	run.asked = true;
-	addEvent(run, 'ask', `${kind}: ${question.split('\n')[0]}`);
+	addEvent(run, 'ask', `${kind}: ${question.split('\n')[0]}`, {
+		key: askKey(run.item, kind, same),
+	});
 	writeRun(c.dir, run);
 	return showAsk(run);
 }
@@ -210,8 +223,9 @@ export const summaries = run =>
 		.map(i => `- ${i.id}: ${i.summary}`)
 		.join('\n') || 'none';
 
-// The lessons of the unit of the item (of the Tests first unit, or the first unit without items).
-export function lessonLines(c, item) {
+// The lessons for `role` and the unit of the item (of the Tests first unit, or the first unit without
+// items).
+export function lessonLines(c, item, role) {
 	const unit = item?.unit ?? testsFirst(c.plan)?.unit ?? Object.keys(c.model.units)[0];
-	return lessonsFor(c.model.root, unit).join(' ') || 'none';
+	return lessonsFor(c.model.root, unit, role).join(' ') || 'none';
 }

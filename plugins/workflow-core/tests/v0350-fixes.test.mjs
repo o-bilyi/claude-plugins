@@ -330,6 +330,7 @@ describe('v0.35.0 fixes', () => {
 		stubOutput(p, 't', hidden, 1);
 		result(p, 'implementer-I1', itemImpl());
 		nx(p);
+		decide(p, 'continue', 'run it again');
 		stubOutput(p, 't', '', 0);
 		const r = answer(p, decide(p, 'continue', 'allowed the file'), cleanFor);
 		ok(

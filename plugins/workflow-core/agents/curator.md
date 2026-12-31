@@ -16,6 +16,7 @@ the ops. Read the files that a signal names, when that helps you to see the caus
   for a one-time problem.
 - A lesson is one line of 40 words or fewer. It tells what to do, not what happened.
 - Do not repeat a lesson that the project has already.
+- Give a lesson a role (`planner`, `implementer` or `reviewer`) only when it helps only that agent.
 - Propose nothing for a problem that your prompt says the plugin handles alone.
 - Never write a file. Never run a command.
 
