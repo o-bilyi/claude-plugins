@@ -46,7 +46,7 @@ import {
 } from './plan.mjs';
 import { branchTicket, preflight } from './preflight.mjs';
 import { fill } from './prompts.mjs';
-import { agree, holdsNow, redHolds, renderRed, runRed } from './red.mjs';
+import { agree, holdsNow, redHolds, refuse, renderRed, runRed } from './red.mjs';
 import { reportFile } from './report.mjs';
 import {
 	addEvent,
@@ -897,9 +897,10 @@ export async function decide(model, config, choice, words) {
 		run.replan = { reason: question.split('\n').slice(1).join('\n'), words };
 		return startReplan(c, run);
 	}
-	if (kind === 'test' && choice === 'continue' && run.red) {
+	if (kind === 'test' && run.red) {
 		const reason = question.split('\n').slice(1).join('\n');
-		agree(model, run.red, { reason, words });
+		if (choice === 'continue') agree(model, run.red, { reason, words });
+		else refuse(model, run.red);
 	}
 	if (['plan', 'test', 'finding', 'cause'].includes(kind)) {
 		const name = implementerName(run.item);
@@ -908,9 +909,9 @@ export async function decide(model, config, choice, words) {
 			stage: run.stage,
 			why:
 				choice === 'keep'
-					? 'the user keeps the plan: the implementer goes on with the item as it is'
+					? `the user keeps the ${kind}: the implementer goes on with the item as it is`
 					: 'the user decided on the question of the implementer',
-			text: `User decision: ${choice === 'keep' ? 'keep the plan as it is. ' : ''}${words}`,
+			text: `User decision: ${choice === 'keep' ? `keep the ${kind} as it is. ` : ''}${words}`,
 		});
 	}
 	if (kind === 'api') {

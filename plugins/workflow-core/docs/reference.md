@@ -199,7 +199,8 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   name.
 - In an item run, `next` asks after each item (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. `fix` fixes the open should-fix findings in the item (one more round), `continue` starts the next item. A clean item goes on with no ask. The question comes one time for each item: findings that stay open after it go to the report. `ACTION: clear` comes first, before the preflight: the user runs /clear and types "continue". `next` retries an API error of an agent 3 times; the result of another agent keeps the count. `stop` ends the run with the result `STOPPED (<done> of <all> items done)`, not FAIL. The question stays in `run.json`, so a new session shows it again.
 - A review pass asks when the run has no round left. An implementer `Stop:` line (`plan change`,
-  `wrong test`, `wrong finding`) makes `next` ask with `continue` or `stop`. The implementer corrects
+  `wrong test`, `wrong finding`) makes `next` ask with `continue` or `stop`. For `plan change` and
+  `wrong test`, `keep` is the answer that does not agree. The implementer corrects
   the setup of a test of this run with no `Stop:` line. `Stop: wrong test` is only for a changed
   expectation or an older test. The checks
   run again after each fix round. The `maxRounds` limit alone ends a loop.
@@ -287,6 +288,8 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   files in the `agreed` snapshot. The run keeps more than one answer, and the reviewer gets each one with
   the changed tests. If no test file changed after an answer, the script drops that answer at the next
   check. A new answer before that check keeps it.
+  `keep` means that the test is right. It records no agreement, and your words go to the implementer. The
+  script judges each test change after it, but an earlier agreement with no change yet still waits.
 - Limits of the comparison: it does not see an expected value in a separate variable or in a helper. In a
   file with known and other assertion names, it does not see the other names. It does not judge the tests
   that change before `red`, or a run with no `red`. The reviewer reads the diff.

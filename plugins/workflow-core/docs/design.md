@@ -252,7 +252,7 @@ and `next` reads it from `run.json`.
    - the implementer reports that a review finding is wrong (`Stop: wrong finding — <id> — <evidence>`);
    - `red` asks, also when a `(holds)` test still fails after one free try (kind `holds`).
 
-   The user answers with `next decide <continue|accept|stop> -`. A `holds` question takes `continue`, `keep` or `stop`, and so does a `plan` question. `next` records the words of the user as a
+   The user answers with `next decide <continue|accept|stop> -`. A `holds` question takes `continue`, `keep` or `stop`, and so do a `plan` question and a `test` question. `next` records the words of the user as a
    note. `continue` gives the task one more round.
 
 10. **Report.** The report gives the files per repo and the dependency and lockfile changes. It gives
@@ -394,7 +394,8 @@ expectation or an older test goes to the user. A changed setup goes to the revie
 the user accepts, a snapshot `agreed` is the new base, and the replay stays on.
 
 The implementer can also stop with `Stop: wrong test` before it changes the test. When the user agrees,
-the script does not judge that change, and the reviewer gets the reason and the words of the user. The
+the script does not judge that change, and the reviewer gets the reason and the words of the user. When
+the user answers `keep`, the test stays, and the script judges a later change. The
 comparison knows a
 list of assertion names and has no parser. It does not see an expected value in a variable or a helper.
 

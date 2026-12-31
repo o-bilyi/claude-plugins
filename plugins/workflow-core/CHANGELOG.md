@@ -4,6 +4,12 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.42.1 - 2026-12-31
+
+### Fixed
+
+- A refusal at a `Stop: wrong test` question no longer counts as an agreement. Answer `keep` when the test is right: your words go to the implementer, and a later change of the test asks you. `continue` now only means that you agree.
+
 ## 0.42.0 - 2026-12-31
 
 ### Added
