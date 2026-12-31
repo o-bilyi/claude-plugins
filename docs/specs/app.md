@@ -534,7 +534,7 @@ Run: 291634b6, 2026-12-31
 Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A20: the reference describes the comparison, the role and the lessons that wait"
 Run: 291634b6, 2026-12-31
 
-### S107 The changelog has the heading `0.42.0 - 2026-12-31`, and its entry names the lessons that wait. The two JSON files have the version 0.42.0.
+### S107 The changelog has the heading `0.42.0 - 2026-12-31`, and its entry names the lessons that wait. The two JSON files have the version of the newest entry.
 
-Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A21: the changelog and both manifests have version 0.42.0"
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A21: the changelog has 0.42.0, and both manifests have its newest version"
 Run: 291634b6, 2026-12-31

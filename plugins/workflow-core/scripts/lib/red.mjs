@@ -115,6 +115,14 @@ export function agree(model, state, answer) {
 	delete state.greenKey;
 }
 
+// Records that the user did not agree to a wrong test. The changes of an earlier agreement stay agreed,
+// and a later change is judged. An earlier agreement with no change yet waits on.
+export function refuse(model, state) {
+	const { tests } = snapshot(model);
+	const { files } = state.agreement ?? {};
+	if (files && editedEntries(files, tests).length) settleAgreement(state, tests);
+}
+
 // Runs a test command in a unit. `expectMet` compares without case: the Expect text of a plan names
 // the assertion, not the exact case of the runner. For a known runner it looks only in the failure text.
 async function runTest(command, unit, expect, id) {

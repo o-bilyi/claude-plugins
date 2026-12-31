@@ -375,7 +375,7 @@ test('A7: after the user refuses a wrong test, a later changed expectation asks'
 	result(p, 'implementer', impl('Stop: wrong test — the sum has one more here'));
 	const asked = text(nx(p));
 	assert.match(asked, /a test is wrong/, asked);
-	decide(p, 'continue', 'no, the test is right');
+	decide(p, 'keep', 'no, the test is right');
 	result(p, 'implementer', impl());
 	const kept = text(nx(p));
 	must(!/NEXT: ask|agreed test change/.test(kept), want, kept);
@@ -391,13 +391,32 @@ const OLDER = "test('old: adds zero', () => {\n\tassert.equal(typeof sum(0, 0), 
 const changeOlder = (p, type) =>
 	writeFile(p.root, 'tests/more.test.mjs', testFile(OLDER.replace('number', type)));
 
-// The implementer reports a wrong test, and the user answers `continue` with the words.
-function wrongTest(p, reason, words) {
+// The implementer reports a wrong test, and the user answers with the choice and the words.
+function wrongTest(p, reason, words, choice = 'continue') {
 	result(p, 'implementer', impl(`Stop: wrong test — ${reason}`));
 	const asked = text(nx(p));
 	assert.match(asked, /a test is wrong/, asked);
-	decide(p, 'continue', words);
+	return text(decide(p, choice, words));
 }
+
+test('0.42.1: a refusal of a wrong test sends the words, and the changed expectation asks', () => {
+	const p = coding();
+	const sent = wrongTest(p, 'the sum has one more here', 'no, 3 is right', 'keep');
+	assert.match(sent, /User decision: keep the test as it is\. no, 3 is right/, sent);
+	const out = changeExpected(p);
+	assert.match(out, /changed an expectation or an older test/, out);
+	assert.doesNotMatch(out, /agreed test change/, out);
+});
+
+test('0.42.1: a change after a refusal asks, also when an earlier agreement had its change', () => {
+	const p = coding({ files: { 'tests/more.test.mjs': testFile(OLDER) } });
+	wrongTest(p, 'the sum has one more here', 'yes, 4 is right');
+	writeFile(p.root, 'tests/sum.test.mjs', testFile(A1.replace('), 3,', '), 4,')));
+	wrongTest(p, 'the type is a text', 'no, keep number', 'keep');
+	changeOlder(p, 'string');
+	const out = changeExpected(p);
+	assert.match(out, /older test: tests\/more\.test\.mjs/, out);
+});
 
 test('A7: an agreed change stays agreed when another changed test stops the check', () => {
 	const want = 'the reviewer gets the agreement of the user';
@@ -461,7 +480,7 @@ test('A7: a second agreement keeps the first one, with a check or a change betwe
 
 	const refused = agreedOnce();
 	changeCode(refused);
-	wrongTest(refused, second[0], 'no, keep number');
+	wrongTest(refused, second[0], 'no, keep number', 'keep');
 	const out = finish(refused);
 	must(!/NEXT: ask/.test(out) && out.includes(first[1]), want, out);
 	must(!out.includes('no, keep number'), want, out);
@@ -827,15 +846,15 @@ test('A20: the reference describes the comparison, the role and the lessons that
 	);
 });
 
-test('A21: the changelog and both manifests have version 0.42.0', () => {
+test('A21: the changelog has 0.42.0, and both manifests have its newest version', () => {
 	const want = 'version 0.42.0';
-	const entry = pluginFile('CHANGELOG.md')
-		.split(/^## /m)
-		.find(e => e.startsWith('0.42.0 - 2026-12-31\n'));
+	const entries = pluginFile('CHANGELOG.md').split(/^## /m).slice(1);
+	const newest = entries[0].split(' ')[0];
+	const entry = entries.find(e => e.startsWith('0.42.0 - 2026-12-31\n'));
 	must(/lessons?\s+that\s+waits?/i.test(entry ?? ''), want, entry);
 	const { version } = JSON.parse(pluginFile('.claude-plugin/plugin.json'));
-	must(version === '0.42.0', want, version);
+	assert.equal(version, newest);
 	const listed = JSON.parse(pluginFile('../../.claude-plugin/marketplace.json')).plugins;
 	const { version: offered } = listed.find(p => p.name === 'workflow-core');
-	must(offered === '0.42.0', want, offered);
+	assert.equal(offered, newest);
 });

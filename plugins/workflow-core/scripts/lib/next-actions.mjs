@@ -37,6 +37,11 @@ const MEANS_OF = {
 		continue:
 			'continue: write the lessons whose IDs are in your words (for example "L1 L3"); "none" writes no lesson',
 	},
+	test: {
+		continue:
+			'continue: the user agrees that the test is wrong: the implementer changes it with the words of the user',
+		keep: 'keep: the user does not agree: the test stays as it is; your words go to the implementer',
+	},
 	plan: {
 		continue:
 			'continue: the user agrees with the change: the planner writes a new item from the reason and the words of the user',
@@ -47,7 +52,7 @@ const MEANS_OF = {
 export const VALID = {
 	preflight: ['continue', 'stop'],
 	plan: ['continue', 'keep', 'stop'],
-	test: ['continue', 'stop'],
+	test: ['continue', 'keep', 'stop'],
 	finding: ['continue', 'stop'],
 	check: ['continue', 'stop'],
 	environment: ANSWERS,
