@@ -367,10 +367,11 @@ Run: d7de5cc7, 2026-12-30
 Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A5: a test in the copy reads the saved builds"
 Run: d7de5cc7, 2026-12-30
 
-### S74 After `red`, the implementer changes a test file and rebuilds the contract package. The test depends only on that package. `red` prints `RED: green`, with no question.
+### S74 After `red`, the implementer adds a comment to a test file and rebuilds the contract package. The test depends only on that package. `red` prints `RED: green`, with no question.
 
 Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A6: a rebuilt package does not change the red copy"
 Run: d7de5cc7, 2026-12-30
+From: "After `red`, the implementer changes a test file and rebuilds the contract package. The test depends only on that package. `red` prints `RED: green`, with no question."
 
 ### S75 I1 rebuilds the package, and this makes a criterion of I2 true. `red` of I2 accepts it with the note "an earlier step".
 
@@ -417,10 +418,11 @@ Run: d7de5cc7, 2026-12-30
 Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A15: the item file has the whole text of its criteria and steps"
 Run: d7de5cc7, 2026-12-30
 
-### S84 A run with a `plan` question two times and one `red` question has three entries in `asks`. `metrics` shows `plan: 2`, `red: 1` and one repeated question.
+### S84 A run with the same `plan` question two times and one `red` question has three entries in `asks`. `metrics` shows `plan: 2`, `red: 1` and one repeated question.
 
 Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A16: the metrics count the questions of each kind and the repeated ones"
 Run: d7de5cc7, 2026-12-30
+From: "A run with a `plan` question two times and one `red` question has three entries in `asks`. `metrics` shows `plan: 2`, `red: 1` and one repeated question."
 
 ### S85 `reference.md` names the saved builds, `EMFILE`, `No change:` and `planner-counted.json`. It has no text that the copy sees the current code of a sibling package.
 
@@ -431,3 +433,108 @@ Run: d7de5cc7, 2026-12-30
 
 Test: plugins/workflow-core/tests/v0410-fixes.test.mjs › "A18: the changelog has version 0.41.0 and names the saved builds"
 Run: d7de5cc7, 2026-12-30
+
+### S87 After `red`, only the setup of a test of this run changes, and the test still fails without the code. `next` starts the reviewers with no question. The reviewer prompt has the path of the test and the diff command.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A1: a changed setup of a test of this run goes to the reviewer with no question"
+Run: 291634b6, 2026-12-31
+
+### S88 The expected value of an assertion changes, on one line or inside a call of many lines. The test still fails without the code. `red` prints `RED: test-changed` and `NEXT: ask`, with the file, the old assertion and the diff.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A2: a changed expected value asks, on one line and inside a call of many lines"
+Run: 291634b6, 2026-12-31
+
+### S89 A test file is older than the run. After `red`, a setup line of its old test changes. `red` asks and names the old line. A changed import line alone gives no question.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A3: a changed setup line of an older test asks; a changed import line does not"
+Run: 291634b6, 2026-12-31
+
+### S90 Each of these changes gives no question: a new test, one more assertion, and an assertion with other line breaks. A test that moves to another test file of the command gives no question too.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A4: a new test, one more assertion, other line breaks and a moved test give no question"
+Run: 291634b6, 2026-12-31
+
+### S91 A changed test that only throws an `Error`, with no assertion call, gives a question. A changed helper file with no test gives no question, and the reviewer prompt names it.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A5: a changed test with only a throw asks; a changed helper file goes to the reviewer"
+Run: 291634b6, 2026-12-31
+
+### S92 The user accepts a changed expectation, and the run goes on. A later change of the setup gives no question. A second changed expectation gives a question again.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A6: an accepted expectation is the base of the next comparison"
+Run: 291634b6, 2026-12-31
+
+### S93 The implementer reports `Stop: wrong test`, and the user answers `continue`. The implementer then changes the expectation. No second question comes, and the reviewer prompt has the reason and the words of the user.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A7: after the user agrees to a wrong test, its change brings no second question"
+Run: 291634b6, 2026-12-31
+
+### S94 At the question about a changed expectation, `continue` with the words "keep the old value" starts an implementer. Its prompt has these words and the diff.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A8: continue at a changed expectation starts an implementer with the words and the diff"
+Run: 291634b6, 2026-12-31
+
+### S95 The lessons file has `[app, planner]`, `[all, reviewer]`, `[app]` and `[app, other]`. The implementer gets the last two. The reviewer gets the last three. Lessons of another unit stay out.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A9: a lesson of the file goes to the agents of its roles"
+Run: 291634b6, 2026-12-31
+
+### S96 The curator proposes `lesson [app, planner]: Read the config first`. The question shows the tag, and the approved line is `- [app, planner] Read the config first (<run id>)`. The script drops an op with `[app, tester]` and adds an event.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A10: the curator proposes a lesson with a role, and the file gets the tag"
+Run: 291634b6, 2026-12-31
+
+### S97 `agents/planner.md` tells the planner to ignore lessons for other roles. The prompt of the curator has the grammar with the three roles.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A11: the planner and the curator know the roles"
+Run: 291634b6, 2026-12-31
+
+### S98 The lessons file has 30 lessons, and the curator proposes one more. No question comes. The new lesson is in the waiting file with the run ID, and the lessons file is the same. The report names the lesson, the number of lessons that wait and `/workflow-core:learn`.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A12: a lesson over the cap goes to the waiting file with no question"
+Run: 291634b6, 2026-12-31
+
+### S99 The file has 29 lessons, and the curator proposes two. The question has only the first one, and the second one waits. The same lesson in a later run does not make a second line.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A13: the question has the lesson that fits, and only the one over the cap waits"
+Run: 291634b6, 2026-12-31
+
+### S100 An untracked waiting file gives no preflight question, and the scope report does not list it as outside the plan. The curator prompt has the lessons that wait. The prompts of the implementer and the reviewer do not have them.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A14: the waiting file is no question, and only the curator gets its lessons"
+Run: 291634b6, 2026-12-31
+
+### S101 The skill `learn` names the waiting file. It says to merge, replace, give a role or delete, and to remove only the lines that the user decided on.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A15: the learn skill decides on each lesson that waits"
+Run: 291634b6, 2026-12-31
+
+### S102 A run has two `test` questions with different reasons, and one question two times. `metrics` shows one repeated question. An old metrics line with no `repeatedAsks` still counts by the old rule.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A16: different questions of one kind are not repeated ones"
+Run: 291634b6, 2026-12-31
+
+### S103 In a run with no items, the report has a `No change:` line for a file that exists. The reviewer prompt and the final report have the path and the reason. A file that the run changed later is not in the list.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A17: a run with no items reports a file with no change until the run changes it"
+Run: 291634b6, 2026-12-31
+
+### S104 A check fails with the reason "a sandbox rule hides the file, or the install is broken". The first `continue` prints no `SANDBOX:` line and runs the checks again. After the same failure, the second `continue` prints it.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A18: the first continue after a load failure in a dependency keeps the sandbox"
+Run: 291634b6, 2026-12-31
+
+### S105 A check fails with `connect EPERM 127.0.0.1:5433`. The first `continue` prints the `SANDBOX:` line, as today.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A19: the first continue after a sandbox error turns the sandbox off"
+Run: 291634b6, 2026-12-31
+
+### S106 `docs/reference.md` names the waiting file, the tag with a role, the comparison of the assertions and `repeatedAsks`. It does not say that a question repeats when its kind and first line are the same.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A20: the reference describes the comparison, the role and the lessons that wait"
+Run: 291634b6, 2026-12-31
+
+### S107 The changelog has the heading `0.42.0 - 2026-12-31`, and its entry names the lessons that wait. The two JSON files have the version 0.42.0.
+
+Test: plugins/workflow-core/tests/v0420-fixes.test.mjs › "A21: the changelog and both manifests have version 0.42.0"
+Run: 291634b6, 2026-12-31

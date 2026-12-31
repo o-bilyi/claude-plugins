@@ -167,6 +167,8 @@ describe('v0.39.0 sandbox', () => {
 		stubOutput(p, 't', HIDDEN, 1);
 		const asked = toReview(p);
 		ok(asked, text(asked).includes('ACTION: ask'), 'the environment ask');
+		const retry = decide(p, 'continue', 'run it again');
+		ok(retry, text(retry).includes('ACTION: ask'), 'the second environment ask');
 		stubOutput(p, 't', '', 0);
 		const again = decide(p, 'continue', 'run it outside');
 		assert.equal(runOf(p).sandboxOff, true, 'Expect: continue sets sandboxOff');

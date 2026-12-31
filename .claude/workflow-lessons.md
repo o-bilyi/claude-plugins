@@ -7,3 +7,5 @@
 - [app] Before reusing a helper in a new check, read what it returns for edge inputs. `pathExists` returns true for any name without `/`, so it does not prove that a root file exists. (d7de5cc7)
 - [app] When parsing a marker such as `Expect:` from plan text, ignore occurrences inside backtick spans. Test the marker unquoted, quoted alone, and quoted after a space. (d7de5cc7)
 - [app] When behavior or a file format changes, search both `docs/reference.md` and `docs/design.md` of the plugin for the old description, and update every match. (d7de5cc7)
+- [app] When a plan changes existing behavior, search all old test files for assertions of that behavior, including indirect flows such as repeated `continue`, and list each file in the step's `Files:`. (291634b6)
+- [app] Before a version bump, search the tests for version patterns and add each affected test to the bump step. In new tests, assert a minimum version or one changelog entry, never a capped version range. (291634b6)

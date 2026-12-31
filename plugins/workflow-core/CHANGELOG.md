@@ -4,6 +4,28 @@ All notable changes to workflow-core. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may break).
 
+## 0.42.0 - 2026-12-31
+
+### Added
+
+- `red` compares the assertions of a changed test with the red snapshot. A changed expectation or an older test goes to you, with the diff. A changed setup goes to the reviewer with no question.
+- A lesson can have roles, for example `[app, planner]`. Then only these agents get it.
+- Lessons that wait: a lesson over the cap goes to `.claude/workflow-lessons-waiting.md` with no question. The report shows the number, and `/workflow-core:learn` decides on each one with you.
+
+### Changed
+
+- After you accept a changed expectation, the accepted tests are the new base, and the replay stays on. `continue` sends the change back to the implementer with your words.
+- The implementer corrects a wrong setup of its own test with no `Stop: wrong test`. After you agree to a wrong test, its change brings no second question.
+- At an environment question, `continue` turns the sandbox off only when the reason names the sandbox, or when the same failure comes back.
+- A question counts as repeated (`repeatedAsks`) when its item, kind and full text are the same. Before, the kind and the first line were enough.
+
+### Fixed
+
+- A changed expectation no longer passes with no question only because the test still fails without the code.
+- A lesson over the cap is no longer lost.
+- In a run with no items, the reviewer and the report get the `No change:` lines. In the final fix of an
+  item run, the report gets them too.
+
 ## 0.41.0 - 2026-12-30
 
 ### Added

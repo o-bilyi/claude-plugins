@@ -9,8 +9,11 @@ import {
 	MAX_OPS,
 	parseLessonOps,
 	readLessons,
+	tagOf,
 	validateLessons,
+	WAITING_FILE,
 	writeLessons,
+	writeWaiting,
 } from './lessons.mjs';
 import { ask, sendAgent, show } from './next-actions.mjs';
 import { criteria, testsFirst } from './plan.mjs';
@@ -40,11 +43,13 @@ import {
 	validateSpecOps,
 	writeSpec,
 } from './spec.mjs';
+import { dropChanged } from './step-files.mjs';
 import { touched } from './touched.mjs';
 
 // The run ends here with its result. `buildReport` records the metrics, and the phase becomes `done`.
 export function toReport(c, run, result) {
 	delete run.ask;
+	dropChanged(c.model, run);
 	Object.assign(run, { phase: 'report', result });
 	writeRun(c.dir, run);
 	return closeRun(c, run);
@@ -223,6 +228,7 @@ export function startLearn(c, run) {
 				signals: signals.map(s => `- [${s.kind}] ${s.text}`).join('\n'),
 				count: lessons.length,
 				lessons: lessons.join('\n') || 'none',
+				waiting: readLessons(c.model.root, WAITING_FILE).join('\n') || 'none',
 				cap: MAX_LESSONS,
 				maxOps: MAX_OPS,
 				units: Object.keys(c.model.units).join(', '),
@@ -231,21 +237,29 @@ export function startLearn(c, run) {
 }
 
 // The curator gave its ops: the valid ones go to the user as L1, L2, ... and only the approved ones are
-// written. An op that is not valid is dropped, with one event in the run.
+// written. A lesson over the cap goes to the waiting file with no question. An op that is not valid is
+// dropped, with one event in the run.
 function afterLearn(c, run) {
 	const ops = parseLessonOps(run.results['curator-learn'].ops);
 	const { valid, invalid, refused } = validateLessons(ops, c.model, readLessons(c.model.root));
 	if (invalid.length) addEvent(run, 'learn', `dropped: ${invalid.join('; ')}`);
-	if (!valid.length && !refused.length) {
+	const waiting = writeWaiting(c.model.root, refused, run.id);
+	if (waiting.length) {
+		run.closed = {
+			...run.closed,
+			files: [...(run.closed?.files ?? []), WAITING_FILE],
+			waiting: waiting.map(p => `[${tagOf(p)}] ${p.text}`),
+		};
+	}
+	if (!valid.length) {
 		closeLearn(run);
 		writeRun(c.dir, run);
 		return showReport(c, run);
 	}
 	run.proposals = valid.map((op, n) => ({ ...op, id: `L${n + 1}` }));
 	const lines = run.proposals.map(p =>
-		p.kind === 'lesson' ? `${p.id} [${p.unit}] ${p.text}` : `${p.id} ${p.path}: ${p.text}`
+		p.kind === 'lesson' ? `${p.id} [${tagOf(p)}] ${p.text}` : `${p.id} ${p.path}: ${p.text}`
 	);
-	const notes = refused.map(r => `Refused (${r}). Run /workflow-core:learn to merge the lessons.`);
 	return ask(
 		c,
 		run,
@@ -253,7 +267,6 @@ function afterLearn(c, run) {
 		[
 			'The curator proposes these lessons. Which do you keep? Answer with the IDs, or "none".',
 			...lines,
-			...notes,
 		].join('\n'),
 		'only the lessons that the user approves are written'
 	);
@@ -303,7 +316,7 @@ export function answerLessons(c, run, words) {
 			...approved.map(p => (p.kind === 'lesson' ? LESSONS_FILE : p.path)),
 		],
 		lessons: approved.map(p =>
-			p.kind === 'lesson' ? `[${p.unit}] ${p.text}` : `${p.path}: ${p.text}`
+			p.kind === 'lesson' ? `[${tagOf(p)}] ${p.text}` : `${p.path}: ${p.text}`
 		),
 	};
 	closeLearn(run);

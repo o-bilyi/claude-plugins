@@ -62,6 +62,8 @@ to code comments.
 4. **Contracts between units and repos:** changed APIs, types, events and schemas, and their consumers.
 5. **Security:** authorization and ownership checks, secrets, injection, unsafe input.
 6. **Tests:** new behavior has tests. Nobody weakened or skipped a test.
+   Read the diff of each changed test. A test that no longer checks its criterion is a blocking `tests`
+   finding.
 7. **Structure:** each new or changed file, component, hook or function has one responsibility.
    - Report a unit that mixes unrelated concerns.
    - Report a unit that got a new concern when the change must extract it.

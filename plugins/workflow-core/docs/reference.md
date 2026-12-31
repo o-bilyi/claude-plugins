@@ -64,17 +64,17 @@ against those rules, and it only warns.
 
 All hooks exit 0 without a config. Only the guards can block (exit 2). The agent hook can deny or block a bad agent report. It never blocks for another error, and when it cannot map an agent to the run.
 
-| Event                                     | Script              | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PreToolUse `Edit\|Write`                  | `guard-files.mjs`   | Blocks a file matching `guards.protectedPaths[].glob` (`*`, `**`, `?`; relative to the project root). `when: "tracked"` blocks only files git tracks.                                                                                                                                                                                                                                                                                                                      |
-| PreToolUse `Bash`                         | `guard-bash.mjs`    | Blocks a command segment matching `guards.blockedCommands[].regex` (see below).                                                                                                                                                                                                                                                                                                                                                                                            |
-| PostToolUse `Edit\|Write`                 | `format-file.mjs`   | Runs the most specific `format` (unit, then `repos[r]`, then top level) from `runFrom`: `root`, `repo` or `unit`. Never blocks.                                                                                                                                                                                                                                                                                                                                            |
-| Pre/PostToolUse/PostToolUseFailure `Bash` | `track-bash.mjs`    | Before a command, keeps the changed files of each repo with their hashes. After it, formats each file that the command changed, moved or deleted. Skips commands that only read (`git status`, `grep`, `ls`, `wc.mjs`). Never blocks.                                                                                                                                                                                                                                      |
-| PreToolUse `ExitPlanMode`                 | `plan-hook.mjs`     | With a config, runs the plan check on the plan. A plan that fails is denied one time for each plan text, with the problems, the skill `workflow-core:feature-workflow` and the template `templates/plan.md`. The second call with the same plan passes.                                                                                                                                                                                                                    |
-| PreToolUse `SubagentHandback`             | `agent-hook.mjs`    | Auto mode: checks the report of an awaited agent with `recordResult` and records it. Prints `permissionDecision: "deny"` with the error on a bad report. On a good report it prints `permissionDecision: "allow"` and `updatedInput`, with a short `message` (the verdict, the counts and `Full report: <path>`). On a good report it prints `permissionDecision: "allow"` and `updatedInput`, with a short `message` (the verdict, the counts and `Full report: <path>`). |
-| SubagentStop                              | `agent-hook.mjs`    | Records the tokens, the output tokens and the duration of each agent that stops while a run is open, from its transcript (key: the meta name, else the awaited name, else `<type>-<agent_id>`). Outside auto mode, it also records `last_assistant_message` when the transcript has no `SubagentHandback` call, and blocks a bad report, but not when `stop_hook_active` is true.                                                                                          |
-| UserPromptSubmit                          | `prompt-hook.mjs`   | With a config, in plan mode, adds one time for each session a context that names the skill `workflow-core:feature-workflow` and the plan template.                                                                                                                                                                                                                                                                                                                         |
-| SessionStart                              | `session-start.mjs` | One line per repo: `<repo>: branch=<b> changed=<N>`. One more line when a workflow run is open.                                                                                                                                                                                                                                                                                                                                                                            |
+| Event                                     | Script              | Behavior                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PreToolUse `Edit\|Write`                  | `guard-files.mjs`   | Blocks a file matching `guards.protectedPaths[].glob` (`*`, `**`, `?`; relative to the project root). `when: "tracked"` blocks only files git tracks.                                                                                                                                                                                                                             |
+| PreToolUse `Bash`                         | `guard-bash.mjs`    | Blocks a command segment matching `guards.blockedCommands[].regex` (see below).                                                                                                                                                                                                                                                                                                   |
+| PostToolUse `Edit\|Write`                 | `format-file.mjs`   | Runs the most specific `format` (unit, then `repos[r]`, then top level) from `runFrom`: `root`, `repo` or `unit`. Never blocks.                                                                                                                                                                                                                                                   |
+| Pre/PostToolUse/PostToolUseFailure `Bash` | `track-bash.mjs`    | Before a command, keeps the changed files of each repo with their hashes. After it, formats each file that the command changed, moved or deleted. Skips commands that only read (`git status`, `grep`, `ls`, `wc.mjs`). Never blocks.                                                                                                                                             |
+| PreToolUse `ExitPlanMode`                 | `plan-hook.mjs`     | With a config, runs the plan check on the plan. A plan that fails is denied one time for each plan text, with the problems, the skill `workflow-core:feature-workflow` and the template `templates/plan.md`. The second call with the same plan passes.                                                                                                                           |
+| PreToolUse `SubagentHandback`             | `agent-hook.mjs`    | Auto mode: checks the report of an awaited agent with `recordResult` and records it. Prints `permissionDecision: "deny"` with the error on a bad report. On a good report it prints `permissionDecision: "allow"` and `updatedInput`, with a short `message` (the verdict, the counts and `Full report: <path>`).                                                                 |
+| SubagentStop                              | `agent-hook.mjs`    | Records the tokens, the output tokens and the duration of each agent that stops while a run is open, from its transcript (key: the meta name, else the awaited name, else `<type>-<agent_id>`). Outside auto mode, it also records `last_assistant_message` when the transcript has no `SubagentHandback` call, and blocks a bad report, but not when `stop_hook_active` is true. |
+| UserPromptSubmit                          | `prompt-hook.mjs`   | With a config, in plan mode, adds one time for each session a context that names the skill `workflow-core:feature-workflow` and the plan template.                                                                                                                                                                                                                                |
+| SessionStart                              | `session-start.mjs` | One line per repo: `<repo>: branch=<b> changed=<N>`. One more line when a workflow run is open.                                                                                                                                                                                                                                                                                   |
 
 **Guards.** A guard prints `Blocked: <message>` and exits 2. A missing config, or a config that is not
 valid, never blocks. The guard splits a command into segments on newlines, `;`, `&&`, `||`, `&`, `|`,
@@ -102,8 +102,16 @@ without a config.
   searches the added lines of the touched test files. A test call inside a string does not count.
 - `.claude/workflow-lessons.md`: lines `- [<unit>|all] <text> (<run id>)`. At most 30 lessons and 8000
   characters. The implementer and the reviewers get the lines of their unit and of `all`.
+- A tag can also have roles, for example `[app, planner]`. The roles are `planner`, `implementer` and
+  `reviewer`. A lesson with no known role is for all roles. Project reviewers have the role `reviewer`.
+  The planner ignores a lesson for other roles. A curator op with an unknown role is not valid.
+- `.claude/workflow-lessons-waiting.md`: lessons over the cap, in the same line format. The script writes
+  them with no question. They count for the limit of 5 proposals. It skips a lesson that one of the two
+  files has already. Of the agents, only the curator gets these lessons. The skill `learn` reads the file
+  too. The preflight does not ask about the file. The report names the new lessons and the number of lines
+  in the file. The short report message also shows `N waiting: run /workflow-core:learn`.
 - Ask kinds `spec` and `lessons` accept `continue`, with the IDs to apply or `none`.
-- Run fields: `run.signals`, `run.closed` (`spec`, `learn`, `files`, `lessons`).
+- Run fields: `run.signals`, `run.closed` (`spec`, `learn`, `files`, `lessons`, `waiting`).
 
 ## State
 
@@ -162,7 +170,9 @@ a parser, `environment`, also when the spec is touched. A sandbox rule that hide
 
 Such a check did not run, so the result is FAIL with `, N environment`. `next` starts no round: it asks the
 user to fix the environment and continue (the checks run again), accept, or stop. When the config has no
-`checks.sandbox` key, `continue` also turns the sandbox off for the run.
+`checks.sandbox` key, `continue` turns the sandbox off for the run in two cases only. The reason names
+the sandbox (`EMFILE` or `connect EPERM`), or the same failure comes back. The same rule applies to
+`RED: environment`.
 
 **Run state and metrics.** `run.json`, `plan.md`, `plan-hint` and `metrics.jsonl` belong to the project, not to one
 repo. They go in the state dir of the root repo. In a workspace, they go in the state dir of the first
@@ -189,7 +199,9 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   name.
 - In an item run, `next` asks after each item (`ACTION: ask`, kind `item`): the done criteria, the changes against the plan and the next item. `fix` fixes the open should-fix findings in the item (one more round), `continue` starts the next item. A clean item goes on with no ask. The question comes one time for each item: findings that stay open after it go to the report. `ACTION: clear` comes first, before the preflight: the user runs /clear and types "continue". `next` retries an API error of an agent 3 times; the result of another agent keeps the count. `stop` ends the run with the result `STOPPED (<done> of <all> items done)`, not FAIL. The question stays in `run.json`, so a new session shows it again.
 - A review pass asks when the run has no round left. An implementer `Stop:` line (`plan change`,
-  `wrong test`, `wrong finding`) makes `next` ask with `continue` or `stop`. The checks
+  `wrong test`, `wrong finding`) makes `next` ask with `continue` or `stop`. The implementer corrects
+  the setup of a test of this run with no `Stop:` line. `Stop: wrong test` is only for a changed
+  expectation or an older test. The checks
   run again after each fix round. The `maxRounds` limit alone ends a loop.
 - The first review pass of an item gets the diff between two snapshot commits
   (`refs/workflow-core/<runId>/review`). In a run with no items, it also gets the files that were dirty before the run. A later pass gets only the diff of the fix. It also gets the findings that went to the fix, the open should-fix findings and the decisions of the user. It keeps the general
@@ -200,6 +212,8 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   The line counts only for a file that exists. Then `next` does not ask about the file and starts no round.
   The reviewer checks each reason, and the report lists the files. For a planned file that does not exist,
   `next` asks. `keep` keeps the plan: no agent starts, and the words of the user go to the reviewer as the reason.
+  A run with no items, and the final fix of an item run, keep these lines too, except in the stage
+  `tests`. Their list has only the files that exist and that the run did not change.
 - A bug plan with `Hypothesis:` has `Root cause:` in the report of the implementer. `refuted` makes `next` ask, and
   `confirmed` goes on. A `## Root cause` part has `Cause:` with `Evidence: <path>:<line>`, or
   `Hypothesis:`. `plan check` needs the part in a bug plan.
@@ -243,7 +257,39 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   `node_modules`, `.venv`, `venv`, `.pnp.cjs` and `.pnp.loader.mjs` at any depth. It does not link
   `dist`, `build` or `.next`. In the copy, each `Expect:` criterion must fail with its text and no load
   error, and each `(holds)` criterion must pass. On the real tree, each criterion must pass
-  (`RED: green`). A test can change when it still fails without the code.
+  (`RED: green`). A test can change when it still fails without the code. Then the script judges the
+  changed test files (see the next point).
+- After the copy accepts the tests, `red` compares the assertions of the red snapshot with those of the
+  work tree. An assertion is a call or a keyword whose name starts with `assert`, `expect`, `should` or
+  `must`, or a call of `ok`, `t.Error` or `t.Fatal`. All changed test files count together. White space,
+  comments and trailing commas do not count. The work tree can have more assertions.
+  Each of these changes gives `RED: test-changed` and a question with the diff:
+  - an assertion is gone or changed;
+  - a `.snap` file changed;
+  - a test with no known assertion changed;
+  - a line of an older test is gone or changed.
+
+  A file has a test when it has a test call or a test definition. A file with a test name also counts
+  when its code has a bracket or a quote.
+  A line is older when it is in the run start and in the red snapshot. A changed comment in an older line
+  counts. Import lines do not count. In a file with no assertion and no test (a helper), old lines do not
+  count.
+
+  With no question, the reviewer gets the changed files and the command that shows their diff.
+  A later review pass gets them only when the fix changed one of them.
+
+- At that question, `accept` saves the snapshot `refs/workflow-core/<runId>/agreed`. The next comparison
+  starts from it, and the replay stays on. `continue` starts an implementer with the reason, the diff and
+  your words, with one more round.
+- At a `Stop: wrong test` question after `red`, `continue` records the reason and your words in
+  `run.red.agreement`. The script does not judge the test files that change after your answer, while they
+  keep that content. The replay still runs. When a check passes with no question, the script saves these
+  files in the `agreed` snapshot. The run keeps more than one answer, and the reviewer gets each one with
+  the changed tests. If no test file changed after an answer, the script drops that answer at the next
+  check. A new answer before that check keeps it.
+- Limits of the comparison: it does not see an expected value in a separate variable or in a helper. In a
+  file with known and other assertion names, it does not see the other names. It does not judge the tests
+  that change before `red`, or a run with no `red`. The reviewer reads the diff.
   A criterion that passes in the copy prints `NEXT: ask`. The reason is
   `<id> passes without the code`, and the output has the diff of the test files since the first run.
   Each criterion must run one or more tests. The script reads the count from the summary of vitest,
@@ -264,19 +310,22 @@ The scripts make the decisions of the loop, and the workflow does what they prin
   The replay does not see a weaker config, setup or fixture file
   that is not a test file. An example is a vitest or jest config with `passWithNoTests` or an
   `exclude`. The reviewer sees these files in the list of other touched files. The replay also does
-  not see a weaker test that still fails in the copy with its Expect text. An example is one assertion
-  removed of two, or one skipped test of a criterion that runs several tests. Skipped and todo tests
+  not see a weaker test that still fails in the copy with its Expect text. An example is one skipped test
+  of a criterion that runs several tests. Skipped and todo tests
   do not count as run.
-  After the user agrees to a change, `red --accept` keeps the current hashes. After it, the replay is
-  skips the replay, and only the hashes guard the test files. `state clear` and `state start` remove the
+  After `accept` at a question that the comparison did not make, `red --accept` keeps the current hashes.
+  Then `red` skips the replay, and only the hashes guard the test files. `state clear` and `state start` remove the
   snapshot refs.
 - The coverage check runs inside `next`, after the last PASS of the checks and before the review pass. It lists the acceptance criteria that no touched test names by
   ID, for example `test('A1: …')`. It does not block: the reviewer looks for a test that checks each
   listed criterion. A criterion with "(manual)" after its ID needs no test: the report lists it for the user. In a tests-first run, the line is `COVERAGE: the red step proved the criteria (RED: <status>)`, with the notes of `red`, in place of the ID match.
 - At the report, `next` adds what the run knows to the metrics. These are the mode, the kind, the rounds, the time of each phase and the size against the estimate. They also include the stops to ask, the red state and the findings. `next` records them once. `metrics`
   shows the means and the median size against the estimate. It also shows the number of questions by
-  kind, and the number of questions that repeat in one run. A question repeats when its kind and first line
-  are the same.
+  kind, and the number of questions that repeat in one run (`repeatedAsks`). A question repeats when its
+  item, kind and full text are the same, without durations such as `12ms`. For an environment question of
+  the checks, the failures stand for the text. For `RED: environment`, the unit and the reason stand for
+  the text. A metrics line with no `repeatedAsks` compares the kind and
+  the first line.
 
 **Flaky tests.** `check --retry` runs a failed test check one more time and puts the result in `retry`.
 The script calls an `unsure` failure that passed on the second run flaky (`summary.flaky`). A `caused` failure stays

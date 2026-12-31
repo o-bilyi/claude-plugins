@@ -1,4 +1,5 @@
 import { relative, join } from 'node:path';
+import { fileExists } from './plan.mjs';
 import { changedSince } from './replay.mjs';
 import { asPath, inPlan } from './scope.mjs';
 
@@ -22,4 +23,12 @@ export function missingStepFiles(model, item, start) {
 	return [...new Set([...item.paths, ...stepPaths])].filter(
 		path => !changed.some(file => inPlan(file, [path]))
 	);
+}
+
+// Of the files with no change of the run, those stay that exist and that the run did not change.
+export function dropChanged(model, run) {
+	if (!run.noChange) return;
+	const paths = run.noChange.map(e => e.path);
+	const unchanged = missingStepFiles(model, { paths, steps: [] }, run.reference);
+	run.noChange = run.noChange.filter(e => unchanged.includes(e.path) && fileExists(model, e.path));
 }

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { runChecks } from './check.mjs';
 import { renderIndex } from './items.mjs';
+import { sandboxError } from './failures.mjs';
 import { addSignal } from './lessons.mjs';
 import {
 	addLine,
@@ -45,7 +46,7 @@ import {
 } from './plan.mjs';
 import { branchTicket, preflight } from './preflight.mjs';
 import { fill } from './prompts.mjs';
-import { holdsNow, redHolds, renderRed, runRed } from './red.mjs';
+import { agree, holdsNow, redHolds, renderRed, runRed } from './red.mjs';
 import { reportFile } from './report.mjs';
 import {
 	addEvent,
@@ -65,7 +66,7 @@ import {
 	startItem,
 	writeRun,
 } from './runstate.mjs';
-import { missingStepFiles } from './step-files.mjs';
+import { dropChanged, missingStepFiles } from './step-files.mjs';
 import { failureLines, testerResult } from './summary.mjs';
 import { touchedKey } from './touched.mjs';
 
@@ -109,6 +110,10 @@ function criteriaHold(c, run) {
 	);
 	return tested.length > 0 && tested.every(x => holdsNow(x, run));
 }
+
+// What `continue` does at an `environment` question.
+const SANDBOX_RULE =
+	'"continue" runs the checks again. It turns the sandbox off only when the reason names the sandbox, or when the same failure comes back.';
 
 // The checks run outside the sandbox: the config says so, or the user chose it at an environment ask.
 const sandboxOff = (config, run) => config.checks?.sandbox === false || run.sandboxOff === true;
@@ -158,7 +163,7 @@ function implementerPrompt(c, run) {
 		read,
 		steps: steps.join(', ') || 'none',
 		done: progress(run, c.plan).done.join(', ') || 'none',
-		lessons: lessonLines(c, item),
+		lessons: lessonLines(c, item, 'implementer'),
 	})}${sandboxNotes(c.config, run)}`;
 }
 
@@ -305,10 +310,15 @@ const redProblemLine = red => {
 	return `The new tests do not fail as the plan expects${reason}.`;
 };
 
-const redQuestion = red =>
-	red.status === 'environment'
-		? `The test run failed in the environment, so the new tests did not run. Fix the environment and continue, or stop?\n${renderRed(red)}`
-		: `${redProblemLine(red)} Fix them, accept them, or stop?\n${renderRed(red)}`;
+const redQuestion = red => {
+	if (red.status === 'environment') {
+		return `The test run failed in the environment, so the new tests did not run. Fix the environment and continue, or stop? ${SANDBOX_RULE}\n${renderRed(red)}`;
+	}
+	const line = red.judged
+		? `The implementer changed an expectation or an older test: ${red.reason}. Accept the change, send it back, or stop?`
+		: `${redProblemLine(red)} Fix them, accept them, or stop?`;
+	return `${line}\n${renderRed(red)}`;
+};
 
 // Runs `red` in a tests-first run. Returns the action of an ask or a fix round, or null when the tests
 // are as they must be. In the stage `tests`, a red with only `free` problems goes back to the same
@@ -326,7 +336,15 @@ async function redGate(c, why, stage, testsPassed = []) {
 	}
 	if (red.next === 'ask') {
 		const kind = red.status === 'environment' ? 'environment' : 'red';
-		return ask(c, current, kind, redQuestion(red), 'the red check needs a decision of the user');
+		return ask(
+			c,
+			current,
+			kind,
+			redQuestion(red),
+			'the red check needs a decision of the user',
+			red.judged && { text: renderRed(red), why, stage },
+			red.status === 'environment' ? `${red.unit}: ${red.reason}` : undefined
+		);
 	}
 	if (red.next !== 'fix') return null;
 	const failed = red.criteria.filter(x => !x.ok && !x.free);
@@ -413,8 +431,13 @@ async function afterTester(c, run) {
 			c,
 			run,
 			'environment',
-			`Some checks did not run: the environment stopped them. Fix the environment and continue, accept, or stop?\n${failureLines({ failures: environment.map(f => f.item) }).join('\n')}\nTo fix: allow the file in the sandbox (/sandbox), run \`next\` outside the sandbox, or install the dependencies again. "continue" runs the checks again.`,
-			'no code round can fix the environment: the user decides'
+			`Some checks did not run: the environment stopped them. Fix the environment and continue, accept, or stop?\n${failureLines({ failures: environment.map(f => f.item) }).join('\n')}\nTo fix: allow the file in the sandbox (/sandbox), run \`next\` outside the sandbox, or install the dependencies again. ${SANDBOX_RULE}`,
+			'no code round can fix the environment: the user decides',
+			undefined,
+			environment
+				.map(({ item }) => [item.unit, item.check, item.spec, item.reason].join(' — '))
+				.sort()
+				.join('\n')
 		);
 	}
 	const lines = run.results.tester.failures.filter(f => SENT_TAGS.includes(f.tag)).map(f => f.line);
@@ -428,6 +451,8 @@ async function afterTester(c, run) {
 			stage
 		);
 	}
+	dropChanged(c.model, run);
+	writeRun(c.dir, run);
 	if (run.item === 'final' && inItems(run)) return toReport(c, run, 'PASS');
 	const item = run.item === 'final' ? null : currentItem(c, run);
 	const record = itemRecord(run);
@@ -811,7 +836,9 @@ export async function decide(model, config, choice, words) {
 	}
 	if (kind === 'preflight') run.dirtyWords = words;
 	if (kind === 'environment' && choice === 'continue' && config.checks?.sandbox === undefined) {
-		run.sandboxOff = true;
+		// A broken install gives the same reason as a sandbox rule: the first time, only the checks run again.
+		const keys = run.events.filter(e => e.type === 'ask').map(e => e.key);
+		if (sandboxError(question) || keys.slice(0, -1).includes(keys.at(-1))) run.sandboxOff = true;
 	}
 	sandboxNote(config, run, dir);
 	if (USER_ASKS.includes(kind) && words.trim()) addSignal(run, 'user', words.trim());
@@ -869,6 +896,10 @@ export async function decide(model, config, choice, words) {
 	if (kind === 'plan' && choice === 'continue' && inItems(run)) {
 		run.replan = { reason: question.split('\n').slice(1).join('\n'), words };
 		return startReplan(c, run);
+	}
+	if (kind === 'test' && choice === 'continue' && run.red) {
+		const reason = question.split('\n').slice(1).join('\n');
+		agree(model, run.red, { reason, words });
 	}
 	if (['plan', 'test', 'finding', 'cause'].includes(kind)) {
 		const name = implementerName(run.item);

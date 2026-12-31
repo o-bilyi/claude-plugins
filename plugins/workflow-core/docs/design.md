@@ -202,7 +202,8 @@ and `next` reads it from `run.json`.
 
    The implementer reports a planned file that needs no change with `No change: <path> — <reason>`. The line
    counts only for a file that exists, and the reviewer checks the reason. For a planned file that was never
-   made, `next` asks. `keep` goes on with no agent.
+   made, `next` asks. `keep` goes on with no agent. A run with no items, and the final fix of an item run,
+   keep these lines too. There a file stays in the list only when the run did not change it.
 
    A `Stop: plan change` in an item makes `next` start the planner with the reason and the item file (stage `replan`). The planner ends with an `ITEM:` block. After the approval of the user, `wc.mjs item <In> --set -` writes the new item file, and `next` starts a new implementer for that item.
 
@@ -246,8 +247,9 @@ and `next` reads it from `run.json`.
    the rounds, and `process.maxRounds` alone ends a loop. `next` asks the user in these cases:
    - the run has no more rounds;
    - the implementer refutes the hypothesis of a bug plan;
-   - the implementer reports that the correct fix changes the plan, that a test is wrong, or that a
-     review finding is wrong (`Stop: wrong finding — <id> — <evidence>`);
+   - the implementer reports that the correct fix changes the plan;
+   - the implementer reports that an expectation or an older test is wrong;
+   - the implementer reports that a review finding is wrong (`Stop: wrong finding — <id> — <evidence>`);
    - `red` asks, also when a `(holds)` test still fails after one free try (kind `holds`).
 
    The user answers with `next decide <continue|accept|stop> -`. A `holds` question takes `continue`, `keep` or `stop`, and so does a `plan` question. `next` records the words of the user as a
@@ -307,8 +309,15 @@ proposes ops (`keep`, `reword`, `drop`, `replace`). A drop goes to the user as a
 give a fallback: new entries are added, and doubtful entries get a `Doubt:` line. The learn stage runs
 when the run has signals (`test`, `stop`, `user`, `env`, `review`, `size`). The curator proposes lessons,
 and only the lessons that the user approves are written to `.claude/workflow-lessons.md`
-(30 lessons, 8000 characters) or to `.claude/rules/`. The planner, the implementer and the reviewers read
-them. The curator gets the text of the lessons, and proposes nothing for what the plugin handles alone.
+(30 lessons, 8000 characters) or to `.claude/rules/`.
+
+The planner, the implementer and the reviewers read
+them. A lesson can name its roles, for example `[app, planner]`, and then only these agents use it. The
+curator gets the text of the lessons, and proposes nothing for what the plugin handles alone.
+
+The run does not lose a lesson over the cap. The script writes it to `.claude/workflow-lessons-waiting.md` with no
+question, and the report shows the number. `/workflow-core:learn` asks the user what to do with each one:
+merge it, replace an old lesson, give it a role or delete it.
 
 Only the user can start `commit`, `pr` and `learn` (`disable-model-invocation`). These skills change git
 history or project rules, so the model must not start them by itself.
@@ -379,9 +388,20 @@ In the copy, each `Expect:` criterion must still fail with its
 text and no load error, and each `(holds)` criterion must pass. On the real tree, each criterion must
 pass. A test can change when it still fails without the code.
 
+That alone lets an expectation change with no question. So after the copy, `scripts/lib/test-change.mjs`
+compares the assertions of the changed test files, and the lines of the older tests. A changed
+expectation or an older test goes to the user. A changed setup goes to the reviewer with the diff. When
+the user accepts, a snapshot `agreed` is the new base, and the replay stays on.
+
+The implementer can also stop with `Stop: wrong test` before it changes the test. When the user agrees,
+the script does not judge that change, and the reviewer gets the reason and the words of the user. The
+comparison knows a
+list of assertion names and has no parser. It does not see an expected value in a variable or a helper.
+
 A criterion that passes in the copy prints `NEXT: ask` with the reason `<id> passes without the code`
 and the diff of the test files. A criterion with no test after the first call prints `NEXT: ask`.
-The implementer reports the evidence, the user decides, and `red --accept` keeps the current hashes.
+The implementer reports the evidence, and the user decides. At a question that the comparison did not
+make, `red --accept` keeps the current hashes.
 After that, the script skips the replay, and only the hashes guard the test files.
 
 The script does not build in the copy. With each snapshot except the review one, it keeps the saved
@@ -399,12 +419,15 @@ or git cannot write the files. The script always removes the copy, also after a 
 
 A failed test with `EMFILE: too many open files` or `connect EPERM` did not run: the sandbox stopped it.
 `red` then prints `RED: environment`. Test specs, and checks without a parser, get the tag `environment`.
+At an environment question, `continue` turns the sandbox off only when the reason names it or the same
+failure comes back. A broken install gives the same text as a hidden file. It must not change the run.
 
 The replay has limits. The other linked dependencies point to the real ones, and the copies for the
 reference of a check link the real packages. The replay does not see a weaker config, setup or fixture file that is
 not a test file. An example is a vitest or jest config with `passWithNoTests` or an `exclude`. The
 reviewer sees these files in the list of other touched files. The replay does not see a weaker test
-that still fails in the copy with its Expect text. An example is one assertion removed of two.
+that still fails in the copy with its Expect text. An example is one skipped test of a criterion that
+runs several tests.
 Skipped and todo tests do not count as run.
 `red` is in `scripts/lib/red.mjs`. `scripts/lib/replay.mjs` makes and removes the copy.
 
@@ -523,8 +546,9 @@ for several clones, but nobody used more clones, so we removed it.
 - **Phase times.** Each write of the run state that changes the phase adds the time of the last phase to
   its total. Thus the run knows the time of each phase without help from the skill.
 - **Metrics.** `next` records one line for the run at the report. The script adds the mode, the kind, the rounds, the passes and the diffstat. It also adds the size against the estimate, the time of each phase, the stops to ask, the red state and the findings. `metrics` shows the number of runs per kind, the mean rounds and the stops to ask. It also shows the median size against the estimate, the mean time per phase, the blocking findings per reviewer and the categories. `/workflow-core:learn` reads them.
-  The line also has `asks`: the kind and the first line of each question. `metrics` shows the questions by
-  kind and the repeated ones.
+  The line also has `asks`: the kind and the first line of each question. `repeatedAsks` is the number of
+  questions with the same item, kind and text, without durations. `metrics` shows the questions by kind and the
+  repeated ones.
 
 ## 8. Agents
 
